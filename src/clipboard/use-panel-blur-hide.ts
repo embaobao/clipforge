@@ -54,12 +54,24 @@ export function usePanelBlurHide({
       } catch (error) {
         logAppError("warn", "is_panel_pinned_command failed, assume not pinned", String(error));
       }
+      // 日志实证：phantom reclaim 夺回焦点后，focused=true 可能不再伴随 blur，
+      // 宽限期计时器到点仍会把正被看着的面板藏掉。隐藏前复核焦点，
+      // 有焦点即放弃本次隐藏，等真实失焦再走隐藏链路。
+      try {
+        if (await appWindow.isFocused()) {
+          pendingBlurHide = false;
+          blurHideInFlightRef.current = false;
+          logAppError("info", "panel-pin: focused panel, blur hide cancelled");
+          return;
+        }
+      } catch (error) {
+        logAppError("warn", "isFocused failed, continue hide", String(error));
+      }
       if (pinned) {
         blurHideInFlightRef.current = false;
         logAppError("info", "panel-pin: Rust says pinned, blur hide cancelled");
         return;
       }
-      setIsPanelEntering(false);
       // 收起动画走 Rust 原生 NSWindow alpha 淡出（hide_panel 内部）：合成器线程插值,
       // 不触发 WKWebView 重绘,backdrop-filter 不再逐帧重采样（CSS panel-out 方案卡顿根源）。
       logAppError("info", "panel-pin: native fade hide dispatched");
