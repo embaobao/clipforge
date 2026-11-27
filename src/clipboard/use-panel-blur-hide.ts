@@ -38,6 +38,9 @@ export function usePanelBlurHide({
     };
     let unlisteners: Array<() => void> = [];
     let pendingBlurHide = false;
+    // focus 与 guard 是两条通道，focus 可能先于 guard 到达；这段短探测窗
+    // 用来区分「reclaim 的夺回」与「用户主动把焦点移回面板」。
+    let focusProbeTimer: number | null = null;
     // 失焦隐藏的单一执行体：查 Rust PANEL_PINNED 权威源后原生淡出。
     // 正常 blur（60ms）与宽限期 blur（宽限截止后）共用，避免两份判定逻辑漂移。
     const dispatchBlurHide = async () => {
@@ -73,11 +76,20 @@ export function usePanelBlurHide({
     appWindow
       .listen("clipforge://panel-focus-guard", () => {
         panelFocusGraceUntilRef.current = Date.now() + 600;
-        // reclaim 的 focused=true 会 cancelHide 清掉 60ms 计时器；guard 若只更新
-        // deadline 不重排，这次 blur 就永久丢失（实测面板滞留 ~2.9s 直到下一次 blur）。
-        if (pendingBlurHide && hideTimer === null) {
+        if (focusProbeTimer) {
+          window.clearTimeout(focusProbeTimer);
+          focusProbeTimer = null;
+          // focus 先到、guard 后到：刚才 focused=true 取消了隐藏，
+          // 但这是 reclaim 夺回而非用户回归，恢复挂起并重新排隐藏。
+          pendingBlurHide = true;
+        }
+        // guard 可能在 focus 之前或之后到达。只要 blur 还挂着，就按最新
+        // deadline 重排（不能只在 hideTimer===null 时排，否则旧 400ms
+        // 定时器会先于 guard 的 600ms 宽限触发）。
+        if (pendingBlurHide) {
           const waitMs = Math.max(60, panelFocusGraceUntilRef.current - Date.now());
           logAppError("info", "panel-pin: focus guard, re-scheduling pending blur hide");
+          if (hideTimer) window.clearTimeout(hideTimer);
           blurHideInFlightRef.current = true;
           hideTimer = window.setTimeout(() => {
             hideTimer = null;
@@ -92,17 +104,32 @@ export function usePanelBlurHide({
     appWindow
       .onFocusChanged(({ payload: focused }) => {
         if (focused) {
-          // 失焦淡出途中焦点又回来：恢复可见，避免停在透明态。
-          // 保留 pendingBlurHide：若这是 Phantom reclaim 的夺回，紧随其后的
-          // focus-guard 需要据此补排隐藏，否则这次 blur 被永久丢失。
           setIsPanelEntering(true);
+          if (pendingBlurHide) {
+            if (Date.now() < panelFocusGraceUntilRef.current) {
+              // guard 刚续期宽限窗：焦点回归可能是 reclaim 夺回，保留计时器，
+              // 由面板内真实按键/点击（cancelPendingBlurHide）决定取消。
+              logAppError("info", "panel-pin: focus returned inside grace, keep scheduled hide");
+              return;
+            }
+            // 超过宽限窗的人类焦点回归照旧取消；但 focus 通道可能先于 guard
+            // 到达，留短探测窗，让随后的 reclaim guard 恢复挂起。
+            blurHideInFlightRef.current = false;
+            pendingBlurHide = false;
+            cancelHide();
+            if (focusProbeTimer) window.clearTimeout(focusProbeTimer);
+            focusProbeTimer = window.setTimeout(() => {
+              focusProbeTimer = null;
+            }, 800);
+            return;
+          }
           blurHideInFlightRef.current = false;
           cancelHide();
           return;
         }
         if (Date.now() < panelFocusGraceUntilRef.current) {
           // 宽限窗只吸收 show/reclaim 瞬间的 blur→focus 抖动，不能无限吞掉真失焦：
-          // 改为在宽限截止后照常走隐藏（期间焦点回来会被 focused 分支 cancelHide 取消）。
+          // 改为在宽限截止后照常走隐藏；窗内焦点回来时保留计时器，真实输入会取消。
           const waitMs = Math.max(60, panelFocusGraceUntilRef.current - Date.now());
           logAppError("info", "panel-pin: blur during focus grace, defer hide");
           cancelHide();
@@ -128,8 +155,26 @@ export function usePanelBlurHide({
         }, 60);
       })
       .catch((error) => logAppError("warn", "Register focus listener failed", String(error)));
+    // reclaim 夺回焦点若是幻影事件，用户并没有真输入；宽限窗内保留的计时器
+    // 必须由面板里的真实按键/点击取消，否则用户正在打字会被 600ms 后藏掉。
+    const cancelPendingBlurHide = () => {
+      if (focusProbeTimer) {
+        window.clearTimeout(focusProbeTimer);
+        focusProbeTimer = null;
+      }
+      if (!pendingBlurHide) return;
+      cancelHide();
+      pendingBlurHide = false;
+      blurHideInFlightRef.current = false;
+      logAppError("info", "panel-pin: real input cancelled pending blur hide");
+    };
+    window.addEventListener("keydown", cancelPendingBlurHide);
+    window.addEventListener("mousedown", cancelPendingBlurHide);
     return () => {
       cancelHide();
+      if (focusProbeTimer) window.clearTimeout(focusProbeTimer);
+      window.removeEventListener("keydown", cancelPendingBlurHide);
+      window.removeEventListener("mousedown", cancelPendingBlurHide);
       unlisteners.forEach((unlisten) => unlisten());
     };
   }, [enabled, setPanelClosing, setIsPanelEntering, panelFocusGraceUntilRef, blurHideInFlightRef]);
