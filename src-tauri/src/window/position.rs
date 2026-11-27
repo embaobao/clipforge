@@ -139,7 +139,7 @@ pub(crate) fn reclaim_panel_key_after_phantom_blur<R: tauri::Runtime>(
     };
     PANEL_LAST_RECLAIM_MS.store(now_ms, Ordering::Relaxed);
     // 完整抢占:代际号+1 使在途淡出的收尾弃权,alpha 复位 1,order_front + make_key。
-    show_floating_window_by_label(app, "main", &webview);
+    show_floating_window_by_label(app, "main", &webview, false);
     // 同步通知前端把本次 blur 当宽限事件忽略:前端 blur→60ms→hide 链路会在 60ms 后
     // 发起一次真淡出,把刚夺回的面板又藏掉(夺回先行到达,前端收到 focus-guard 后
     // 再收到 blur 时处于宽限窗内,直接 return)。
@@ -189,7 +189,7 @@ pub(super) fn show_panel_window<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     window: &tauri::WebviewWindow<R>,
 ) {
-    show_floating_window_by_label(app, "main", window);
+    show_floating_window_by_label(app, "main", window, true);
 }
 
 /// 通用浮窗显示：把指定 label 的窗口设为 NSPanel status-level 浮动面板并置于最前。
@@ -334,15 +334,20 @@ fn show_floating_window_by_label<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     label: &str,
     window: &tauri::WebviewWindow<R>,
+    refresh_phantom_base: bool,
 ) {
     if let Ok(panel) = app.get_webview_panel(label) {
         // show 即抢占:递增淡出代际号使在途淡出全部失效,并清掉在途标志,
         // 防止旧 hide 链在唤起后把面板藏掉或把 alpha 拉回 0(隐形面板 bug)。
         next_fade_generation();
         PANEL_FADE_ACTIVE.store(false, Ordering::SeqCst);
-        // 幻影 blur 自愈基准:记录本次 show 时刻,1.2s 内的静默失焦才走自愈判定。
-        if let Ok(now) = now_millis() {
-            PANEL_LAST_SHOWN_MS.store(now, Ordering::Relaxed);
+        // 幻影 blur 自愈基准:只随用户主动唤起刷新(refresh_phantom_base)。
+        // 自愈 reclaim 复用本函数,若也刷新, reclaim 之后 3s 内的静默失焦全部被当
+        // 幻影吞掉——后台 app 反复抢 key 时面板几乎永不隐藏(2026-11-27 用户实测)。
+        if refresh_phantom_base {
+            if let Ok(now) = now_millis() {
+                PANEL_LAST_SHOWN_MS.store(now, Ordering::Relaxed);
+            }
         }
         // 原生淡出可能在中途被唤起打断:以 0 时长 animator 复位满透明度。
         // 必须走 animator 而非裸 set_alpha_value:在途的 110ms alpha 动画不会因模型值
@@ -426,7 +431,7 @@ pub(super) fn show_panel_window<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     window: &tauri::WebviewWindow<R>,
 ) {
-    show_floating_window_by_label(app, "main", window);
+    show_floating_window_by_label(app, "main", window, true);
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -434,6 +439,7 @@ fn show_floating_window_by_label<R: tauri::Runtime>(
     _app: &tauri::AppHandle<R>,
     _label: &str,
     window: &tauri::WebviewWindow<R>,
+    _refresh_phantom_base: bool,
 ) {
     let _ = window.show();
     let _ = window.set_focus();

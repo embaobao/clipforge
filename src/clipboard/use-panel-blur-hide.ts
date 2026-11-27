@@ -37,6 +37,34 @@ export function usePanelBlurHide({
       setPanelClosing(false);
     };
     let unlisteners: Array<() => void> = [];
+    // 失焦隐藏的单一执行体：查 Rust PANEL_PINNED 权威源后原生淡出。
+    // 正常 blur（60ms）与宽限期 blur（宽限截止后）共用，避免两份判定逻辑漂移。
+    const dispatchBlurHide = async () => {
+      // EcoPaste 式：隐藏决策以 Rust 的 PANEL_PINNED 为唯一权威源。
+      // 前端 settingsRef 可能与 Rust 不同步（重启 / 跨窗口写入），且 appWindow.hide()
+      // 直连 Tauri 绕过 Rust 守卫——故失焦隐藏前必须查 Rust 是否固定。
+      let pinned = false;
+      try {
+        pinned = await invoke<boolean>("is_panel_pinned_command");
+      } catch (error) {
+        logAppError("warn", "is_panel_pinned_command failed, assume not pinned", String(error));
+      }
+      if (pinned) {
+        blurHideInFlightRef.current = false;
+        logAppError("info", "panel-pin: Rust says pinned, blur hide cancelled");
+        return;
+      }
+      setIsPanelEntering(false);
+      // 收起动画走 Rust 原生 NSWindow alpha 淡出（hide_panel 内部）：合成器线程插值,
+      // 不触发 WKWebView 重绘,backdrop-filter 不再逐帧重采样（CSS panel-out 方案卡顿根源）。
+      logAppError("info", "panel-pin: native fade hide dispatched");
+      invoke("hide_quick_panel_command")
+        .catch((error) => logAppError("warn", "Hide quick panel failed", String(error)))
+        .finally(() => {
+          blurHideInFlightRef.current = false;
+          setPanelClosing(false);
+        });
+    };
     // Rust 幻影 blur 自愈信号:后台 app 无用户输入抢 key 时,Rust 已夺回 key 并抢占
     // 在途淡出。此处把随后到达的 blur 当宽限事件忽略——否则前端 60ms 后的 hide
     // invoke 会发起一次真淡出,把刚夺回的面板又藏掉(用户看到「失焦后透明消失」)。
@@ -58,7 +86,16 @@ export function usePanelBlurHide({
           return;
         }
         if (Date.now() < panelFocusGraceUntilRef.current) {
-          logAppError("info", "panel-pin: blur ignored during focus grace window");
+          // 宽限窗只吸收 show/reclaim 瞬间的 blur→focus 抖动，不能无限吞掉真失焦：
+          // 改为在宽限截止后照常走隐藏（期间焦点回来会被 focused 分支 cancelHide 取消）。
+          const waitMs = Math.max(60, panelFocusGraceUntilRef.current - Date.now());
+          logAppError("info", "panel-pin: blur during focus grace, defer hide");
+          cancelHide();
+          blurHideInFlightRef.current = true;
+          hideTimer = window.setTimeout(() => {
+            hideTimer = null;
+            void dispatchBlurHide();
+          }, waitMs);
           return;
         }
         if (blurHideInFlightRef.current) {
@@ -68,32 +105,9 @@ export function usePanelBlurHide({
         cancelHide();
         blurHideInFlightRef.current = true;
         logAppError("info", "panel-pin: blur detected, scheduling hide in 60ms");
-        hideTimer = window.setTimeout(async () => {
-          // EcoPaste 式：隐藏决策以 Rust 的 PANEL_PINNED 为唯一权威源。
-          // 前端 settingsRef 可能与 Rust 不同步（重启 / 跨窗口写入），且 appWindow.hide()
-          // 直连 Tauri 绕过 Rust 守卫——故失焦隐藏前必须查 Rust 是否固定。
-          let pinned = false;
-          try {
-            pinned = await invoke<boolean>("is_panel_pinned_command");
-          } catch (error) {
-            logAppError("warn", "is_panel_pinned_command failed, assume not pinned", String(error));
-          }
-          if (pinned) {
-            blurHideInFlightRef.current = false;
-            logAppError("info", "panel-pin: Rust says pinned, blur hide cancelled");
-            return;
-          }
-          setIsPanelEntering(false);
-          // 收起动画走 Rust 原生 NSWindow alpha 淡出（hide_panel 内部）：合成器线程插值,
-          // 不触发 WKWebView 重绘,backdrop-filter 不再逐帧重采样（CSS panel-out 方案卡顿根源）。
-          // 60ms 延迟保留:吸收「点到面板外又快速点回」的假失焦,避免闪隐。
-          logAppError("info", "panel-pin: native fade hide dispatched");
-          invoke("hide_quick_panel_command")
-            .catch((error) => logAppError("warn", "Hide quick panel failed", String(error)))
-            .finally(() => {
-              blurHideInFlightRef.current = false;
-              setPanelClosing(false);
-            });
+        hideTimer = window.setTimeout(() => {
+          hideTimer = null;
+          void dispatchBlurHide();
         }, 60);
       })
       .catch((error) => logAppError("warn", "Register focus listener failed", String(error)));

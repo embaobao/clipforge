@@ -63,10 +63,14 @@ fi
 pnpm "${TAURI_BUILD_ARGS[@]}"
 
 if command -v codesign >/dev/null 2>&1; then
+  # 沿用 tauri.conf.json bundle.macOS.signingIdentity（本地自签证书 "ClipForge Dev"）：
+  # TCC（辅助功能/输入监控）按代码签名身份记住授权，adhoc 重签会让每次构建 cdHash 变化、
+  # 授权失效并弹授权窗口（曾在多实例问题中确认过该机制），故本地分发包必须用固定证书。
   codesign \
     --force \
     --deep \
-    --sign - \
+    --sign "ClipForge Dev" \
+    --timestamp=none \
     --identifier "$BUNDLE_IDENTIFIER" \
     --requirements "=designated => identifier \"${BUNDLE_IDENTIFIER}\"" \
     "$APP_BUNDLE_PATH"
