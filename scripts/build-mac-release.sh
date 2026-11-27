@@ -70,6 +70,7 @@ if command -v codesign >/dev/null 2>&1; then
     --force \
     --deep \
     --sign "ClipForge Dev" \
+    --options runtime \
     --timestamp=none \
     --identifier "$BUNDLE_IDENTIFIER" \
     --requirements "=designated => identifier \"${BUNDLE_IDENTIFIER}\"" \
