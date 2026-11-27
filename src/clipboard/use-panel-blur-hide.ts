@@ -37,9 +37,11 @@ export function usePanelBlurHide({
       setPanelClosing(false);
     };
     let unlisteners: Array<() => void> = [];
+    let pendingBlurHide = false;
     // 失焦隐藏的单一执行体：查 Rust PANEL_PINNED 权威源后原生淡出。
     // 正常 blur（60ms）与宽限期 blur（宽限截止后）共用，避免两份判定逻辑漂移。
     const dispatchBlurHide = async () => {
+      pendingBlurHide = false;
       // EcoPaste 式：隐藏决策以 Rust 的 PANEL_PINNED 为唯一权威源。
       // 前端 settingsRef 可能与 Rust 不同步（重启 / 跨窗口写入），且 appWindow.hide()
       // 直连 Tauri 绕过 Rust 守卫——故失焦隐藏前必须查 Rust 是否固定。
@@ -71,6 +73,17 @@ export function usePanelBlurHide({
     appWindow
       .listen("clipforge://panel-focus-guard", () => {
         panelFocusGraceUntilRef.current = Date.now() + 600;
+        // reclaim 的 focused=true 会 cancelHide 清掉 60ms 计时器；guard 若只更新
+        // deadline 不重排，这次 blur 就永久丢失（实测面板滞留 ~2.9s 直到下一次 blur）。
+        if (pendingBlurHide && hideTimer === null) {
+          const waitMs = Math.max(60, panelFocusGraceUntilRef.current - Date.now());
+          logAppError("info", "panel-pin: focus guard, re-scheduling pending blur hide");
+          blurHideInFlightRef.current = true;
+          hideTimer = window.setTimeout(() => {
+            hideTimer = null;
+            void dispatchBlurHide();
+          }, waitMs);
+        }
       })
       .then((unlisten) => {
         unlisteners.push(unlisten);
@@ -80,6 +93,8 @@ export function usePanelBlurHide({
       .onFocusChanged(({ payload: focused }) => {
         if (focused) {
           // 失焦淡出途中焦点又回来：恢复可见，避免停在透明态。
+          // 保留 pendingBlurHide：若这是 Phantom reclaim 的夺回，紧随其后的
+          // focus-guard 需要据此补排隐藏，否则这次 blur 被永久丢失。
           setIsPanelEntering(true);
           blurHideInFlightRef.current = false;
           cancelHide();
@@ -92,6 +107,7 @@ export function usePanelBlurHide({
           logAppError("info", "panel-pin: blur during focus grace, defer hide");
           cancelHide();
           blurHideInFlightRef.current = true;
+          pendingBlurHide = true;
           hideTimer = window.setTimeout(() => {
             hideTimer = null;
             void dispatchBlurHide();
@@ -104,6 +120,7 @@ export function usePanelBlurHide({
         }
         cancelHide();
         blurHideInFlightRef.current = true;
+        pendingBlurHide = true;
         logAppError("info", "panel-pin: blur detected, scheduling hide in 60ms");
         hideTimer = window.setTimeout(() => {
           hideTimer = null;
