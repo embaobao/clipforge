@@ -155,6 +155,22 @@ export function usePanelBlurHide({
         }, 60);
       })
       .catch((error) => logAppError("warn", "Register focus listener failed", String(error)));
+    // show 路径只重置 blurHideInFlightRef/宽限（use-panel-show），不清本 hook 的
+    // hideTimer/pendingBlurHide。快速 toggle 隐藏再唤起时，旧 600ms 计时器会
+    // 到期把刚唤起的面板藏掉；这里在 show 事件上彻底清理挂起状态。
+    appWindow
+      .listen("clipforge://show-quick-panel", () => {
+        cancelHide();
+        pendingBlurHide = false;
+        if (focusProbeTimer) {
+          window.clearTimeout(focusProbeTimer);
+          focusProbeTimer = null;
+        }
+      })
+      .then((unlisten) => {
+        unlisteners.push(unlisten);
+      })
+      .catch((error) => logAppError("warn", "Register show listener failed", String(error)));
     // reclaim 夺回焦点若是幻影事件，用户并没有真输入；宽限窗内保留的计时器
     // 必须由面板里的真实按键/点击取消，否则用户正在打字会被 600ms 后藏掉。
     const cancelPendingBlurHide = () => {
