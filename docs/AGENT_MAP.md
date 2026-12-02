@@ -6,10 +6,10 @@
 
 ## 快照
 
-- CodeGraph 已索引文件: 302
-- CodeGraph 节点: 6004
-- CodeGraph 边: 13078
-- 受管源码 / 配置文件: 324
+- CodeGraph 已索引文件: 303
+- CodeGraph 节点: 6005
+- CodeGraph 边: 13094
+- 受管源码 / 配置文件: 326
 - Tauri commands: 90
 - MCP tools: 41
 - 测试与门禁脚本: 13
@@ -18,7 +18,7 @@
 
 ## 路由表（来自 BUSINESS_INDEX.md）
 
-- 索引摘要: 39a25f24cdc9
+- 索引摘要: b11feea6e875
 
 | Surface | 窗口 label | HTML 入口 | 前端根 | 布局外壳 / 标题栏 | 主要目录 |
 | 快速面板（主交互） | `main` | `index.html` | `src/main.tsx` → `src/App.tsx` | `src/clipboard/components/TopToolbar.tsx`（自绘 chrome + 拖拽区） | `src/clipboard/` |
@@ -32,7 +32,7 @@
 | 面板显隐 / 失焦 | `src/clipboard/use-panel-blur-hide.ts`、`src/clipboard/use-panel-keyboard.ts`、`src/clipboard/use-panel-show.ts`、`src-tauri/src/window/` | 失焦 60ms 延迟 → 查 Rust `PANEL_PINNED` → 原生 alpha 淡出（FADE_MS=110）；`showQuickPanel` 唤起重置/动画门控/聚焦兜底与 mergeTopClip 在 `use-panel-show.ts`；180ms 是 `pnpm test:perf-panel` 的 show/hide 端到端阈值，不是淡出时长。固定悬浮面板语义与状态收敛见 `openspec/changes/pinned-floating-panel/` |
 | 键盘交互 | `src/clipboard/use-panel-keyboard.ts` | 全局键位、快捷键分发；effect deps 是历史 bug 高发区 |
 | 列表 / 虚拟滚动 | `src/clipboard/use-clipboard-list.ts`、`src/clipboard/components/VirtualList.tsx` | 主列表数据与渲染 |
-| 搜索 | `src/clipboard/clip-search.ts`、`src/search-query.ts`、`src/clipboard/keyword-suggestions.ts`、`src/clipboard/use-panel-search.ts`、`src/clipboard/use-search-snapshot-query.ts`、`src/clipboard/components/GlassSearchBar.tsx`、`scripts/verify-keyword-suggestions.mjs` | 搜索请求构建、`@`/`#` 查询语法（`#` 按出现次数排序）、关键词联想（汉字前缀 / 英文前缀 / 拼音，无依赖纯模块，惰性建索引）、S5 搜索状态/下拉/快照查询 hook |
+| 搜索 | `src/clipboard/clip-search.ts`、`src/search-query.ts`、`src/clipboard/keyword-suggestions.ts`、`src/clipboard/use-panel-search.ts`、`src/clipboard/use-search-snapshot-query.ts`、`src/clipboard/search-snapshot-replace-guard.ts`、`src/clipboard/components/GlassSearchBar.tsx`、`scripts/verify-keyword-suggestions.mjs`、`scripts/verify-search-clear-list.mjs` | 搜索请求构建、`@`/`#` 查询语法（`#` 按出现次数排序）、关键词联想（汉字前缀 / 英文前缀 / 拼音，无依赖纯模块，惰性建索引）、S5 搜索状态/下拉/快照查询 hook；`search-snapshot-replace-guard.ts` 按「请求归属 key + 首条 id/hash」判定是否整表替换，修复清空搜索后列表被旧结果首条误判为未变而截断的问题，同请求首条一致才跳过以保住分页态；两者门禁挂入 `pnpm test:unit` |
 | 复制回写 | `src/clipboard/use-clip-writeback.ts`、`src/clipboard/use-clip-copy-paste.ts`、`src/services/clipboard.ts` | 粘贴写回抑制，避免回环采集；`use-clip-copy-paste` 承载复制/粘贴动作，`use-clip-writeback` 保留更新与抑制门面 |
 | 聚合拼接格式 | `src/clipboard/clipboard-domain.ts`、`src/clipboard/use-aggregate-format.ts`、`src/clipboard/aggregate-format-storage.ts`、`src/workspace/components/AggregateFormatMenu.tsx` | 多选聚合的分隔符/编号/顺序，复制与预览共用 formatAggregate |
 | 多选表格 / CSV 导出 | `src/clipboard/csv-export.ts`、`src/clipboard/csv-file-export.ts`、`src/clipboard/use-aggregate-export.ts`、`src/workspace/components/MultiAggregateWorkspace.tsx`、`src-tauri/src/lib.rs`（`export_clip_csv_file`、`export_clip_split_files`） | 纯函数：RFC 4180 单元格转义（逗号/引号/换行）、表格公式注入防护（`= + - @` 前缀）、TSV 复制表格（空白折叠，保留粘贴兼容）与 CSV 文件内容（BOM+CRLF）构建；`csv-file-export.ts` 负责条目投影、按类型分割（文本进 CSV / 图片文件按原始路径复制 / 缺失项单列）、写盘前路径复核与部分失败结构化报告；`use-aggregate-export.ts` 的 `exportTable` 走 TSV 复制路径、`exportCsvFile` 写 CSV 清单、`exportSplitFiles` 先 `check_file_paths` 复核再调 Rust 写盘（CSV 清单 + 原始文件复制落在同一时间戳独立目录，`create_new` 不覆盖、文件名过滤防路径穿越、逐项 success/missing/failed outcome）；错误码与失败原因脱敏。实机落盘与部分失败触发路径待沙箱走查 |
@@ -90,7 +90,7 @@
 | 粘贴后出现重复条目 | `src/clipboard/use-clip-writeback.ts` 写回抑制窗口 |
 | 文案缺失 / 中英不对齐 | `src/i18n/locales/` + `pnpm check:i18n` |
 
-## 源码文件清单（324）
+## 源码文件清单（326）
 
 | 文件 | 语言 | CodeGraph 节点 | 代表符号 |
 | --- | --- | ---: | --- |
@@ -143,6 +143,7 @@
 | `scripts/verify-ocr-error-guidance.mjs` | JavaScript | 25 | `root` `outDir` `mod` `rustDir` `rustSources` |
 | `scripts/verify-onboarding-surface.mjs` | JavaScript | 7 | `root` `read` `assert` `app` |
 | `scripts/verify-runtime-boundaries.mjs` | JavaScript | 43 | `root` `appPath` `overflowMenuPath` `panelBoundaryPath` `shortcutSectionPath` |
+| `scripts/verify-search-clear-list.mjs` | JavaScript | 0 | — |
 | `scripts/verify-settings-surface.mjs` | JavaScript | 28 | `root` `files` `read` `compact` `assert` |
 | `scripts/verify-settings-visual.mjs` | JavaScript | 11 | `ROOT` `ARTIFACT_DIR` `DEV_URL` `VIEWPORT` `waitForServer` |
 | `scripts/verify-surface-boundaries.mjs` | JavaScript | 9 | `root` `files` `read` `assert` `checkMarkers` |
@@ -235,13 +236,13 @@
 | `src/clipboard/components/ClipContextMenu.tsx` | TSX | 31 | `ClipContextMenuProps` `menuItem` `menuShortcut` `ClipContextMenu` `run` |
 | `src/clipboard/components/ClipboardContentPreview.tsx` | TSX | 11 | `ClipboardContentPreviewProps` `rtfCache` `getRelativeTimeFormat` `formatRelativeTime` `ClipRowThumb` |
 | `src/clipboard/components/ClipboardEmptyState.tsx` | TSX | 7 | `ClipboardEmptyStateVariant` `ClipboardEmptyStateProps` `ClipboardEmptyState` |
-| `src/clipboard/components/ClipboardRow.tsx` | TSX | 33 | `ClipboardRowProps` `KindIcon` `ClipboardRow` |
+| `src/clipboard/components/ClipboardRow.tsx` | TSX | 32 | `ClipboardRowProps` `KindIcon` `ClipboardRow` |
 | `src/clipboard/components/ClipboardRowActions.tsx` | TSX | 17 | `ClipboardRowActionsProps` `actionButton` `ClipboardRowActions` |
 | `src/clipboard/components/GlassSearchBar.tsx` | TSX | 32 | `GlassSearchBarProps` `onApplySuggestion` `onBlur` `onChange` `onClear` |
 | `src/clipboard/components/MultiSelectBottomBar.tsx` | TSX | 5 | `MultiSelectBottomBarProps` `MultiSelectBottomBar` |
 | `src/clipboard/components/PanelStatusFeedback.tsx` | TSX | 10 | `windowDrag` `PanelStatusFeedbackProps` `PanelStatusFeedback` |
 | `src/clipboard/components/QuickCommandMenu.tsx` | TSX | 10 | `QuickCommandMenuProps` `menuItem` `menuShortcut` `QuickCommandMenu` |
-| `src/clipboard/components/QuickPastePanel.tsx` | TSX | 55 | `QuickPastePanelProps` `onFavorite` `onFavoriteSelected` `onLoadMore` `onScrollTopChange` |
+| `src/clipboard/components/QuickPastePanel.tsx` | TSX | 54 | `QuickPastePanelProps` `onFavorite` `onFavoriteSelected` `onLoadMore` `onScrollTopChange` |
 | `src/clipboard/components/QuickPreviewCard.tsx` | TSX | 15 | `QuickPreviewCardProps` `kindIcon` `formatTime` `QuickPreviewCard` |
 | `src/clipboard/components/TopToolbar.tsx` | TSX | 23 | `PanelArrowKey` `TopToolbarProps` `iconButtonBase` `ToolbarIconButton` `TopToolbar` |
 | `src/clipboard/components/TrashContextMenu.tsx` | TSX | 9 | `TrashContextMenuProps` `menuItem` `menuShortcut` `TrashContextMenu` |
@@ -261,8 +262,9 @@
 | `src/clipboard/panel-settings.ts` | TypeScript | 12 | `LEGACY_DEFAULT_SHORTCUT` `DEFAULT_SHORTCUT` `DEFAULT_PANEL_HEIGHT` `defaultSettings` `loadLocalSettings` |
 | `src/clipboard/panel-shared.ts` | TypeScript | 18 | `logAppError` `waitForPasteTriggerRelease` `finish` `onKeyUp` `useDebouncedValue` |
 | `src/clipboard/row-animation.ts` | TypeScript | 7 | `RowAnimEpochState` `initialRowAnimEpoch` `clipsDigest` `advanceRowAnimEpoch` |
+| `src/clipboard/search-snapshot-replace-guard.ts` | TypeScript | 0 | — |
 | `src/clipboard/tag-only-writeback.ts` | TypeScript | 14 | `TagOnlyWritebackDeps` `normalizeClip` `setNativeStatus` `tr` `updateClipTagsOnly` |
-| `src/clipboard/use-aggregate-export.ts` | TypeScript | 15 | `useAggregateExport` `recheckExportPaths` `buildCheckedSources` `buildExportSources` `exportTable` |
+| `src/clipboard/use-aggregate-export.ts` | TypeScript | 16 | `useAggregateExport` `recheckExportPaths` `buildCheckedSources` `buildExportSources` `exportTable` |
 | `src/clipboard/use-aggregate-format.ts` | TypeScript | 5 | `useAggregateFormat` |
 | `src/clipboard/use-cleanup-scheduler.ts` | TypeScript | 17 | `MAX_BROWSER_TIMER_DELAY_MS` `CLEANUP_STARTUP_DELAY_MS` `CleanupClipPayload` `CleanupSchedulerOptions` `useCleanupScheduler` |
 | `src/clipboard/use-clip-cache-invalidation.ts` | TypeScript | 3 | `invalidateViewClipCache` |
@@ -272,7 +274,7 @@
 | `src/clipboard/use-clipboard-list.ts` | TypeScript | 47 | `QueryClipPayload` `CaptureClipPayload` `isQueryClipPayload` `isCaptureClipPayload` `isPlainListRequest` |
 | `src/clipboard/use-file-path-statuses.ts` | TypeScript | 13 | `FilePathStatusesOptions` `useFilePathStatuses` |
 | `src/clipboard/use-ocr-extract.ts` | TypeScript | 21 | `OcrExtractPayload` `CapturedClip` `OcrExtractDeps` `captureStandardTextClip` `setNativeStatus` |
-| `src/clipboard/use-panel-blur-hide.ts` | TypeScript | 13 | `PanelBlurHideOptions` `setPanelClosing` `setIsPanelEntering` `usePanelBlurHide` `cancelHide` |
+| `src/clipboard/use-panel-blur-hide.ts` | TypeScript | 15 | `PanelBlurHideOptions` `setPanelClosing` `setIsPanelEntering` `usePanelBlurHide` `cancelHide` |
 | `src/clipboard/use-panel-bootstrap.ts` | TypeScript | 22 | `AccessibilityPermissionPayload` `DbInitPayload` `getStarterSampleContent` `PanelBootstrapOptions` `tr` |
 | `src/clipboard/use-panel-environment.ts` | TypeScript | 13 | `ACTIVE_VIEW_STORAGE_KEY` `AccessibilityFirstPromptPayload` `PanelEnvironmentOptions` `setNativeStatus` `tr` |
 | `src/clipboard/use-panel-keyboard.ts` | TypeScript | 62 | `WorkspaceRouteSnapshot` `PanelKeyboardOptions` `tr` `switchClipboardView` `togglePanelPinned` |

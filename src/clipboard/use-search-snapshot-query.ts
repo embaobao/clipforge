@@ -1,6 +1,6 @@
 // 列表数据加载效果（S5 从 App.tsx 迁出）：SWR 快照回放 + search_clip_records 后台校验。
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { TranslationKey } from "../i18n";
 import type { AppSettings } from "./app-settings";
 import type { ClipItem } from "./clip-model";
@@ -8,6 +8,7 @@ import { normalizeClip } from "./clip-model";
 import { peekViewClipEntry, setViewClipEntry } from "./view-clip-cache";
 import { isQueryClipPayload, type QueryClipPayload } from "./use-clipboard-list";
 import type { SearchClipsRequest } from "./clip-search";
+import { shouldReplaceSnapshotList, type ClipHead } from "./search-snapshot-replace-guard";
 import { logAppError } from "./panel-shared";
 
 export function useSearchSnapshotQuery(options: {
@@ -28,6 +29,9 @@ export function useSearchSnapshotQuery(options: {
   const o = options;
   // setter/ref 经 o 引用总是最新，deps 只需驱动重跑的 searchRequestKey/tr。
   const { searchRequestKey, tr } = o;
+  // 当前 clips 归属的请求 key（搜索词/视图/过滤条件之一变化时随之改变）。
+  // 守卫据此区分「同请求重复回填」与「换请求后的陈旧列表」，后者必须整表替换。
+  const appliedRequestKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (o.isSettingsWindow) return;
     let cancelled = false;
@@ -39,6 +43,7 @@ export function useSearchSnapshotQuery(options: {
     if (cached) {
       o.clipsRef.current = cached.items;
       o.setClips(cached.items);
+      appliedRequestKeyRef.current = searchRequestKey;
       o.setNextCursor(cached.nextCursor);
       o.setSelectedId(
         cached.selectedId && cached.items.some((item) => item.id === cached.selectedId)
@@ -59,13 +64,23 @@ export function useSearchSnapshotQuery(options: {
         const items = payload.items
           .map((item) => normalizeClip(item, o.settingsRef.current))
           .filter((item): item is ClipItem => Boolean(item));
-        // 快照守卫:服务端首条与当前列表首条一致(id+hash)时跳过 setClips——
-        // 同时保住快照里已分页加载的条数(整表替换会被 limit 截断回 200)。
-        const head = o.clipsRef.current[0];
-        if (!head || head.id !== items[0]?.id || head.contentHash !== items[0]?.contentHash) {
+        // 替换守卫：换请求后当前列表是上一次查询的残留，即便首条 id+hash 一致也必须整表替换，
+        // 否则清空搜索会被旧搜索结果的首条冒充「数据未变」，列表永久停在搜索命中的少数条目。
+        // 同请求 + 首条一致时才跳过，保住快照里已分页加载的条数（整表替换会被 limit 截断回 200）。
+        const currentHead: ClipHead | null = o.clipsRef.current[0] ?? null;
+        const incomingHead: ClipHead | null = items[0] ?? null;
+        if (
+          shouldReplaceSnapshotList({
+            appliedRequestKey: appliedRequestKeyRef.current,
+            incomingRequestKey: searchRequestKey,
+            currentHead,
+            incomingHead,
+          })
+        ) {
           o.clipsRef.current = items;
           o.setClips(items);
         }
+        appliedRequestKeyRef.current = searchRequestKey;
         o.setNextCursor(payload.nextCursor ?? null);
         o.setSelectedId((current) =>
           current && items.some((item) => item.id === current) ? current : (items[0]?.id ?? null),
