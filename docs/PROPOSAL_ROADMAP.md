@@ -1,6 +1,8 @@
 # OpenSpec 提案路线图与交接计划
 
-更新时间:2026-10-01(波次化重构,单一事实源移交 [product-iteration-master-plan](../openspec/changes/product-iteration-master-plan/proposal.md);本文件转为文档视图 + 历史决策记录);2026-11-05 归档整理 + active 实数对账。
+更新时间:2026-10-01(波次化重构,单一事实源移交 [product-iteration-master-plan](../openspec/changes/product-iteration-master-plan/proposal.md);本文件转为文档视图 + 历史决策记录);2026-11-05 归档整理 + active 实数对账;2026-12-02 登记下个大版本整合提案。
+
+**2026-12-02 下个大版本整合提案**：[clipforge-next-major](../openspec/changes/clipforge-next-major/proposal.md) 立项待放行。盟哥定调分工：pot-desktop 只吸收截图功能 + 截图翻译；Clipen 只吸收交互体验 / 功能取舍 / 预览小窗 / 详情页交互；ClipForge 自身保留 Tauri v2 跨平台架构。五阶段（键盘环形 → 预览小窗 → 详情字段 → 截图翻译 → 架构收敛）；6 个 spec delta（ring-paste / transform-actions / preview-reference / detail-fields / screenshot-translate / surface-architecture）。`openspec validate --strict` 通过。与 `snipaste-parity` / `ocr-image-text-extraction` / `agent-plugin-runtime` 等 30+ active 提案逐项划界；明确不复制 pot 的 GPL 源码、eval 插件与 Tauri v1 API，不照搬 Clipen 的 Swift/端侧 LLM/macOS 专属视觉。同日 REA 逆向工具链落地：全局 `rea-agents 6.7.0`、Ghidra 12.1.4（`/Users/embaobao/workspace/open-source/ghidra_12.1.4_PUBLIC`）、JDK 21（`/Users/embaobao/workspace/open-source/jdk21/.../Contents/Home`），`rea doctor` ghidra 三项 healthy；受 WorkBuddy 沙箱 `spawn EPERM` 与 Ghidra 包缺 `mac_arm_64/decompile` 限制，native 二进制反编译未跑通，分析以字符串 / plist / 源码静态为主。
 
 **2026-11-05 归档整理**：按 `openspec list` 实数对账，24 个 active change 中唯一 ✓ Complete 的是 `product-iteration-master-plan`(7/7)，其余 23 个均为 N/M，剩余项集中在实机验收 / 盟哥人工走查 / 正式 .app 验证 / 待放行决策。按本文件「同步规则」(未完成的 GUI、Tauri dev、外部文档项不得勾选)，**本次不移动任何 active 提案目录、不代勾任何任务**。完成的整理动作是：① 建立归档区四类分类台账(见「归档分类台账」节)并登记隐藏 `.archive/` 11 件早期档案；② 把 total 26 件已归档提案按归档性质归位、补齐此前只列 11 行的「已归档」表；③ 更正 `openspec/project.md` 中「interaction-animation-polish 已完成待归档」的过期记录(实际 2026-10-08 已归档)；④ 给总纲加「常驻治理文档，豁免归档」声明并登记豁免判据；⑤ active 表按四类分组刷新实数。总纲豁免理由：24 条相对链接指向它，归档会静默断链且 `--skip-specs` 会让 `product-iteration-governance` 的 4 条 Requirement 不进 `openspec/specs/`。
 
