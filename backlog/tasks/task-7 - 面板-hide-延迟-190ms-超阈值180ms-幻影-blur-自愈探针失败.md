@@ -1,10 +1,10 @@
 ---
 id: TASK-7
 title: 面板 hide 延迟 190ms 超阈值(180ms) + 幻影 blur 自愈探针失败
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-10-27 14:05'
-updated_date: '2026-10-27 14:07'
+updated_date: '2026-12-08 05:28'
 labels:
   - bug
   - performance
@@ -19,3 +19,9 @@ ordinal: 7000
 
 更正(2026-10-27 深夜): 复查截图发现会话期间机器已锁屏——AGENTS.md 已明示探针在锁屏/息屏下必然超时。hide 190ms/blur 失败/show 打断后保持失败均为锁屏污染读数,不构成产品回归证据(此前解锁时段 round1 show=34ms 正常)。任务改为:解锁后重跑 pnpm test:perf-panel 取有效基线;若解锁后仍超阈再查 hide 路径。今日改动未触碰面板路径。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+已完成面板隐藏/失焦/防复活重构并部署至 /Applications/ClipForge.app（dd2a370、e312fa4）。解锁态实机 pnpm test:perf-panel 全项 PASS：show 平均 25ms / 最差 91ms，hide 平均 7ms / 最差 15ms（阈值 180ms），幻影 blur 自愈存活，show/hide 互相打断 12ms/1ms，连打 6 次 2ms 收敛，点击外部 5ms 收起且 400ms 无复活，透明鬼影检测通过。
+<!-- SECTION:FINAL_SUMMARY:END -->
