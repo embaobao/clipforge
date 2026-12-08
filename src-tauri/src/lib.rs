@@ -1884,7 +1884,7 @@ fn search_clip_records(input: SearchClipsRequest) -> Result<QueryClipPayload, St
          clips.kind, clips.bucket, clips.source_label, clips.favorite, clips.tags, clips.copy_count,
          clips.created_at, clips.updated_at, clips.last_seen_at, clips.last_copied_at, clips.title, clips.summary, clips.url, clips.host,
          clips.source_app_name, clips.source_app_bundle, '', NULL, clips.payload_kind,
-         (length(clips.content) > 1024 OR length(clips.plain_text) > 1024 OR length(clips.representations_json) > 256 OR length(clips.metadata_json) > 2048)"
+         (length(clips.content) > 1024 OR length(clips.plain_text) > 1024 OR clips.primary_format IN ('text/html', 'text/rtf') OR length(clips.metadata_json) > 2048)"
     } else {
         "clips.id, clips.content, clips.content_hash, clips.primary_format, clips.available_formats, clips.representations_json,
          clips.plain_text, clips.search_text, clips.sub_kind, clips.width, clips.height, clips.size, clips.file_types, clips.thumbnail_path,

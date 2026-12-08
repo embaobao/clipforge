@@ -18,7 +18,7 @@
 
 ## 路由表（来自 BUSINESS_INDEX.md）
 
-- 索引摘要: a5a466e6b14f
+- 索引摘要: c30aaa26a1fe
 
 | Surface | 窗口 label | HTML 入口 | 前端根 | 布局外壳 / 标题栏 | 主要目录 |
 | 快速面板（主交互） | `main` | `index.html` | `src/main.tsx` → `src/App.tsx` | `src/clipboard/components/TopToolbar.tsx`（自绘 chrome + 拖拽区） | `src/clipboard/` |
@@ -31,7 +31,7 @@
 | 面板生命周期 | `src/clipboard/use-panel-bootstrap.ts`、`src/clipboard/use-panel-environment.ts` | 启动引导、环境副作用 |
 | 面板显隐 / 失焦 | `src/clipboard/use-panel-blur-hide.ts`、`src/clipboard/use-panel-keyboard.ts`、`src/clipboard/use-panel-show.ts`、`src-tauri/src/window/` | 失焦 60ms 延迟 → 查 Rust `PANEL_PINNED` → 原生 alpha 淡出（FADE_MS=110）；`showQuickPanel` 唤起重置/动画门控/聚焦兜底与 mergeTopClip 在 `use-panel-show.ts`；180ms 是 `pnpm test:perf-panel` 的 show/hide 端到端阈值，不是淡出时长。固定悬浮面板语义与状态收敛见 `openspec/changes/pinned-floating-panel/` |
 | 键盘交互 | `src/clipboard/use-panel-keyboard.ts` | 全局键位、快捷键分发；effect deps 是历史 bug 高发区 |
-| 列表 / 虚拟滚动 | `src/clipboard/use-clipboard-list.ts`、`src/clipboard/components/VirtualList.tsx` | 主列表数据与渲染 |
+| 列表 / 虚拟滚动 | `src/clipboard/use-clipboard-list.ts`、`src/clipboard/components/VirtualList.tsx`、`src/clipboard/view-clip-cache.ts` | 主列表数据与渲染；采用 `summaryOnly` 瘦投影 + `get_clip_detail` 按需补全，`view-clip-cache` 上限 16，`ClipDetailRoute`/`AggregateRoute` 动态分包懒加载 |
 | 搜索 | `src/clipboard/clip-search.ts`、`src/search-query.ts`、`src/clipboard/keyword-suggestions.ts`、`src/clipboard/use-panel-search.ts`、`src/clipboard/use-search-snapshot-query.ts`、`src/clipboard/search-snapshot-replace-guard.ts`、`src/clipboard/components/GlassSearchBar.tsx`、`scripts/verify-keyword-suggestions.mjs`、`scripts/verify-search-clear-list.mjs` | 搜索请求构建、`@`/`#` 查询语法（`#` 按出现次数排序）、关键词联想（汉字前缀 / 英文前缀 / 拼音，无依赖纯模块，惰性建索引）、S5 搜索状态/下拉/快照查询 hook；`search-snapshot-replace-guard.ts` 按「请求归属 key + 首条 id/hash」判定是否整表替换，修复清空搜索后列表被旧结果首条误判为未变而截断的问题，同请求首条一致才跳过以保住分页态；两者门禁挂入 `pnpm test:unit` |
 | 复制回写 | `src/clipboard/use-clip-writeback.ts`、`src/clipboard/use-clip-copy-paste.ts`、`src/services/clipboard.ts` | 粘贴写回抑制，避免回环采集；`use-clip-copy-paste` 承载复制/粘贴动作，`use-clip-writeback` 保留更新与抑制门面 |
 | 聚合拼接格式 | `src/clipboard/clipboard-domain.ts`、`src/clipboard/use-aggregate-format.ts`、`src/clipboard/aggregate-format-storage.ts`、`src/workspace/components/AggregateFormatMenu.tsx` | 多选聚合的分隔符/编号/顺序，复制与预览共用 formatAggregate |
@@ -65,7 +65,7 @@
 | 面板/窗口域 | `src-tauri/src/window/` | 快速面板显隐/固定/触发热路径：`mod.rs` 面板命令壳（open/hide/show/toggle_quick_panel、pin/聚焦/触发状态命令、panel_trigger_payload 诊断导出）、`position.rs` 原生行为层（NSPanel 淡出 PANEL_FADE_*、浮窗显示、幻影 blur 自愈、粘贴前隐藏）；lib.rs 只保留 `mod window` 与 generate_handler! 注册 |
 | Agent 域 | `src-tauri/src/agent/` | `agent_*` 命令与 provider 探测/健康检查/模型清单：`mod.rs` 门面（payload 结构体 + 命令薄壳）、`provider.rs` 探测/预览（redaction/keyRef）、`pi.rs` pi 运行时 provider 解析（key 只在调用时解出）、`check.rs` 健康检查、`context.rs` 上下文/prompt 组装、`events.rs` 事件/输出流、`run.rs` run 状态机、`runs.rs` run 存储 + 私有写锁 |
 | MCP 运行时 | `src-tauri/src/mcp/` | `--mcp` stdio JSON-RPC 与 41 工具：`mod.rs` 运行时门面（run_mcp_stdio + 状态命令）、`specs.rs` 工具规格表、`dispatch.rs` 路由壳、`dispatch_write.rs` 写库臂、`dispatch_merge.rs` clipboard.merge 只读拼接臂、`dispatch_agent_editor.rs` skill/plugin/agent/editor 臂、`context.rs` 上下文快照、`envelope.rs` 响应封装 |
-| 剪贴板引擎 | `src-tauri/src/clipboard/` | `watcher.rs` 采集监听、`capture_worker.rs` 采集队列与工作线程、`cleanup.rs` 保留策略清理（超限移入回收站）、`search_index.rs` 全文索引（汉字逐字切分写入与查询，库升级到 v3 时重建索引）、`tag_cleanup.rs` 话题标签校验与存量清理、`ingest.rs` 入库、`read.rs` 读取、`write.rs` 写回、`storage.rs` 存储、`detect.rs` 检测、`payload.rs` 载荷 |
+| 剪贴板引擎 | `src-tauri/src/clipboard/` | `watcher.rs` 采集监听（热路径走原生 `NSWorkspace`，零 `osascript`）、`capture_worker.rs` 采集队列与工作线程、`cleanup.rs` 保留策略清理（超限移入回收站）、`search_index.rs` 全文索引（v4 单列去冗余截断+汉字逐字切分+升级 VACUUM）、`tag_cleanup.rs` 话题标签校验与存量清理、`ingest.rs` 入库、`read.rs` 读取与 `NSPasteboard.changeCount` 判重、`write.rs` 写回、`storage.rs` 存储、`detect.rs` 检测、`payload.rs` 载荷 |
 | 采集去重语义 | `src-tauri/src/lib.rs`（capture 入库路径，`status=promoted`） | 同 content_hash 指纹命中走 promote：软删行复活回列表、刷 last_seen_at 与来源上下文，favorite/copy_count 保留。三类已知重复行为（clipboard-data-integrity 3.1）：① 富文本条目格式漂移（RTF/HTML 变体各自成条）；② HTML 与 plain 同源分条（哈希口径按 plain_text）；③ 文件复制按路径集合为键，同文件不同路径各成条。「同 plain_text 多格式合并」需哈希口径变更，单独立项评估，本期不做 |
 | 数据库连接池 | `src-tauri/src/db.rs` | 进程级 SQLite 连接借还池（`DbConn`）、WAL/256MB mmap/32MB 页缓存配置与单次 `init_schema` 路径缓存 |
 | 设置服务 | `src-tauri/src/settings_service/` | `settings_service_*` 统一协议（唯一服务入口，供设置窗口 / MCP 复用）：`mod.rs` 门面（写事务/校验/redact）、`cache.rs` 进程内设置缓存、`write.rs` 原子写 + 写锁 + redacted 占位符按 id 回填、`commands.rs` 命令 + 快捷键/托盘同步、`mcp.rs` MCP 分发 |

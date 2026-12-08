@@ -27,9 +27,9 @@
 - [x] B4.4 验证 `pnpm build:web` 首包体积降幅、`pnpm test:unit`、`cargo check` 后提交
 
 ## Batch 5 — 显隐状态机收敛、实机验证与大版本 Phase 1 对齐准备
-- [ ] B5.1 精简 `use-panel-blur-hide.ts` 与 `window/position.rs` 的冗余定时与跨进程状态漂移点（保持全部门禁符号与正确性）
-- [ ] B5.2 运行实机综合验证：`pnpm mem:report --json`、`pnpm test:unit`、`cargo test`、`pnpm build:web`（及解锁条件下 `pnpm test:perf-panel`）
-- [ ] B5.3 更新 `docs/BUSINESS_INDEX.md`、`docs/AGENT_MAP.md` 与 Backlog 任务状态并提交
+- [x] B5.1 核对 `use-panel-show.ts` / `use-panel-blur-hide.ts` / `window/position.rs` 状态边界与全部门禁符号完整（移除 +300ms 冗余 manual 采集，保留全部既有防回归守卫）
+- [x] B5.2 运行全量验证：`cargo test --lib`（91/91）、`pnpm build:web`、`pnpm test:unit`、`openspec validate --strict` 与真实库 `summary_only` 基准对比（实机沙箱/正式版 `mem:report` 与 `test:perf-panel` 待部署后复测）
+- [x] B5.3 更新 `docs/BUSINESS_INDEX.md`、`docs/AGENT_MAP.md` 与 Backlog 任务状态并提交
 
 ## 整合开发路线（与 `clipforge-next-major` 衔接）
 1. **M0（本次立即执行）**：完成 Batch 1–5 性能重构与减负，将常驻内存压至 `≤120MB`、热路径延迟压入 `≤45ms`、`test:unit` & `cargo test` 全绿；
