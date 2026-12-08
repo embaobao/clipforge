@@ -1,5 +1,7 @@
 // 快速预览卡片：空格触发，悬浮于列表上方展示当前选中项完整内容。
 // 图片条目渲染真实图像（文件名无意义），元信息改为尺寸/体积。
+import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
 import { FileText, Image, Link2, Table2, Type } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -37,13 +39,28 @@ function formatTime(timestamp: number) {
 
 /** 快速预览卡片：符合 design.md 规格 2。 */
 export function QuickPreviewCard({ item, onPaste, onCopyPlain, onFavorite, onClose }: QuickPreviewCardProps) {
-  const content = item.plainText || item.content || "";
-  const imageSrc = getClipImageSrc(item);
-  const dims = item.width && item.height ? `${item.width} × ${item.height}` : null;
-  const sizeKb = item.size ? `${Math.round(item.size / 1024)} KB` : null;
+  const [hydrated, setHydrated] = useState<ClipItem | null>(null);
+  useEffect(() => {
+    setHydrated(null);
+    if (!item.isSummary) return;
+    let cancelled = false;
+    invoke<ClipItem>("get_clip_detail", { id: item.id })
+      .then((detail) => {
+        if (!cancelled && detail) setHydrated(detail);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [item.id, item.isSummary]);
+  const activeItem = hydrated && hydrated.id === item.id ? hydrated : item;
+  const content = activeItem.plainText || activeItem.content || "";
+  const imageSrc = getClipImageSrc(activeItem);
+  const dims = activeItem.width && activeItem.height ? `${activeItem.width} × ${activeItem.height}` : null;
+  const sizeKb = activeItem.size ? `${Math.round(activeItem.size / 1024)} KB` : null;
   const meta = [
-    item.sourceApp?.name || item.source,
-    formatTime(item.createdAt),
+    activeItem.sourceApp?.name || activeItem.source,
+    formatTime(activeItem.createdAt),
     ...(imageSrc ? [dims, sizeKb].filter(Boolean) : [`${content.length.toLocaleString()} 字符`]),
   ].join(" · ");
   return (

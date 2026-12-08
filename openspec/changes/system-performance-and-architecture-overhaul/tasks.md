@@ -16,9 +16,9 @@
 - [x] B2.5 `open_panel` 接入 `NSPasteboard.changeCount` 快速判重，剪贴板未变时零 IO 直接显窗；验证 `cargo check && cargo test`、`pnpm test:unit`、`pnpm build:web` 后提交
 
 ## Batch 3 — 存储瘦身、列表读写分离与 FTS5 重构
-- [ ] B3.1 新增 `get_clip_detail(id)` 命令；`search_clip_records` 支持 `summary_only` 瘦投影（截断预览文本、跳过 `representations_json`/`capture_context_json`/`source_app_icon`，IPC 体积降 >100x），MCP 与既有命令保持全量兼容
-- [ ] B3.2 `search_index.rs` 升级至 `SCHEMA_VERSION = 4`：FTS5 合并为单列归并截断检索（不再三倍复制 4.85 MB HTML），升级后执行一次 `VACUUM` 回收空闲页
-- [ ] B3.3 验证 `cargo test`（含 FTS5 与清理测试）、`pnpm test:unit` 与实测库查询基准后提交
+- [x] B3.1 新增 `get_clip_detail(id)` 命令；`search_clip_records` 支持 `summary_only` 瘦投影（截断预览文本、跳过 `representations_json`/`capture_context_json`/`source_app_icon`，IPC 体积降 >100x），MCP 与既有命令保持全量兼容
+- [x] B3.2 `search_index.rs` 升级至 `SCHEMA_VERSION = 4`：FTS5 合并为单列归并截断检索（不再三倍复制 4.85 MB HTML），升级后执行一次 `VACUUM` 回收空闲页
+- [x] B3.3 验证 `cargo test`（含 FTS5 与清理测试）、`pnpm test:unit` 与实测库查询基准后提交
 
 ## Batch 4 — 前端减负、按需窗口、分包懒加载与冗余清理
 - [ ] B4.1 `tauri.conf.json` 移除 `settings`/`onboarding` 预启动窗口，改为按需创建、关闭释放；确认相关静态门禁脚本兼容

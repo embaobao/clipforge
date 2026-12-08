@@ -388,6 +388,9 @@ struct ClipItemPayload {
     metadata: Value,
     agent_context: Value,
     source_app: Option<SourceAppPayload>,
+    /// 列表瘦投影标记：为 true 表示正文/表示已被截断，进入详情或预览前需按 id 调用 `get_clip_detail`。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    is_summary: bool,
 }
 
 #[derive(Serialize)]
@@ -417,6 +420,9 @@ struct SearchClipsRequest {
     favorite: Option<bool>,
     limit: Option<i64>,
     cursor: Option<String>,
+    /// 主面板列表瘦投影开关：仅返回 ≤1KB 摘要与核心元数据，跳过数兆级正文与 representations_json。
+    #[serde(default)]
+    summary_only: Option<bool>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1839,6 +1845,14 @@ fn query_clip_records(
     })
 }
 
+/// 按 id 读取完整剪贴板条目载荷（含完整正文、representations、capture_context 与来源图标），供详情/预览按需加载。
+#[tauri::command]
+fn get_clip_detail(id: String) -> Result<ClipItemPayload, String> {
+    let conn = open_clip_db()?;
+    init_schema(&conn)?;
+    load_clip(&conn, &id)
+}
+
 #[tauri::command]
 fn search_clip_records(input: SearchClipsRequest) -> Result<QueryClipPayload, String> {
     let conn = open_clip_db()?;
@@ -1853,22 +1867,36 @@ fn search_clip_records(input: SearchClipsRequest) -> Result<QueryClipPayload, St
     let text = input.text.unwrap_or_default();
     let bucket = input.bucket.unwrap_or_else(|| "all".to_string());
     let has_text = !text.trim().is_empty();
-    let mut sql = if has_text {
-        "SELECT DISTINCT clips.id, clips.content, clips.content_hash, clips.primary_format, clips.available_formats, clips.representations_json,
-                clips.plain_text, clips.search_text, clips.sub_kind, clips.width, clips.height, clips.size, clips.file_types, clips.thumbnail_path,
-                clips.image_file, clips.is_sensitive, clips.capture_context_json, clips.metadata_json, clips.agent_context_json,
-                clips.kind, clips.bucket, clips.source_label, clips.favorite, clips.tags, clips.copy_count,
-                clips.created_at, clips.updated_at, clips.last_seen_at, clips.last_copied_at, clips.title, clips.summary, clips.url, clips.host,
-                clips.source_app_name, clips.source_app_bundle, clips.source_app_executable, clips.source_app_icon, clips.payload_kind
-         FROM clip_fts JOIN clips ON clips.id = clip_fts.id".to_string()
+    let summary_only = input.summary_only.unwrap_or(false);
+    let select_prefix = if has_text { "SELECT DISTINCT" } else { "SELECT" };
+    let select_cols = if summary_only {
+        "clips.id,
+         CASE WHEN clips.payload_kind = 'file' THEN clips.content
+              WHEN length(clips.content) > 1024 THEN substr(clips.content, 1, 1024)
+              ELSE clips.content END,
+         clips.content_hash, clips.primary_format, clips.available_formats, '[]',
+         CASE WHEN length(clips.plain_text) > 1024 THEN substr(clips.plain_text, 1, 1024) ELSE clips.plain_text END,
+         CASE WHEN length(clips.search_text) > 1024 THEN substr(clips.search_text, 1, 1024) ELSE clips.search_text END,
+         clips.sub_kind, clips.width, clips.height, COALESCE(clips.size, length(clips.content)), clips.file_types, clips.thumbnail_path,
+         clips.image_file, clips.is_sensitive, '{}',
+         CASE WHEN length(clips.metadata_json) > 2048 THEN '{}' ELSE clips.metadata_json END,
+         '{}',
+         clips.kind, clips.bucket, clips.source_label, clips.favorite, clips.tags, clips.copy_count,
+         clips.created_at, clips.updated_at, clips.last_seen_at, clips.last_copied_at, clips.title, clips.summary, clips.url, clips.host,
+         clips.source_app_name, clips.source_app_bundle, '', NULL, clips.payload_kind,
+         (length(clips.content) > 1024 OR length(clips.plain_text) > 1024 OR length(clips.representations_json) > 256 OR length(clips.metadata_json) > 2048)"
     } else {
-        "SELECT DISTINCT clips.id, clips.content, clips.content_hash, clips.primary_format, clips.available_formats, clips.representations_json,
-                clips.plain_text, clips.search_text, clips.sub_kind, clips.width, clips.height, clips.size, clips.file_types, clips.thumbnail_path,
-                clips.image_file, clips.is_sensitive, clips.capture_context_json, clips.metadata_json, clips.agent_context_json,
-                clips.kind, clips.bucket, clips.source_label, clips.favorite, clips.tags, clips.copy_count,
-                clips.created_at, clips.updated_at, clips.last_seen_at, clips.last_copied_at, clips.title, clips.summary, clips.url, clips.host,
-                clips.source_app_name, clips.source_app_bundle, clips.source_app_executable, clips.source_app_icon, clips.payload_kind
-         FROM clips".to_string()
+        "clips.id, clips.content, clips.content_hash, clips.primary_format, clips.available_formats, clips.representations_json,
+         clips.plain_text, clips.search_text, clips.sub_kind, clips.width, clips.height, clips.size, clips.file_types, clips.thumbnail_path,
+         clips.image_file, clips.is_sensitive, clips.capture_context_json, clips.metadata_json, clips.agent_context_json,
+         clips.kind, clips.bucket, clips.source_label, clips.favorite, clips.tags, clips.copy_count,
+         clips.created_at, clips.updated_at, clips.last_seen_at, clips.last_copied_at, clips.title, clips.summary, clips.url, clips.host,
+         clips.source_app_name, clips.source_app_bundle, clips.source_app_executable, clips.source_app_icon, clips.payload_kind"
+    };
+    let mut sql = if has_text {
+        format!("{select_prefix} {select_cols} FROM clip_fts JOIN clips ON clips.id = clip_fts.id")
+    } else {
+        format!("{select_prefix} {select_cols} FROM clips")
     };
     let mut clauses = Vec::new();
     let mut values: Vec<SqlValue> = Vec::new();
@@ -1924,9 +1952,15 @@ fn search_clip_records(input: SearchClipsRequest) -> Result<QueryClipPayload, St
     values.push(SqlValue::Integer(limit));
 
     let mut stmt = conn.prepare(&sql).map_err(|error| error.to_string())?;
-    // 单次查询直出完整载荷(N+1 修复):此前先查 id 再逐条 load_clip,200 条 = 200 次行查询。
+    // 单次查询直出载荷(N+1 修复)；summary_only 时额外读取第 38 列的截断标记。
     let rows = stmt
-        .query_map(params_from_iter(values), clip_item_from_row)
+        .query_map(params_from_iter(values), |row| {
+            let mut item = clip_item_from_row(row)?;
+            if summary_only {
+                item.is_summary = row.get::<_, i64>(38).unwrap_or(0) != 0;
+            }
+            Ok(item)
+        })
         .map_err(|error| error.to_string())?;
     let mut items = Vec::new();
     for row in rows {
@@ -4756,6 +4790,7 @@ fn clip_item_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ClipItemPaylo
         metadata: parse_json_value(row.get(17)?),
         agent_context: parse_json_value(row.get(18)?),
         source_app,
+        is_summary: false,
     })
 }
 
@@ -7348,6 +7383,7 @@ pub fn run() {
             dev_read_clipboard_text,
             query_clip_records,
             search_clip_records,
+            get_clip_detail,
             soft_delete_clip_records,
             restore_clip_records,
             hard_delete_clip_records,

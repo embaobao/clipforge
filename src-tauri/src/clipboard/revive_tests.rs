@@ -41,6 +41,7 @@ pub(super) fn search_ids(text: &str) -> Vec<String> {
         favorite: None,
         limit: Some(20),
         cursor: None,
+        summary_only: None,
     })
     .expect("search")
     .items

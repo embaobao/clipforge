@@ -207,7 +207,7 @@ export function useClipboardList({
     const request = searchRequestRef.current;
     try {
       const result = await invoke<QueryClipPayload>("search_clip_records", {
-        input: { bucket: typeof request.bucket === "string" ? request.bucket : "all", limit: 1 },
+        input: { bucket: typeof request.bucket === "string" ? request.bucket : "all", limit: 1, summaryOnly: true },
       });
       if (!isQueryClipPayload(result)) throw new Error("Invalid search_clip_records payload");
       const topClip = result.items

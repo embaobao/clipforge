@@ -37,6 +37,12 @@ async function mockInvoke(cmd: string, args: Record<string, unknown> = {}): Prom
         nextCursor,
       };
     }
+    case "get_clip_detail": {
+      const id = String(args.id ?? "");
+      const found = mockStore.records.find((record) => record.id === id);
+      if (!found) throw new Error(`CLIP_NOT_FOUND: clip not found: ${id}`);
+      return toPublic(found);
+    }
     case "capture_clip_record": {
       const input = (args.input ?? args) as Record<string, unknown>;
       const content = String(input.content ?? "");

@@ -68,6 +68,7 @@
             metadata: json!({}),
             agent_context: json!({}),
             source_app: None,
+            is_summary: false,
         }
     }
 

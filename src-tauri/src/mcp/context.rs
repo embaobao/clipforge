@@ -174,6 +174,7 @@ mod context_snapshot_tests {
                 executable_path: "/Applications/Safari.app".to_string(),
                 icon_base64: None,
             }),
+            is_summary: false,
         }
     }
 

@@ -78,6 +78,7 @@ export function usePanelBootstrap({
           input: {
             bucket: "all",
             limit: 200,
+            summaryOnly: true,
           },
         });
       })

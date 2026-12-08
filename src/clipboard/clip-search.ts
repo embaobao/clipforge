@@ -192,6 +192,7 @@ export type SearchClipsRequest = {
   favorite?: boolean;
   limit?: number;
   cursor?: string | null;
+  summaryOnly?: boolean;
 };
 
 export function getBucketForView(view: ViewKey): ClipBucket | "trash" | null {
@@ -235,5 +236,6 @@ export function buildSearchClipsRequest({
     favorite: isFavoriteView(activeView) || filterFavorite || ast.favorite ? true : undefined,
     limit,
     cursor,
+    summaryOnly: true,
   };
 }

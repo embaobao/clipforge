@@ -1,5 +1,7 @@
 // 详情路由渲染体（S5 从 App.tsx 迁出）：ClipDetailWorkspace + 快捷操作组装。
 // 不携带 data-surface marker——marker 只允许 App.tsx 主面板一根。
+import { invoke } from "@tauri-apps/api/core";
+import { useEffect } from "react";
 import { Copy, ExternalLink, FileJson } from "lucide-react";
 import type { TranslationKey } from "../../i18n";
 import type { AppSettings } from "../../App";
@@ -39,6 +41,28 @@ export function ClipDetailRoute(options: {
 }) {
   const o = options;
   const clip = o.clips.find((item) => item.id === o.clipId) ?? o.selectedClip;
+  // 列表采用瘦投影时，进入详情按 id 按需拉取完整正文与 representations 并回填列表项。
+  useEffect(() => {
+    if (!clip?.isSummary) return;
+    let cancelled = false;
+    invoke<Partial<ClipItem>>("get_clip_detail", { id: clip.id })
+      .then((raw) => {
+        if (cancelled) return;
+        const full = normalizeClip({ ...raw, isSummary: false }, o.settingsRef.current);
+        if (!full) return;
+        o.setClips((current) => {
+          const next = current.map((item) => (item.id === full.id ? full : item));
+          o.clipsRef.current = next;
+          return next;
+        });
+      })
+      .catch(() => {
+        /* 摘要内容仍可直接浏览，补全失败不阻断详情页 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [clip?.id, clip?.isSummary]);
   const detailItems = o.filteredClips;
   const detailIndex = clip ? detailItems.findIndex((item) => item.id === clip.id) : -1;
   const previousClip = detailIndex > 0 ? detailItems[detailIndex - 1] : null;

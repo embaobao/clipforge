@@ -8,8 +8,23 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-/// 当前数据库结构版本（`PRAGMA user_version`）。3 = 全文索引逐字切分 + 存量标签清理。
-pub const SCHEMA_VERSION: i64 = 3;
+/// 当前数据库结构版本（`PRAGMA user_version`）。
+/// 3 = 全文索引逐字切分 + 存量标签清理；
+/// 4 = 全文索引去冗余与单列截断（不再三倍复制 4MB+ 富文本 HTML）+ VACUUM 回收空闲页。
+pub const SCHEMA_VERSION: i64 = 4;
+
+/// 写入 FTS5 正文列的字符上限（16K 字符足够覆盖绝大多数剪贴板检索，防止数兆 HTML 撑爆索引）。
+const MAX_FTS_DOC_CHARS: usize = 16_384;
+/// 写入 FTS5 元数据列（search_text 差量 / title / summary / tags）的字符上限。
+const MAX_FTS_META_CHARS: usize = 4_096;
+
+/// 按字符数安全截断 UTF-8 字符串，不切破多字节字符边界。
+fn truncate_chars(text: &str, max_chars: usize) -> &str {
+    match text.char_indices().nth(max_chars) {
+        Some((idx, _)) => &text[..idx],
+        None => text,
+    }
+}
 
 /// 需要逐字切分的字符：假名、汉字（扩展 A、基本区、兼容区、扩展 B 及以后）、韩文音节。
 fn is_split_char(ch: char) -> bool {
@@ -52,17 +67,32 @@ pub fn fts_query(text: &str) -> String {
 }
 
 fn insert_indexed(conn: &Connection, id: &str, cols: [&str; 6]) -> rusqlite::Result<usize> {
+    // 去冗余：绝大多数条目 plain_text 已含可检索文本，富文本 HTML 的 raw content 只含海量样式标签。
+    // 仅当 plain_text 与 search_text 都为空时才回退索引截断后的 content；search_text 与 plain_text 相同则置空。
+    let plain = cols[1].trim();
+    let search = cols[2].trim();
+    let fts_content = if plain.is_empty() && search.is_empty() {
+        split_cjk_chars(truncate_chars(cols[0], MAX_FTS_DOC_CHARS))
+    } else {
+        String::new()
+    };
+    let fts_plain = split_cjk_chars(truncate_chars(cols[1], MAX_FTS_DOC_CHARS));
+    let fts_search = if search.is_empty() || search == plain {
+        String::new()
+    } else {
+        split_cjk_chars(truncate_chars(cols[2], MAX_FTS_META_CHARS))
+    };
     conn.execute(
         "INSERT INTO clip_fts(id, content, plain_text, search_text, title, summary, tags)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             id,
-            split_cjk_chars(cols[0]),
-            split_cjk_chars(cols[1]),
-            split_cjk_chars(cols[2]),
-            split_cjk_chars(cols[3]),
-            split_cjk_chars(cols[4]),
-            split_cjk_chars(cols[5]),
+            fts_content,
+            fts_plain,
+            fts_search,
+            split_cjk_chars(truncate_chars(cols[3], MAX_FTS_META_CHARS)),
+            split_cjk_chars(truncate_chars(cols[4], MAX_FTS_META_CHARS)),
+            split_cjk_chars(truncate_chars(cols[5], MAX_FTS_META_CHARS)),
         ],
     )
 }
@@ -155,23 +185,33 @@ pub fn upgrade_schema(conn: &Connection, current_version: i64) -> Result<(), Str
         .map_err(|error| error.to_string())?;
     let result = upgrade_in_transaction(conn);
     let finish = match &result {
-        Ok(()) => "COMMIT",
+        Ok(_) => "COMMIT",
         Err(_) => "ROLLBACK",
     };
     conn.execute_batch(finish)
         .map_err(|error| error.to_string())?;
-    result
+    if let Ok(true) = result {
+        // 升级提交后对磁盘库执行一次 VACUUM，回收历史 FTS 冗余与空闲页；失败不阻断启动。
+        if conn.path().is_some_and(|p| !p.is_empty()) {
+            let _ = conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+        }
+    }
+    result.map(|_| ())
 }
 
-fn upgrade_in_transaction(conn: &Connection) -> Result<(), String> {
+fn upgrade_in_transaction(conn: &Connection) -> Result<bool, String> {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(|error| error.to_string())?;
     if version >= SCHEMA_VERSION {
-        return Ok(());
+        return Ok(false);
     }
-    let retired_at = crate::now_millis().unwrap_or(0);
-    let (rows, tags) = super::tag_cleanup::retire_stored_tags(conn, retired_at)?;
+    let (rows, tags) = if version < 3 {
+        let retired_at = crate::now_millis().unwrap_or(0);
+        super::tag_cleanup::retire_stored_tags(conn, retired_at)?
+    } else {
+        (0, 0)
+    };
     let indexed = rebuild_all(conn)?;
     crate::log_to_file(
         "info",
@@ -183,7 +223,7 @@ fn upgrade_in_transaction(conn: &Connection) -> Result<(), String> {
     );
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)
         .map_err(|error| error.to_string())?;
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]

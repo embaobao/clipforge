@@ -94,7 +94,10 @@ fn schema_upgrade_retires_tags_and_rebuilds_index() {
         "类型标签与正文里的 #片段被清掉；正文没有 #0000，这个标签保留"
     );
     assert!(metadata.contains("\"tags_retired\"") && metadata.contains("\"链接\""));
-    assert_eq!(user_version(&conn), 3);
+    assert_eq!(
+        user_version(&conn),
+        crate::clipboard::search_index::SCHEMA_VERSION
+    );
     assert_eq!(search_ids("物体添加"), vec![id.as_str()]);
     assert_eq!(search_ids("聚合"), vec![id.as_str()], "标签列同样逐字切分");
     assert!(search_ids("链接").is_empty());
@@ -119,4 +122,33 @@ fn schema_upgrade_retires_tags_and_rebuilds_index() {
 fn builtin_tag_rules_default_to_topic_only() {
     let _guard = isolated_data_dir("tag-defaults");
     assert_eq!(crate::builtin_tag_rules_enabled(), (false, false, true));
+}
+
+/// 列表瘦投影截断超长正文并标记 is_summary，按 id 调 get_clip_detail 返回完整正文。
+#[test]
+fn summary_only_truncates_large_payload_and_detail_hydrates_full() {
+    let _guard = isolated_data_dir("summary-detail-split");
+    let large = "A".repeat(4096);
+    let captured = capture(&large, 2000);
+    let list = crate::search_clip_records(crate::SearchClipsRequest {
+        text: None,
+        bucket: Some("all".to_string()),
+        kinds: None,
+        types: None,
+        tags: None,
+        file_extensions: None,
+        favorite: None,
+        limit: Some(10),
+        cursor: None,
+        summary_only: Some(true),
+    })
+    .expect("summary query");
+    let first = list.items.first().expect("item");
+    assert!(first.is_summary, "超 1KB 正文应标记为瘦投影");
+    assert!(first.content.len() <= 1024, "瘦投影正文应截断在 1KB 内");
+    assert!(first.representations.is_empty(), "瘦投影不下发 representations");
+
+    let detail = crate::get_clip_detail(captured.item.id).expect("detail");
+    assert!(!detail.is_summary);
+    assert_eq!(detail.content.len(), 4096, "详情必须返回完整正文");
 }

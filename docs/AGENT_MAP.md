@@ -10,7 +10,7 @@
 - CodeGraph 节点: 6026
 - CodeGraph 边: 13133
 - 受管源码 / 配置文件: 328
-- Tauri commands: 90
+- Tauri commands: 91
 - MCP tools: 41
 - 测试与门禁脚本: 13
 - Rust 测试文件: 28
@@ -424,7 +424,7 @@
 | `workbenches/remotion/src/styles.css` | CSS | 0 | — |
 | `workbenches/remotion/tsconfig.json` | JSON | 0 | — |
 
-## Tauri commands（90）
+## Tauri commands（91）
 
 - `ocr::ocr_detect_endpoints` — `src-tauri/src/lib.rs`
 - `ocr::ocr_extract` — `src-tauri/src/lib.rs`
@@ -455,6 +455,7 @@
 - `dev_read_clipboard_text` — `src-tauri/src/lib.rs`
 - `query_clip_records` — `src-tauri/src/lib.rs`
 - `search_clip_records` — `src-tauri/src/lib.rs`
+- `get_clip_detail` — `src-tauri/src/lib.rs`
 - `soft_delete_clip_records` — `src-tauri/src/lib.rs`
 - `restore_clip_records` — `src-tauri/src/lib.rs`
 - `hard_delete_clip_records` — `src-tauri/src/lib.rs`

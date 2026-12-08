@@ -210,6 +210,7 @@ fn dispatch_context_compose(args: &Value) -> Result<Value, (i64, String)> {
             favorite: Some(true),
             limit: args.get("limit").and_then(Value::as_i64).or(Some(20)),
             cursor: None,
+            summary_only: None,
         })
         .map_err(|error| (-32000, error))?
         .items
@@ -227,6 +228,7 @@ fn dispatch_context_compose(args: &Value) -> Result<Value, (i64, String)> {
             favorite: args.get("favorite").and_then(Value::as_bool),
             limit: args.get("limit").and_then(Value::as_i64).or(Some(20)),
             cursor: None,
+            summary_only: None,
         })
         .map_err(|error| (-32000, error))?
         .items
@@ -299,6 +301,7 @@ fn dispatch_search(args: &Value) -> Result<Value, (i64, String)> {
             .get("cursor")
             .and_then(Value::as_str)
             .map(ToString::to_string),
+        summary_only: None,
     })
     .map_err(|error| (-32000, error))?;
     serde_json::to_value(payload).map_err(|error| (-32000, error.to_string()))
