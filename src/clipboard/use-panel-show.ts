@@ -30,9 +30,8 @@ export function usePanelShow(options: {
       const finishPanelOpenPerf = startPerfSpan("panel.open", { reason });
       o.blurHideInFlightRef.current = false;
       // 唤起后只在极短窗口内忽略失焦（吸收 show_and_make_key 引发的一瞬 blur→focus 抖动）。
-      // 原值 2400ms 太长：唤起提速后，用户在 2.4s 内点别的窗口，那次 blur 被吞掉、之后不再有
-      // blur，面板就不再自动隐藏。400ms 足以覆盖抖动，又不至于吞掉真实的「点开别处」失焦。
-      o.panelFocusGraceUntilRef.current = Date.now() + 400;
+      // Rust 主线程已承担真实失焦即时收起，前端宽限缩短至 120ms 作为兜底。
+      o.panelFocusGraceUntilRef.current = Date.now() + 120;
       o.panelShowStartedAtRef.current = Date.now();
       o.focusRetryTimersRef.current.forEach((timer) => window.clearTimeout(timer));
       o.focusRetryTimersRef.current = [];

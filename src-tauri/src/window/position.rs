@@ -87,6 +87,17 @@ static PANEL_LAST_SHOWN_MS: AtomicI64 = AtomicI64::new(0);
 #[cfg(target_os = "macos")]
 static PANEL_LAST_RECLAIM_MS: AtomicI64 = AtomicI64::new(0);
 
+/// 距离最近一次面板主动 show 经过的毫秒数（无记录返回 i64::MAX）。
+#[cfg(target_os = "macos")]
+pub(crate) fn panel_shown_elapsed_ms(now_ms: i64) -> i64 {
+    let shown = PANEL_LAST_SHOWN_MS.load(Ordering::Relaxed);
+    if shown > 0 {
+        now_ms.saturating_sub(shown)
+    } else {
+        i64::MAX
+    }
+}
+
 /// 幻影 blur 判定：面板 show 后短时间内、且系统层无任何用户输入（键/鼠/滚轮）时发生的
 /// 失焦，几乎都是后台 App 自激活（agent 终端、剪贴板管理器等周期性 activate 自己）抢走
 /// key——面板对用户仍应可见可用，此时自动夺回 key 而不是淡出隐藏。用户真实操作
@@ -180,6 +191,11 @@ pub(crate) fn focus_context_snapshot<R: tauri::Runtime>(window: &tauri::Window<R
 }
 
 #[cfg(not(target_os = "macos"))]
+pub(crate) fn panel_shown_elapsed_ms(_now_ms: i64) -> i64 {
+    i64::MAX
+}
+
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn focus_context_snapshot<R: tauri::Runtime>(_window: &tauri::Window<R>) -> String {
     String::new()
 }
@@ -238,17 +254,19 @@ pub(super) fn hide_panel_with_native_fade<R: tauri::Runtime>(
     use tauri_nspanel::objc2_app_kit::NSAnimationContext;
     use tauri_nspanel::objc2_foundation::MainThreadMarker;
 
-    // AppKit 未在主线程的极端场景退回瞬切,保证隐藏语义不变。
+    // 关键修复：hide_quick_panel_command 等 Tauri command 在 Tokio worker 线程执行，
+    // AppKit 的 resign_key_window/hide(orderOut) 严禁在非主线程直接调用（会被忽略或卡滞）。
+    // 非主线程入口统一派发回主线程再走完整淡出+orderOut。
     if MainThreadMarker::new().is_none() {
-        panel.resign_key_window();
-        panel.hide();
+        let app_for_main = app.clone();
+        let panel_for_main = panel.clone();
+        let _ = app.run_on_main_thread(move || {
+            hide_panel_with_native_fade(&app_for_main, &panel_for_main);
+        });
         return;
     }
-    // 幂等守卫:淡出已在途时再次进入(快捷键 hide 后前端 blur 路径 60ms 的迟到重入、
-    // resign_key 引发的连环 blur 重试)直接弃权,不重启动画。旧行为:每次重入都
-    // animator setAlphaValue 重启 160ms 淡出 + resign_key 又触发一次 blur → 前端
-    // 60ms 后再次 invoke → 单次隐藏被拖成 6 段 ~62ms 的锯齿渐隐(用户感知「不丝滑」)。
-    // 边界:show 抢占路径已把 PANEL_FADE_ACTIVE 复位为 false,之后的 hide 会正常发起新淡出。
+    // 幂等守卫:淡出已在途时再次进入(快捷键 hide 后前端 blur 路径迟到重入、
+    // resign_key 引发的连环 blur 重试)直接弃权,不重启动画。
     if PANEL_FADE_ACTIVE.load(Ordering::SeqCst) {
         return;
     }
@@ -262,69 +280,53 @@ pub(super) fn hide_panel_with_native_fade<R: tauri::Runtime>(
     panel.resign_key_window();
     let app = app.clone();
     let panel_for_cb = panel.clone();
-    // 动画时长 110ms：工具类软件隐藏端到端必须 ≤180ms。旧实现 160ms 动画 +
-    // 后台线程 1ms 轮询 alphaValue 检测完成，实测检测不稳定多次落入 400ms
-    // 兜底超时（端到端 440ms+，用户实测「隐藏很慢」）。
-    const FADE_MS: u64 = 110;
-    // 收尾延时 = 动画时长 + 25ms 余量（animator 提交到 WindowServer 合成有间隔）。
-    // 用确定性定时替代轮询：定时线程只 sleep 后回主线程，不碰 AppKit 属性，
-    // 也不受主线程繁忙影响；代际号校验保证 show 抢占时安全弃权。
-    // 收尾延迟:alpha 动画 110ms + 8ms 合成器提交余量。animationBehavior=none 后
-    // orderOut 是同步 unmap,无系统淡出可撞车;25ms 旧余量纯增加列表滞留时间。
+    // 动画时长 80ms：对齐前端 --motion-instant（90ms），失焦/快捷键收起干脆利落。
+    const FADE_MS: u64 = 80;
     const FINISH_DELAY_MS: u64 = FADE_MS + 8;
-    let app_for_dispatch = app.clone();
-    let _ = app_for_dispatch.run_on_main_thread(move || {
-        let fade_started = std::time::Instant::now();
-        unsafe {
-            let raw_panel = panel_for_cb.as_panel();
-            // animator 代理:返回 NSWindow 的 animator 对象(NSAnimatablePropertyContainer),
-            // 对其 setAlphaValue 即生成原生隐式动画;时长由外层 NSAnimationContext.duration 控制。
-            let animator: *mut AnyObject = tauri_nspanel::objc2::msg_send![raw_panel, animator];
-            if animator.is_null() {
-                // 极端场景 animator 不可用:瞬切收尾,并解除在途标志(否则后续 hide 全被守卫挡住)。
-                panel_for_cb.hide();
-                panel_for_cb.set_alpha_value(1.0);
-                PANEL_FADE_ACTIVE.store(false, Ordering::SeqCst);
+    let fade_started = std::time::Instant::now();
+    unsafe {
+        let raw_panel = panel_for_cb.as_panel();
+        let animator: *mut AnyObject = tauri_nspanel::objc2::msg_send![raw_panel, animator];
+        if animator.is_null() {
+            panel_for_cb.hide();
+            panel_for_cb.set_alpha_value(1.0);
+            PANEL_FADE_ACTIVE.store(false, Ordering::SeqCst);
+            return;
+        }
+        NSAnimationContext::beginGrouping();
+        let ctx = NSAnimationContext::currentContext();
+        ctx.setDuration(FADE_MS as f64 / 1000.0);
+        let _: () = tauri_nspanel::objc2::msg_send![animator, setAlphaValue: 0.0f64];
+        NSAnimationContext::endGrouping();
+    }
+    // 收尾:定时线程睡满 FINISH_DELAY_MS 后回主线程 orderOut。
+    let app_for_schedule = app.clone();
+    let panel_for_finish = panel_for_cb.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(FINISH_DELAY_MS));
+        let app_for_closure = app_for_schedule.clone();
+        let _ = app_for_schedule.run_on_main_thread(move || {
+            if PANEL_FADE_GENERATION.load(Ordering::SeqCst) != generation
+                || !panel_for_finish.is_visible()
+            {
                 return;
             }
-            let ctx = NSAnimationContext::currentContext();
-            ctx.setDuration(FADE_MS as f64 / 1000.0);
-            let _: () = tauri_nspanel::objc2::msg_send![animator, setAlphaValue: 0.0f64];
-        }
-        // 收尾:定时线程睡满 FINISH_DELAY_MS 后回主线程 hide。
-        // 注意:NSWindow.orderOut/hide 属于主线程 AppKit 调用,禁止在定时线程直呼。
-        let app_for_schedule = app.clone();
-        let panel_for_finish = panel_for_cb.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(FINISH_DELAY_MS));
-            let app_for_closure = app_for_schedule.clone();
-            let _ = app_for_schedule.run_on_main_thread(move || {
-                // 主线程串行点上再校验一次:排队期间可能已被 show 抢占(代际号变化)或面板已隐藏。
-                if PANEL_FADE_GENERATION.load(Ordering::SeqCst) != generation
-                    || !panel_for_finish.is_visible()
-                {
-                    return; // 已被 show/新淡出接管
-                }
-                panel_for_finish.hide();
-                // alpha 复位推迟到下个 runloop tick:orderOut 同一 runloop tick 内
-                // setAlphaValue(1.0) 会让带动画行为的窗口以 alpha=1 复活回闪
-                // (Kimi 评审指出的机制);behavior=none 后保险仍保留。
-                let panel_for_alpha = panel_for_finish.clone();
-                let _ = app_for_closure.run_on_main_thread(move || {
-                    panel_for_alpha.set_alpha_value(1.0);
-                });
-                PANEL_FADE_ACTIVE.store(false, Ordering::SeqCst);
-                let _ = app_for_closure.emit("clipforge://panel-fade-finished", "hide");
-                log_to_file(
-                    "debug",
-                    "panel-fade",
-                    &format!(
-                        "fade hidden +{}ms (fade={}ms)",
-                        fade_started.elapsed().as_millis(),
-                        FADE_MS
-                    ),
-                );
+            panel_for_finish.hide();
+            let panel_for_alpha = panel_for_finish.clone();
+            let _ = app_for_closure.run_on_main_thread(move || {
+                panel_for_alpha.set_alpha_value(1.0);
             });
+            PANEL_FADE_ACTIVE.store(false, Ordering::SeqCst);
+            let _ = app_for_closure.emit("clipforge://panel-fade-finished", "hide");
+            log_to_file(
+                "debug",
+                "panel-fade",
+                &format!(
+                    "fade hidden +{}ms (fade={}ms)",
+                    fade_started.elapsed().as_millis(),
+                    FADE_MS
+                ),
+            );
         });
     });
 }

@@ -433,6 +433,7 @@ pub fn prepare_reset(
         "tags" => {
             if let Some(object) = next.as_object_mut() {
                 object.remove("tagMode");
+                object.remove("builtinTagRules");
                 object.remove("tagRules");
             }
         }

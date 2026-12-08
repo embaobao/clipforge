@@ -160,11 +160,11 @@ export function usePanelBlurHide({
         cancelHide();
         blurHideInFlightRef.current = true;
         pendingBlurHide = true;
-        logAppError("info", "panel-pin: blur detected, scheduling hide in 60ms");
+        logAppError("info", "panel-pin: blur detected, scheduling hide in 16ms");
         hideTimer = window.setTimeout(() => {
           hideTimer = null;
           void dispatchBlurHide();
-        }, 60);
+        }, 16);
       })
       .catch((error) => logAppError("warn", "Register focus listener failed", String(error)));
     // show 路径只重置 blurHideInFlightRef/宽限（use-panel-show），不清本 hook 的

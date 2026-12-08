@@ -44,9 +44,11 @@ pub(crate) use log_service::{
 pub(crate) use window::toggle_quick_panel;
 pub(crate) use tray::{build_tray_menu, log_runtime_identity, TRAY_ID};
 use window::{
-    focus_context_snapshot, hide_panel_before_paste, is_panel_pinned, is_phantom_blur, open_panel,
-    reclaim_panel_key_after_phantom_blur, PANEL_PINNED,
+    focus_context_snapshot, hide_panel_before_paste, is_panel_pinned, is_phantom_blur,
+    panel_shown_elapsed_ms, reclaim_panel_key_after_phantom_blur, PANEL_PINNED,
 };
+#[cfg(debug_assertions)]
+use window::open_panel;
 
 use agent::{
     agent_cancel_run, agent_check_provider, agent_detect, agent_get_config, agent_get_run,
@@ -7321,11 +7323,17 @@ pub fn run() {
                 if window.label() == "main" && !*focused {
                     let app = window.app_handle();
                     let now = now_millis().unwrap_or(0);
-                    // 自愈优先于诊断:判定为幻影 blur 时夺回 key,面板对用户保持可用。
+                    // 单权威源收敛：失焦由 Rust 主线程第一时间裁决，不再绕前端 60~400ms 延迟与 3 次 IPC。
                     if !is_panel_pinned() {
-                        // pinned 时不自愈也不隐藏,保持面板可见即可。
+                        // 1. 幻影 blur（无物理输入、后台 app 抢 key）：自愈夺回 key，面板保持可见。
                         if is_phantom_blur(now) == Some(true) {
                             reclaim_panel_key_after_phantom_blur(app, window, now);
+                            return;
+                        }
+                        // 2. 真实失焦（跳过 show 后 80ms 内 show_and_make_key 的瞬间抖动）：主线程立即收起。
+                        #[cfg(target_os = "macos")]
+                        if panel_shown_elapsed_ms(now) >= 80 {
+                            let _ = window::hide_panel(app, "blur");
                             return;
                         }
                     }

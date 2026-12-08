@@ -288,6 +288,7 @@ pub fn settings_json_schema() -> Value {
             "fuzzySearchEnabled": { "type": "boolean" },
             "pinyinSearchEnabled": { "type": "boolean" },
             "tagMode": { "type": "string", "enum": ["similar", "rules", "off"] },
+            "builtinTagRules": { "type": "object", "additionalProperties": false, "properties": { "link": { "type": "boolean" }, "markdown": { "type": "boolean" }, "hashtag": { "type": "boolean" } } },
             "tagRules": {
                 "type": "array",
                 "items": {
