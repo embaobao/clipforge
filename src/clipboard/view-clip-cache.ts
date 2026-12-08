@@ -13,8 +13,8 @@ export type ViewClipCacheEntry = {
 
 /** key 必须与 App.tsx 的 searchRequestKey 同源:JSON.stringify(searchRequest)。 */
 const entries = new Map<string, ViewClipCacheEntry>();
-/** 上限:searchRequestKey 组合有限(视图×过滤×搜索词截断后),512 足够覆盖常用组合,防长搜索词撑爆。 */
-const MAX_ENTRIES = 512;
+/** 上限：保留最近 16 个视图/搜索组合快照，避免长期驻留几百份列表副本撑爆 WebContent 内存。 */
+const MAX_ENTRIES = 16;
 
 export function peekViewClipEntry(key: string): ViewClipCacheEntry | undefined {
   return entries.get(key);

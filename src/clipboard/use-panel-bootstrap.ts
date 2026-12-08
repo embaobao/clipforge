@@ -74,10 +74,11 @@ export function usePanelBootstrap({
         if (cancelled) return;
         logAppError("info", `Clip database ready at ${payload.path}`);
         if (isSettingsWindow) return null;
+        // 首屏列表已由 useSearchSnapshotQuery 统一加载；这里只查 1 条判断空库，避免启动双发 200 条重复 IPC。
         return invoke<QueryClipPayload>("search_clip_records", {
           input: {
             bucket: "all",
-            limit: 200,
+            limit: 1,
             summaryOnly: true,
           },
         });
@@ -85,36 +86,30 @@ export function usePanelBootstrap({
       .then(async (payload) => {
         if (!payload || cancelled || isSettingsWindow) return;
         if (!isQueryClipPayload(payload)) throw new Error("Invalid search_clip_records payload");
-        let items = payload.items
-          .map((item) => normalizeClip(item, settingsRef.current))
-          .filter((item): item is ClipItem => Boolean(item));
-        if (!items.length) {
-          try {
-            const seedPayload = await invoke<CaptureClipPayload>("capture_clip_record", {
-              content: getStarterSampleContent(tr),
-              sourceLabel: "ClipForge",
-              observedAt: Date.now(),
-            });
-            if (!isCaptureClipPayload(seedPayload)) throw new Error("Invalid capture_clip_record payload");
-            const seedItem = normalizeClip(seedPayload.item, settingsRef.current);
-            if (seedItem) {
-              items = [seedItem];
-              setSelectedId(seedItem.id);
-              logAppError("info", "starter-sample: seeded intro clip", { id: seedItem.id });
-            }
-          } catch (error) {
-            logAppError("warn", "Seed starter sample clip failed", String(error));
-          }
+        if (payload.items.length > 0) {
+          logAppError("info", "clip-list: database ready with existing records", {
+            hasRecords: true,
+          });
+          return;
         }
-        if (cancelled) return;
-        setClips(items);
-        clipsRef.current = items;
-        setNextCursor(items.length === payload.items.length ? (payload.nextCursor ?? null) : null);
-        logAppError("info", "clip-list: initialized from database", {
-          itemCount: items.length,
-          rawCount: payload.items.length,
-          hasMore: Boolean(payload.nextCursor),
-        });
+        try {
+          const seedPayload = await invoke<CaptureClipPayload>("capture_clip_record", {
+            content: getStarterSampleContent(tr),
+            sourceLabel: "ClipForge",
+            observedAt: Date.now(),
+          });
+          if (!isCaptureClipPayload(seedPayload)) throw new Error("Invalid capture_clip_record payload");
+          const seedItem = normalizeClip(seedPayload.item, settingsRef.current);
+          if (seedItem && !cancelled) {
+            setClips([seedItem]);
+            clipsRef.current = [seedItem];
+            setSelectedId(seedItem.id);
+            setNextCursor(null);
+            logAppError("info", "starter-sample: seeded intro clip", { id: seedItem.id });
+          }
+        } catch (error) {
+          logAppError("warn", "Seed starter sample clip failed", String(error));
+        }
       })
       .catch((error) => {
         if (cancelled) return;

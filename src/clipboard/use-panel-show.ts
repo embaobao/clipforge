@@ -7,7 +7,6 @@ import { logAppError } from "./panel-shared";
 export function usePanelShow(options: {
   tr: (key: "main.status.panelFocusedTray" | "main.status.panelFocusedShortcut", params?: Record<string, string | number>) => string;
   mergeTopClip: () => Promise<unknown>;
-  captureClipboard: (source: "startup" | "manual" | "shortcut") => Promise<unknown>;
   searchRef: { current: HTMLInputElement | null };
   blurHideInFlightRef: { current: boolean };
   panelFocusGraceUntilRef: { current: number };
@@ -75,15 +74,11 @@ export function usePanelShow(options: {
       });
       o.setNativeStatus(reason === "tray" ? o.tr("main.status.panelFocusedTray") : o.tr("main.status.panelFocusedShortcut"));
       // 唤起即合并最新 1 条：快速复制后立刻唤起时，Rust 侧已在显示前同步入库（open_panel
-      // 预采集），这里立刻把它并进列表，首帧即最终态。不能等 +300ms 的 manual 采集——
-      // 那会让首行在用户手指落下后才突然变化（用户反馈「每次唤起后第一条改变」）。
+      // 预采集），这里立刻把它并进列表，首帧即最终态。后台监听线程每 100ms 持续采集，
+      // 不再额外排 +300ms manual 采集：快速连续 show/hide 时该定时器会在隐藏后触发，
+      // 与下一次淡出争用主线程，实测 hide 延迟从 ~120ms 涨到 ~390ms。
       void o.mergeTopClip();
-      // 后台监听线程每 100ms 已在采集，这里只是兜底；延后到 300ms，避免与「唤起后立即输入」
-      // 抢主线程——setClips 触发的重渲染会吞掉最初几个按键，造成「面板出来后要等一下才能打字」。
-      window.setTimeout(() => {
-        void o.captureClipboard("manual");
-      }, 300);
     },
-    [o.mergeTopClip, o.captureClipboard, o.tr],
+    [o.mergeTopClip, o.tr],
   );
 }

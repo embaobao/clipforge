@@ -7,11 +7,20 @@ import { normalizeTagList, type ClipBucket, type ClipTypeFilter } from "./clip-m
 import { getSearchSuggestionToken, matchesSearchSuggestionToken, normalizeSearch, type SearchQueryAst, type SearchSuggestion } from "../search-query";
 import { suggestKeywords, type KeywordIndex } from "./keyword-suggestions";
 
-/** 拼接条目全部可搜索字段为小写 haystack（内容/来源/分析/标签/来源应用/采集上下文）。 */
+const MAX_HAYSTACK_CONTENT_CHARS = 4000;
+const MAX_PINYIN_TEXT_CHARS = 1000;
+const haystackCache = new WeakMap<ClipItem, string>();
+
+/** 拼接条目核心可搜索字段为小写 haystack（按 ClipItem 实例 WeakMap 缓存，截断超长正文并去除热路径 JSON.stringify）。 */
 export function getSearchHaystack(item: ClipItem) {
-  const applicationContext = item.captureContext?.applicationContext;
-  return [
-    item.content,
+  const cached = haystackCache.get(item);
+  if (cached !== undefined) return cached;
+  const contentSample =
+    item.content.length > MAX_HAYSTACK_CONTENT_CHARS
+      ? item.content.slice(0, MAX_HAYSTACK_CONTENT_CHARS)
+      : item.content;
+  const built = [
+    contentSample,
     item.source,
     item.kind,
     item.bucket,
@@ -20,10 +29,12 @@ export function getSearchHaystack(item: ClipItem) {
     item.analysis.host,
     item.tags.join(" "),
     item.sourceApp?.name,
-    applicationContext && typeof applicationContext === "object" ? JSON.stringify(applicationContext) : "",
   ]
+    .filter(Boolean)
     .join(" ")
     .toLowerCase();
+  haystackCache.set(item, built);
+  return built;
 }
 
 /** 子序列模糊匹配：needle 的字符按序出现在 haystack 中即命中。 */
@@ -46,11 +57,13 @@ export function matchesSearchTerm(item: ClipItem, rawTerm: string, settings: App
   if (haystack.includes(term)) return true;
   if (settings.pinyinSearchEnabled && /[a-z]/i.test(term)) {
     const textFields = [
-      item.content,
+      item.plainText || item.content,
       item.analysis.title,
       item.analysis.summary,
       item.tags.join(" "),
-    ].filter(Boolean);
+    ]
+      .filter(Boolean)
+      .map((text) => (text.length > MAX_PINYIN_TEXT_CHARS ? text.slice(0, MAX_PINYIN_TEXT_CHARS) : text));
     if (textFields.some((text) => matchPinyin(text, term, { precision: "any", space: "ignore" }) !== null)) {
       return true;
     }

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   formatCommandError,
   resolveAppLocale,
@@ -35,8 +35,12 @@ import { useSearchSnapshotQuery } from "./clipboard/use-search-snapshot-query";
 import { PanelTopBar } from "./clipboard/components/panel-top-bar";
 import { PanelBottomBars } from "./clipboard/components/panel-bottom-bars";
 import { ClipboardListRoute } from "./clipboard/components/clipboard-list-route";
-import { ClipDetailRoute } from "./clipboard/components/clip-detail-route";
-import { AggregateRoute } from "./clipboard/components/aggregate-route";
+const ClipDetailRoute = lazy(() =>
+  import("./clipboard/components/clip-detail-route").then((module) => ({ default: module.ClipDetailRoute })),
+);
+const AggregateRoute = lazy(() =>
+  import("./clipboard/components/aggregate-route").then((module) => ({ default: module.AggregateRoute })),
+);
 import { saveViewScrollTop } from "./clipboard/view-clip-cache";
 import { usePanelKeyboard } from "./clipboard/use-panel-keyboard";
 import { loadLocalSettings, mergeSettings, retagClips } from "./clipboard/panel-settings";
@@ -182,7 +186,7 @@ function ClipForgeApp() {
     normalizeClip,
   });
 
-  const { loadMoreClips, captureClipboard, mergeTopClip } = useClipboardList({
+  const { loadMoreClips, mergeTopClip } = useClipboardList({
     isSettingsWindow,
     setClips,
     clipsRef,
@@ -250,7 +254,6 @@ function ClipForgeApp() {
   const showQuickPanel = usePanelShow({
     tr,
     mergeTopClip,
-    captureClipboard,
     searchRef,
     blurHideInFlightRef,
     panelFocusGraceUntilRef,
@@ -696,51 +699,55 @@ function ClipForgeApp() {
               />
             )}
             renderDetail={(clipId) => (
-              <ClipDetailRoute
-                clipId={clipId}
-                clips={clips}
-                selectedClip={selectedClip}
-                filteredClips={filteredClips}
-                filePathStatuses={filePathStatuses}
-                settings={settings}
-                settingsRef={settingsRef}
-                clipsRef={clipsRef}
-                setClips={setClips}
-                setNativeStatus={setNativeStatus}
-                setSelectedId={setSelectedId}
-                navigateWorkspaceList={navigateWorkspaceList}
-                navigateWorkspaceDetail={navigateWorkspaceDetail}
-                copyClip={copyClip}
-                copyText={copyText}
-                pasteText={pasteText}
-                ocrExtractAndCopy={ocrExtractAndCopy}
-                openClipTarget={openClipTarget}
-                openSystemPath={openSystemPath}
-                searchByTag={searchByTag}
-                updateClip={updateClip}
-                updateClipContent={updateClipContent}
-                tr={tr}
-              />
+              <Suspense fallback={null}>
+                <ClipDetailRoute
+                  clipId={clipId}
+                  clips={clips}
+                  selectedClip={selectedClip}
+                  filteredClips={filteredClips}
+                  filePathStatuses={filePathStatuses}
+                  settings={settings}
+                  settingsRef={settingsRef}
+                  clipsRef={clipsRef}
+                  setClips={setClips}
+                  setNativeStatus={setNativeStatus}
+                  setSelectedId={setSelectedId}
+                  navigateWorkspaceList={navigateWorkspaceList}
+                  navigateWorkspaceDetail={navigateWorkspaceDetail}
+                  copyClip={copyClip}
+                  copyText={copyText}
+                  pasteText={pasteText}
+                  ocrExtractAndCopy={ocrExtractAndCopy}
+                  openClipTarget={openClipTarget}
+                  openSystemPath={openSystemPath}
+                  searchByTag={searchByTag}
+                  updateClip={updateClip}
+                  updateClipContent={updateClipContent}
+                  tr={tr}
+                />
+              </Suspense>
             )}
             renderAggregate={() => (
-              <AggregateRoute
-                selectedInList={selectedInList}
-                aggregatePreview={aggregatePreview}
-                aggregateFormat={aggregateFormat}
+              <Suspense fallback={null}>
+                <AggregateRoute
+                  selectedInList={selectedInList}
+                  aggregatePreview={aggregatePreview}
+                  aggregateFormat={aggregateFormat}
 
-                copySelectedClips={copySelectedClips}
-                copyClip={copyClip}
-                exportSelectedTextFiles={exportSelectedTextFiles}
-                setAggregateFormat={setAggregateFormat}
-                setMultiPreviewOpen={setMultiPreviewOpen}
-                setMultiSelectMode={setMultiSelectMode}
-                setSelectedId={setSelectedId}
-                navigateWorkspaceList={navigateWorkspaceList}
-                navigateWorkspaceDetail={navigateWorkspaceDetail}
-                setNativeStatus={setNativeStatus}
-                tr={tr}
-                formatNativeError={formatNativeError}
-              />
+                  copySelectedClips={copySelectedClips}
+                  copyClip={copyClip}
+                  exportSelectedTextFiles={exportSelectedTextFiles}
+                  setAggregateFormat={setAggregateFormat}
+                  setMultiPreviewOpen={setMultiPreviewOpen}
+                  setMultiSelectMode={setMultiSelectMode}
+                  setSelectedId={setSelectedId}
+                  navigateWorkspaceList={navigateWorkspaceList}
+                  navigateWorkspaceDetail={navigateWorkspaceDetail}
+                  setNativeStatus={setNativeStatus}
+                  tr={tr}
+                  formatNativeError={formatNativeError}
+                />
+              </Suspense>
             )}
           />
           </SurfaceFade>

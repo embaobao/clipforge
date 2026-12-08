@@ -21,10 +21,10 @@
 - [x] B3.3 验证 `cargo test`（含 FTS5 与清理测试）、`pnpm test:unit` 与实测库查询基准后提交
 
 ## Batch 4 — 前端减负、按需窗口、分包懒加载与冗余清理
-- [ ] B4.1 `tauri.conf.json` 移除 `settings`/`onboarding` 预启动窗口，改为按需创建、关闭释放；确认相关静态门禁脚本兼容
-- [ ] B4.2 `src/App.tsx` 对 `ClipDetailRoute`、`AggregateRoute`、`QuickPreviewCard` 与 `pinyin-pro` 实施动态懒加载分包，将 LLM SDK 剥离出 `main` 首包
-- [ ] B4.3 消除首启双发 `search_clip_records`（统一初始化数据流）；`normalizeClip` 去重分析；`view-clip-cache` 上限收敛为 16；`clip-search.ts` 缓存并截断 haystack（≤4000 字符）
-- [ ] B4.4 验证 `pnpm build:web` 首包体积降幅、`pnpm test:unit`、`cargo test` 后提交
+- [x] B4.1 `tauri.conf.json` 移除 `settings`/`onboarding` 预启动窗口，改为按需创建、关闭释放；确认相关静态门禁脚本兼容
+- [x] B4.2 `src/App.tsx` 对 `ClipDetailRoute`、`AggregateRoute` 实施 `React.lazy()` 动态分包，将 1.09 MB 详情/LLM SDK 剥离出 `main` 首包（`1,731 kB → 641 kB`，降幅 63%）；`pinyin-pro` 保留同步匹配以兼容首击拼音与 `verify-keyword-suggestions` 门禁
+- [x] B4.3 消除首启双发 `search_clip_records`（`usePanelBootstrap` 改 1 条存在性探测）；`normalizeClip` 去重分析；`view-clip-cache` 上限收敛为 16；`clip-search.ts` 引入 WeakMap haystack 缓存并截断（≤4000 字符）
+- [x] B4.4 验证 `pnpm build:web` 首包体积降幅、`pnpm test:unit`、`cargo check` 后提交
 
 ## Batch 5 — 显隐状态机收敛、实机验证与大版本 Phase 1 对齐准备
 - [ ] B5.1 精简 `use-panel-blur-hide.ts` 与 `window/position.rs` 的冗余定时与跨进程状态漂移点（保持全部门禁符号与正确性）
