@@ -6,15 +6,15 @@
 
 ## 快照
 
-- CodeGraph 已索引文件: 303
-- CodeGraph 节点: 6005
-- CodeGraph 边: 13094
+- CodeGraph 已索引文件: 305
+- CodeGraph 节点: 6026
+- CodeGraph 边: 13133
 - 受管源码 / 配置文件: 326
 - Tauri commands: 90
 - MCP tools: 41
 - 测试与门禁脚本: 13
 - Rust 测试文件: 27
-- 文档登记: 25
+- 文档登记: 26
 
 ## 路由表（来自 BUSINESS_INDEX.md）
 
@@ -143,7 +143,7 @@
 | `scripts/verify-ocr-error-guidance.mjs` | JavaScript | 25 | `root` `outDir` `mod` `rustDir` `rustSources` |
 | `scripts/verify-onboarding-surface.mjs` | JavaScript | 7 | `root` `read` `assert` `app` |
 | `scripts/verify-runtime-boundaries.mjs` | JavaScript | 43 | `root` `appPath` `overflowMenuPath` `panelBoundaryPath` `shortcutSectionPath` |
-| `scripts/verify-search-clear-list.mjs` | JavaScript | 0 | — |
+| `scripts/verify-search-clear-list.mjs` | JavaScript | 15 | `root` `outDir` `read` `head` `decide` |
 | `scripts/verify-settings-surface.mjs` | JavaScript | 28 | `root` `files` `read` `compact` `assert` |
 | `scripts/verify-settings-visual.mjs` | JavaScript | 11 | `ROOT` `ARTIFACT_DIR` `DEV_URL` `VIEWPORT` `waitForServer` |
 | `scripts/verify-surface-boundaries.mjs` | JavaScript | 9 | `root` `files` `read` `assert` `checkMarkers` |
@@ -262,7 +262,7 @@
 | `src/clipboard/panel-settings.ts` | TypeScript | 12 | `LEGACY_DEFAULT_SHORTCUT` `DEFAULT_SHORTCUT` `DEFAULT_PANEL_HEIGHT` `defaultSettings` `loadLocalSettings` |
 | `src/clipboard/panel-shared.ts` | TypeScript | 18 | `logAppError` `waitForPasteTriggerRelease` `finish` `onKeyUp` `useDebouncedValue` |
 | `src/clipboard/row-animation.ts` | TypeScript | 7 | `RowAnimEpochState` `initialRowAnimEpoch` `clipsDigest` `advanceRowAnimEpoch` |
-| `src/clipboard/search-snapshot-replace-guard.ts` | TypeScript | 0 | — |
+| `src/clipboard/search-snapshot-replace-guard.ts` | TypeScript | 5 | `ClipHead` `shouldReplaceSnapshotList` |
 | `src/clipboard/tag-only-writeback.ts` | TypeScript | 14 | `TagOnlyWritebackDeps` `normalizeClip` `setNativeStatus` `tr` `updateClipTagsOnly` |
 | `src/clipboard/use-aggregate-export.ts` | TypeScript | 16 | `useAggregateExport` `recheckExportPaths` `buildCheckedSources` `buildExportSources` `exportTable` |
 | `src/clipboard/use-aggregate-format.ts` | TypeScript | 5 | `useAggregateFormat` |
@@ -280,7 +280,7 @@
 | `src/clipboard/use-panel-keyboard.ts` | TypeScript | 62 | `WorkspaceRouteSnapshot` `PanelKeyboardOptions` `tr` `switchClipboardView` `togglePanelPinned` |
 | `src/clipboard/use-panel-search.ts` | TypeScript | 20 | `replaceTrailingSearchToken` `usePanelSearch` `focusSearch` `handleSearchChange` `closeSearchIfEmpty` |
 | `src/clipboard/use-panel-show.ts` | TypeScript | 6 | `usePanelShow` |
-| `src/clipboard/use-search-snapshot-query.ts` | TypeScript | 12 | `useSearchSnapshotQuery` |
+| `src/clipboard/use-search-snapshot-query.ts` | TypeScript | 13 | `useSearchSnapshotQuery` |
 | `src/clipboard/use-settings-sync.ts` | TypeScript | 21 | `UserSettingsPayload` `SettingsSyncOptions` `mergeSettings` `retagClips` `useSettingsSync` |
 | `src/clipboard/view-clip-cache.ts` | TypeScript | 14 | `ViewClipCacheEntry` `entries` `MAX_ENTRIES` `peekViewClipEntry` `setViewClipEntry` |
 | `src/components/panel-error-boundary.tsx` | TSX | 21 | `ErrorBoundaryCopy` `AppErrorBoundary` `getDerivedStateFromError` `componentDidCatch` `render` |
@@ -604,7 +604,7 @@
 - `src-tauri/src/settings_service/write.rs` — 4 个 test
 - `src-tauri/src/window/mod.rs` — 2 个 test
 
-## 文档登记（25）
+## 文档登记（26）
 
 | 文档 | 状态 | 用途 |
 | --- | --- | --- |
@@ -631,5 +631,6 @@
 | `docs/RELEASE.md` | 发布文档 | 发布流程与产物说明 |
 | `docs/SERVICE_CONTRACTS.md` | 契约 | 跨进程 / 外部服务接口约定 |
 | `docs/application-context-collectors.md` | 调研资料 | 应用上下文采集器方案来源 |
+| `docs/prototypes/clipforge-next-major.html` | 视觉原型 | clipforge-next-major 5 label / 16 场景交互原型 |
 | `docs/research/rust-anything-adoption-research.md` | 调研资料 | Rust 生态选型依据 |
 | `docs/research/snipaste-reversing-report.md` | 调研资料 | 竞品行为逆向记录 |

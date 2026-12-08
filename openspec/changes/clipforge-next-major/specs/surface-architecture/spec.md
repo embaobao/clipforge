@@ -5,12 +5,17 @@ Surface 收敛与架构闸门：所有窗口按 label 路由，定位跨平台�
 ## ADDED Requirements
 
 ### Requirement: label 路由
-系统 SHALL 按窗口 label 路由到唯一组件：`main`、`preview`、`detail`、`screenshot`、`translate-{id}`；新增 label 必须先登记到 surface 矩阵。
+系统 SHALL 按窗口 label 路由到唯一组件：`main`、`preview`、`detail`、`screenshot`、`settings`；共 5 个窗口 label。原型中的 15 个窗口 view 必须归属其中一个 label，另 1 个托盘场景不属于窗口；view 不新增窗口。截图、OCR 双栏、翻译与 Pin 翻阅均为 `screenshot` 内的视图，不新增 `translate-{id}` 窗口。新增 label 必须先登记到 surface 矩阵。
 
 #### Scenario: 未登记 label
 - GIVEN 代码中出现未登记的窗口 label
 - WHEN 运行静态门禁
 - THEN 校验失败并提示登记位置
+
+#### Scenario: 原型视图归一
+- GIVEN 16 个视觉原型场景，其中 15 个为窗口视图、1 个为托盘入口
+- WHEN 核对 surface 矩阵
+- THEN 每个窗口视图均归属 5 个 label 之一，托盘不占 label，且不产生第 6 个窗口 label
 
 ### Requirement: 显示器定位
 系统 SHALL 按鼠标所在显示器定位窗口，经 DPI 换算后 clamp 到边界；边缘时翻转，不得越界。

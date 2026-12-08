@@ -60,6 +60,7 @@ const DOC_STATUS = new Map([
   ["docs/INTRODUCTION.md", ["产品介绍", "面向新用户的产品定位说明"]],
   ["docs/MCP_QUICK_START.md", ["使用文档", "MCP 接入与工具调用示例"]],
   ["docs/PROPOSAL_ROADMAP.md", ["提案索引", "提案状态与历史滚动记录；含已失效历史节"]],
+  ["docs/prototypes/clipforge-next-major.html", ["视觉原型", "clipforge-next-major 5 label / 16 场景交互原型"]],
   ["docs/RELEASE.md", ["发布文档", "发布流程与产物说明"]],
   ["docs/SERVICE_CONTRACTS.md", ["契约", "跨进程 / 外部服务接口约定"]],
   ["docs/application-context-collectors.md", ["调研资料", "应用上下文采集器方案来源"]],
