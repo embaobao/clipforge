@@ -1,5 +1,5 @@
 // 主面板顶部工具栏（design-spec 视觉层重构）
-// 搜索槽 + 视图范围按钮（History/Favorites/片段/更多），保持业务 handler 不变。
+// 搜索槽 + 视图范围按钮（History/Favorites/更多），保持业务 handler 不变。
 import type {
   ButtonHTMLAttributes,
   KeyboardEvent,
@@ -7,7 +7,7 @@ import type {
   ReactNode,
 } from "react";
 import { forwardRef } from "react";
-import { Clock, MoreHorizontal, Scissors, Settings2, Star, Trash2 } from "lucide-react";
+import { Clock, MoreHorizontal, Settings2, Star, Trash2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { getShortcutModLabel } from "../clipboard-domain";
@@ -154,22 +154,6 @@ export function TopToolbar({
           </TooltipTrigger>
           <TooltipContent side="bottom" sideOffset={4}>
             <span>{tr("main.dock.favorites")}</span>
-          </TooltipContent>
-        </Tooltip>
-
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <ToolbarIconButton
-              aria-label={tr("main.dock.snippets")}
-              className="cursor-not-allowed opacity-40"
-              data-dev-probe="top-scope-snippets"
-              disabled
-            >
-              <Scissors size={16} />
-            </ToolbarIconButton>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" sideOffset={4}>
-            <span>{tr("main.dock.snippets")}</span>
           </TooltipContent>
         </Tooltip>
 

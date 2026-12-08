@@ -1,7 +1,7 @@
 // 主面板底部 ⌘K 命令菜单（design-spec 视觉层重构）
 // 使用 shadcn DropdownMenu，从底部状态栏触发。
 import type { ReactNode } from "react";
-import { Copy, FolderInput, Pin, Plus, Star, Trash2 } from "lucide-react";
+import { Copy, FolderInput, Pin, Star, Trash2 } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -21,7 +21,6 @@ export interface QuickCommandMenuProps {
   onTogglePanelPinned: () => void;
   onFavorite: (item: ClipItem) => void;
   onDelete: (item: ClipItem) => void;
-  onCreateSnippet?: () => void;
   children: ReactNode;
 }
 
@@ -37,7 +36,6 @@ export function QuickCommandMenu({
   onTogglePanelPinned,
   onFavorite,
   onDelete,
-  onCreateSnippet,
   children,
 }: QuickCommandMenuProps) {
   return (
@@ -73,15 +71,6 @@ export function QuickCommandMenu({
           <DropdownMenuShortcut className={menuShortcut}>{mod}+D</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator className="bg-black/5 dark:bg-white/[0.07]" />
-        <DropdownMenuItem
-          className={menuItem}
-          disabled={!onCreateSnippet}
-          onSelect={onCreateSnippet}
-        >
-          <Plus size={14} />
-          <span>新建片段</span>
-          <DropdownMenuShortcut className={menuShortcut}>{mod}+N</DropdownMenuShortcut>
-        </DropdownMenuItem>
         <DropdownMenuItem className={menuItem} disabled>
           <FolderInput size={14} />
           <span>移到文件夹…</span>

@@ -50,7 +50,6 @@ export type QuickPastePanelProps = {
   onActiveGroupChange: (groupStart: number) => void;
   groupScrollTarget: number | null;
   density?: PanelDensity;
-  onCreateSnippet?: () => void;
   quickPreviewOpen: boolean;
   onToggleQuickPreview: () => void;
   tr: (key: TranslationKey, params?: Record<string, string | number>) => string;
@@ -89,7 +88,6 @@ export function QuickPastePanel({
   onActiveGroupChange,
   groupScrollTarget,
   density,
-  onCreateSnippet,
   quickPreviewOpen,
   onToggleQuickPreview,
   tr,
@@ -113,7 +111,6 @@ export function QuickPastePanel({
     return (
       <ClipboardEmptyState
         emptySummary={emptySummary}
-        onCreateSnippet={onCreateSnippet}
         tr={tr}
         variant="history"
       />

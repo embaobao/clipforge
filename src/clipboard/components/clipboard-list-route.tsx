@@ -1,6 +1,5 @@
 // 列表路由渲染体（S5 从 App.tsx 迁出）：垃圾箱视图 vs 快速粘贴面板。
 // 不携带 data-surface marker——marker 只允许 App.tsx 主面板一根。
-import { toast } from "sonner";
 import type { TranslationKey } from "../../i18n";
 import type { AppSettings } from "../../App";
 import type { ClipItem, ViewKey } from "../clip-model";
@@ -115,7 +114,6 @@ export function ClipboardListRoute(options: {
       multiSelectMode={o.multiSelectMode}
       selectedIds={o.selectedIds}
       density={o.settings.panelDensity}
-      onCreateSnippet={() => toast.info("新建片段功能开发中")}
       onPaste={o.writeback.pasteClip}
       onFavorite={o.onRowFavorite}
       onFavoriteSelected={() => {

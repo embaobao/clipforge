@@ -1,6 +1,5 @@
 // 主面板底栏（S5 从 App.tsx 迁出）：多选底栏 + 状态栏/快速命令菜单。
 // 不携带 data-surface marker——marker 只允许 App.tsx 主面板一根。
-import { toast } from "sonner";
 import type { TranslationKey } from "../../i18n";
 import type { ClipItem, PasteMode, ViewKey } from "../clip-model";
 import { MultiSelectBottomBar } from "./MultiSelectBottomBar";
@@ -44,7 +43,6 @@ export function PanelBottomBars(options: {
                 void o.deleteClips([item.id]);
               }}
               onFavorite={(item) => o.updateClip(item.id, { favorite: !item.favorite })}
-              onCreateSnippet={() => toast.info("新建片段功能开发中")}
               onTogglePanelPinned={o.onTogglePanelPinned}
               selectedItem={o.selectedClip}
             >
