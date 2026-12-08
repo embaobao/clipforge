@@ -80,7 +80,7 @@
 | Rust 任意 | `cd src-tauri && cargo check` |
 | 设置页 | `node scripts/verify-settings-surface.mjs`（已含在 `pnpm test:unit`） |
 | 主面板交互 | `pnpm test:interaction` |
-| 面板固定 / 显隐语义 | `pnpm test:unit`（pin 静态断言）+ `pnpm test:perf-panel`（show/hide ≤180ms，需机器解锁；锁屏必然超时） |
+| 面板固定 / 失焦收起 / 设置对齐 | `node scripts/verify-panel-dismiss.mjs`（已含在 `pnpm test:unit`：42 设置键前后端对齐、失焦防复活、外部点击监听、死片段清理）+ `pnpm test:perf-panel`（show/hide/点击外部收起 ≤180ms，需机器解锁） |
 | 焦点框预取 / 面板定位 | `node scripts/verify-focus-prefetch.mjs`（已含在 `pnpm test:unit`）：扫描全部 Rust 源码，断言预取线程已移除、主链路与兼容面符号完整 |
 | i18n 文案 | `pnpm check:i18n` |
 | 动效 token | `pnpm verify:motion` |

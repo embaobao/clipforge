@@ -6,6 +6,8 @@
 pub mod commands;
 mod cache;
 pub(crate) mod mcp;
+#[cfg(test)]
+mod schema_tests;
 mod write;
 
 use crate::{now_millis, parse_json5_like, settings_path, system_native_locale};

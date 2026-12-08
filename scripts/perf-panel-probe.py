@@ -83,29 +83,20 @@ def shortcut_to_vk(shortcut: str):
 
 
 def panel_window_id(pid: int):
-    """快速面板 = 该实例名为 'ClipForge' 的窗口（设置/引导窗口名带后缀，托盘/辅助窗无名）。
-    返回 None 表示不在屏上。"""
+    """快速面板 = 该实例名为 'ClipForge' 或浮动层（layer >= 20 且尺寸符合面板）的屏上窗口。
+    无屏幕录制权限时 kCGWindowName 为 None，回落到浮动层 + 尺寸匹配。返回 None 表示不在屏上。"""
     windows = Quartz.CGWindowListCopyWindowInfo(
         Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID
     )
     for window in windows:
         if window.get("kCGWindowOwnerPID") != pid:
             continue
-        if window.get("kCGWindowName") == "ClipForge":
+        name = window.get("kCGWindowName")
+        layer = window.get("kCGWindowLayer", 0)
+        if name == "ClipForge" or (name is None and layer >= 20):
             bounds = window.get("kCGWindowBounds", {})
             if 200 <= bounds.get("Width", 0) <= 2400 and 150 <= bounds.get("Height", 0) <= 2000:
                 return window.get("kCGWindowNumber")
-    return None
-
-
-def panel_bounds(pid: int):
-    """返回屏上面板的 bounds 字典（不可见返回 None）。识别规则同 panel_window_id。"""
-    windows = Quartz.CGWindowListCopyWindowInfo(
-        Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID
-    )
-    for window in windows:
-        if window.get("kCGWindowOwnerPID") == pid and window.get("kCGWindowName") == "ClipForge":
-            return window.get("kCGWindowBounds")
     return None
 
 
@@ -244,6 +235,24 @@ def interrupt_tests(pid: int, vk: int, flags: int, threshold_ms: float) -> list:
         time.sleep(0.12)
     ok, ms = wait_until(lambda: panel_window_id(pid) is None, timeout_s=1.0)
     results.append(("连打 6 次收敛到隐藏", ms if ok else float("inf"), ok))
+    # D: 点击面板外部立即收起且 400ms 内不复活（防 nonactivating_panel 失焦失效与幻影 blur 复活）
+    ensure(True)
+    time.sleep(0.2)
+    bounds = panel_bounds(pid)
+    if bounds is not None:
+        ox = bounds["X"] + bounds["Width"] + 220
+        if ox > 2300:
+            ox = max(80, bounds["X"] - 220)
+        oy = min(1100, max(120, bounds["Y"] + 100))
+        dn = Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventLeftMouseDown, (ox, oy), Quartz.kCGMouseButtonLeft)
+        up = Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventLeftMouseUp, (ox, oy), Quartz.kCGMouseButtonLeft)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, dn)
+        time.sleep(0.015)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, up)
+        ok, ms = wait_until(lambda: panel_window_id(pid) is None, timeout_s=1.0)
+        time.sleep(0.4)
+        no_resurrect = panel_window_id(pid) is None
+        results.append(("点击外部立即收起且无复活", ms if ok else float("inf"), ok and ms <= threshold_ms and no_resurrect))
     return results
 
 

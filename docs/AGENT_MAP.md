@@ -9,16 +9,16 @@
 - CodeGraph 已索引文件: 305
 - CodeGraph 节点: 6026
 - CodeGraph 边: 13133
-- 受管源码 / 配置文件: 328
+- 受管源码 / 配置文件: 331
 - Tauri commands: 91
 - MCP tools: 41
 - 测试与门禁脚本: 13
-- Rust 测试文件: 28
+- Rust 测试文件: 29
 - 文档登记: 26
 
 ## 路由表（来自 BUSINESS_INDEX.md）
 
-- 索引摘要: c30aaa26a1fe
+- 索引摘要: 7285ebd03211
 
 | Surface | 窗口 label | HTML 入口 | 前端根 | 布局外壳 / 标题栏 | 主要目录 |
 | 快速面板（主交互） | `main` | `index.html` | `src/main.tsx` → `src/App.tsx` | `src/clipboard/components/TopToolbar.tsx`（自绘 chrome + 拖拽区） | `src/clipboard/` |
@@ -76,7 +76,7 @@
 | Rust 任意 | `cd src-tauri && cargo check` |
 | 设置页 | `node scripts/verify-settings-surface.mjs`（已含在 `pnpm test:unit`） |
 | 主面板交互 | `pnpm test:interaction` |
-| 面板固定 / 显隐语义 | `pnpm test:unit`（pin 静态断言）+ `pnpm test:perf-panel`（show/hide ≤180ms，需机器解锁；锁屏必然超时） |
+| 面板固定 / 失焦收起 / 设置对齐 | `node scripts/verify-panel-dismiss.mjs`（已含在 `pnpm test:unit`：42 设置键前后端对齐、失焦防复活、外部点击监听、死片段清理）+ `pnpm test:perf-panel`（show/hide/点击外部收起 ≤180ms，需机器解锁） |
 | 焦点框预取 / 面板定位 | `node scripts/verify-focus-prefetch.mjs`（已含在 `pnpm test:unit`）：扫描全部 Rust 源码，断言预取线程已移除、主链路与兼容面符号完整 |
 | i18n 文案 | `pnpm check:i18n` |
 | 动效 token | `pnpm verify:motion` |
@@ -91,7 +91,7 @@
 | 粘贴后出现重复条目 | `src/clipboard/use-clip-writeback.ts` 写回抑制窗口 |
 | 文案缺失 / 中英不对齐 | `src/i18n/locales/` + `pnpm check:i18n` |
 
-## 源码文件清单（328）
+## 源码文件清单（331）
 
 | 文件 | 语言 | CodeGraph 节点 | 代表符号 |
 | --- | --- | ---: | --- |
@@ -143,6 +143,7 @@
 | `scripts/verify-multi-select-interaction.mjs` | JavaScript | 23 | `failures` `check` `read` `kb` `spaceBranch` |
 | `scripts/verify-ocr-error-guidance.mjs` | JavaScript | 25 | `root` `outDir` `mod` `rustDir` `rustSources` |
 | `scripts/verify-onboarding-surface.mjs` | JavaScript | 7 | `root` `read` `assert` `app` |
+| `scripts/verify-panel-dismiss.mjs` | JavaScript | 0 | — |
 | `scripts/verify-runtime-boundaries.mjs` | JavaScript | 43 | `root` `appPath` `overflowMenuPath` `panelBoundaryPath` `shortcutSectionPath` |
 | `scripts/verify-search-clear-list.mjs` | JavaScript | 15 | `root` `outDir` `read` `head` `decide` |
 | `scripts/verify-settings-surface.mjs` | JavaScript | 28 | `root` `files` `read` `compact` `assert` |
@@ -216,10 +217,12 @@
 | `src-tauri/src/settings_service/commands.rs` | Rust | 31 | `DEFAULT_GLOBAL_SHORTCUT` `LEGACY_DEFAULT_GLOBAL_SHORTCUT` `FALLBACK_GLOBAL_SHORTCUT` `normalize_global_shortcut_value` `current_global_shortcut_value` |
 | `src-tauri/src/settings_service/mcp.rs` | Rust | 13 | `mcp_settings_error` `mcp_settings_patch` `mcp_settings_replace` `mcp_settings_reset` `call_settings_agent_tool` |
 | `src-tauri/src/settings_service/mod.rs` | Rust | 31 | `UserSettingsPayload` `read_user_settings` `get_clipforge_settings` `settings_revision` `redact_settings_value` |
+| `src-tauri/src/settings_service/schema_tests.rs` | Rust | 0 | — |
 | `src-tauri/src/settings_service/write.rs` | Rust | 27 | `revision_conflict_message_is_stable` `patch_merge_and_changed_paths_are_stable` `redacted_provider_api_key_placeholder_is_restored_on_write` `read_path_redacts_agent_provider_api_keys_both_shapes` `SETTINGS_WRITE_LOCK` |
 | `src-tauri/src/tray.rs` | Rust | 11 | `TRAY_ID` `log_runtime_identity` `build_tray_menu` `setup_tray` |
 | `src-tauri/src/window/mod.rs` | Rust | 32 | `set_panel_mode` `open_settings_window` `open_settings_window_with_section` `open_onboarding_window` `focused_input_bounds` |
 | `src-tauri/src/window/position.rs` | Rust | 26 | `hide_panel_before_paste` `PANEL_LAST_SHOWN_MS` `PANEL_LAST_RECLAIM_MS` `is_phantom_blur` `CGEventSourceSecondsSinceLastEventType` |
+| `src-tauri/src/window/tests.rs` | Rust | 0 | — |
 | `src-tauri/tauri.conf.json` | JSON | 0 | — |
 | `src/App.tsx` | TSX | 54 | `ClipForgeApp` `tr` `formatNativeError` `handleActiveGroupChange` `handleListScrollTop` |
 | `src/agent/pi/agent.ts` | TypeScript | 13 | `ClipForgeAgentOptions` `DEFAULT_SYSTEM_PROMPT` `resolveAgentModel` `createClipForgeAgent` |
@@ -578,7 +581,7 @@
 - `build:mac-release` — `package.json`
 - `test:perf-panel` — `package.json`
 
-## Rust 测试文件（28）
+## Rust 测试文件（29）
 
 - `src-tauri/src/agent/check.rs` — 2 个 test
 - `src-tauri/src/agent/pi.rs` — 2 个 test
@@ -606,8 +609,9 @@
 - `src-tauri/src/plugin_runtime/budget.rs` — 1 个 test
 - `src-tauri/src/plugin_runtime/spike.rs` — 0 个 test
 - `src-tauri/src/settings_service/mcp.rs` — 1 个 test
+- `src-tauri/src/settings_service/mod.rs` — 0 个 test
 - `src-tauri/src/settings_service/write.rs` — 4 个 test
-- `src-tauri/src/window/mod.rs` — 2 个 test
+- `src-tauri/src/window/mod.rs` — 0 个 test
 
 ## 文档登记（26）
 

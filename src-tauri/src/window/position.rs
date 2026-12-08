@@ -99,6 +99,12 @@ pub(crate) fn is_panel_shown_active() -> bool {
     PANEL_LAST_SHOWN_MS.load(Ordering::SeqCst) > 0
 }
 
+#[cfg(all(test, target_os = "macos"))]
+pub(super) fn test_set_panel_timers(shown_ms: i64, outside_mouse_ms: i64) {
+    PANEL_LAST_SHOWN_MS.store(shown_ms, Ordering::SeqCst);
+    LAST_OUTSIDE_MOUSE_MS.store(outside_mouse_ms, Ordering::SeqCst);
+}
+
 /// 距离最近一次面板主动 show 经过的毫秒数（无记录返回 i64::MAX）。
 #[cfg(target_os = "macos")]
 pub(crate) fn panel_shown_elapsed_ms(now_ms: i64) -> i64 {

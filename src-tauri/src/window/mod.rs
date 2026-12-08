@@ -453,35 +453,5 @@ fn get_strategy_for_source(source: &str) -> PanelPositionStrategy {
     }
 }
 
-/// 面板定位来源 -> 策略的纯映射与固定标志默认值：迁移时先固化行为，防回归。
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn panel_strategy_matches_trigger_source() {
-        assert!(matches!(
-            get_strategy_for_source("tray"),
-            PanelPositionStrategy::TrayCenter
-        ));
-        assert!(matches!(
-            get_strategy_for_source("shortcut"),
-            PanelPositionStrategy::FollowCursor
-        ));
-        assert!(matches!(
-            get_strategy_for_source("command"),
-            PanelPositionStrategy::Center
-        ));
-        // 未知来源退回光标跟随（旧行为），不能因迁移变成 Center。
-        assert!(matches!(
-            get_strategy_for_source("dev-open"),
-            PanelPositionStrategy::FollowCursor
-        ));
-    }
-
-    #[test]
-    fn panel_pin_defaults_to_false() {
-        // 进程内标志默认未固定；不写日志路径（log_to_file 会落正式日志）。
-        assert!(!is_panel_pinned());
-    }
-}
+mod tests;
