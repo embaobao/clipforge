@@ -9,11 +9,11 @@
 - [x] B1.4 提交 Batch 1 并验证 `openspec validate --all --strict` 与 `pnpm test:unit`
 
 ## Batch 2 — Rust 热路径极致优化（DB 连接池 / 内存设置 / 采集 / 粘贴 / 唤起）
-- [ ] B2.1 新增 `src-tauri/src/db.rs`（≤500 行）：进程级常驻 SQLite 连接（`WAL` + `mmap_size=256MB` + `cache_size=-32MB` + `temp_store=MEMORY`），`init_schema` 进程内仅跑一次
-- [ ] B2.2 `src-tauri/src/settings_service/` 新增内存设置缓存（`RwLock`），写操作自动刷新，消除热路径 `read_user_settings()` 磁盘读与 JSON5 解析
-- [ ] B2.3 剪贴板自动采集改为 `capture(false)`（原生 `NSWorkspace` 身份，移除 500ms 超时 `osascript`）
-- [ ] B2.4 粘贴路径移除 `/usr/bin/open -b` 子进程 fork（改原生 `NSRunningApplication` 激活）、消除冗余 `sleep` 与 20ms 轮询，新增轻量 `record_clip_copied_in_place`（不再触发 2 次开库 + `upsert_fts` + 4 次全量 `load_clip`）
-- [ ] B2.5 `open_panel` 接入 `NSPasteboard.changeCount` 快速判重，剪贴板未变时零 IO 直接显窗；验证 `cargo check && cargo test`、`pnpm test:unit`、`pnpm build:web` 后提交
+- [x] B2.1 新增 `src-tauri/src/db.rs`（≤500 行）：进程级常驻 SQLite 连接（`WAL` + `mmap_size=256MB` + `cache_size=-32MB` + `temp_store=MEMORY`），`init_schema` 进程内仅跑一次
+- [x] B2.2 `src-tauri/src/settings_service/` 新增内存设置缓存（`RwLock`），写操作自动刷新，消除热路径 `read_user_settings()` 磁盘读与 JSON5 解析
+- [x] B2.3 剪贴板自动采集改为 `capture(false)`（原生 `NSWorkspace` 身份，移除 500ms 超时 `osascript`）
+- [x] B2.4 粘贴路径移除 `/usr/bin/open -b` 子进程 fork（改原生 `NSRunningApplication` 激活）、消除冗余 `sleep` 与 20ms 轮询，新增轻量 `record_clip_copied_in_place`（不再触发 2 次开库 + `upsert_fts` + 4 次全量 `load_clip`）
+- [x] B2.5 `open_panel` 接入 `NSPasteboard.changeCount` 快速判重，剪贴板未变时零 IO 直接显窗；验证 `cargo check && cargo test`、`pnpm test:unit`、`pnpm build:web` 后提交
 
 ## Batch 3 — 存储瘦身、列表读写分离与 FTS5 重构
 - [ ] B3.1 新增 `get_clip_detail(id)` 命令；`search_clip_records` 支持 `summary_only` 瘦投影（截断预览文本、跳过 `representations_json`/`capture_context_json`/`source_app_icon`，IPC 体积降 >100x），MCP 与既有命令保持全量兼容

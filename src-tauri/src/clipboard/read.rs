@@ -1,7 +1,46 @@
+use std::sync::atomic::{AtomicI64, Ordering};
+
 use clipboard_rs::common::RustImage;
 use clipboard_rs::{Clipboard, ClipboardContext, ContentFormat};
 
 use super::payload::{ImagePayload, StandardClipboardPayload, TextPayload};
+
+/// watcher 最近一次完成读板时观测到的系统剪贴板变更序号（-1 表示尚未记录）。
+static LAST_WATCHER_CHANGE_COUNT: AtomicI64 = AtomicI64::new(-1);
+
+/// 读取 macOS 系统剪贴板 `NSPasteboard.generalPasteboard.changeCount`（其他平台返回 None）。
+#[cfg(target_os = "macos")]
+pub fn pasteboard_change_count() -> Option<i64> {
+    use tauri_nspanel::objc2::msg_send;
+    use tauri_nspanel::objc2_app_kit::NSPasteboard;
+    unsafe {
+        let pb = NSPasteboard::generalPasteboard();
+        let count: isize = msg_send![&*pb, changeCount];
+        Some(count as i64)
+    }
+}
+
+/// 非 macOS 平台暂无零成本全局 changeCount，返回 None 保留安全补采。
+#[cfg(not(target_os = "macos"))]
+pub fn pasteboard_change_count() -> Option<i64> {
+    None
+}
+
+/// 记录后台监听已观测到的最新 changeCount。
+pub fn record_observed_change_count(change_count: Option<i64>) {
+    if let Some(count) = change_count {
+        LAST_WATCHER_CHANGE_COUNT.store(count, Ordering::Relaxed);
+    }
+}
+
+/// 若当前系统剪贴板 changeCount 与 watcher 已观测值一致，则无需在唤起面板前重复读板写库。
+pub fn pasteboard_unchanged_since_watcher() -> bool {
+    let Some(current) = pasteboard_change_count() else {
+        return false;
+    };
+    let observed = LAST_WATCHER_CHANGE_COUNT.load(Ordering::Relaxed);
+    observed >= 0 && current == observed
+}
 
 pub fn read_clipboard_payload() -> Result<Option<StandardClipboardPayload>, String> {
     let ctx = ClipboardContext::new().map_err(clip_err)?;

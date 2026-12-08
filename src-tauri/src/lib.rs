@@ -28,6 +28,7 @@ pub(crate) mod clipboard;
 mod context_collector_runtime;
 mod context_collector_system;
 mod context_collectors;
+mod db;
 mod diagnostics;
 mod mcp;
 mod ocr;
@@ -762,12 +763,9 @@ fn paste_prepared_clipboard<R: tauri::Runtime>(
     }
     ensure_paste_accessibility_permission()?;
     hide_panel_before_paste(&app);
-    // 面板已 hide，焦点释放通常很快；原 420ms 预算过大、经常空等，缩到 140ms。
-    let waited_ms = wait_for_panel_release_before_paste(&app, Duration::from_millis(140));
+    // 非激活面板 resign_key + hide 同步完成；2ms 粒度复核上限 35ms，不再 20ms 空等 140ms。
+    let waited_ms = wait_for_panel_release_before_paste(&app, Duration::from_millis(35));
     let restore_details = restore_paste_target_focus();
-    // 点击已移除（见 click_paste_target_bounds），activate 后给目标 App 一个短焦点回收窗口即可，
-    // 不再硬等 90ms。
-    thread::sleep(Duration::from_millis(40));
     let settle_ms = paste_settle_delay_ms(&trigger_source);
     if settle_ms > 0 {
         thread::sleep(Duration::from_millis(settle_ms));
@@ -825,28 +823,34 @@ fn paste_prepared_clipboard<R: tauri::Runtime>(
     }
 }
 
+/// 仅就地递增复制计数与时间戳（粘贴/复制写回热路径专用，避免重开库与 4 次全量 load_clip）。
+fn record_clip_copied_in_place(
+    conn: &Connection,
+    item: &mut ClipItemPayload,
+) -> Result<(), String> {
+    let now = now_millis()?;
+    conn.execute(
+        "UPDATE clips SET copy_count = copy_count + 1, last_copied_at = ?1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NULL",
+        params![now, item.id],
+    )
+    .map_err(|error| command_error("CLIP_UPDATE_FAILED", error.to_string()))?;
+    item.copy_count += 1;
+    item.last_copied_at = Some(now);
+    item.updated_at = now;
+    Ok(())
+}
+
 #[tauri::command]
 fn write_clipboard_item(input: ClipboardItemCommandInput) -> Result<ClipItemPayload, String> {
     let conn =
         open_clip_db().map_err(|error| preserve_command_error("CLIPBOARD_WRITE_FAILED", error))?;
     init_schema(&conn).map_err(|error| preserve_command_error("CLIPBOARD_WRITE_FAILED", error))?;
-    let item = load_clip(&conn, &input.id)?;
+    let mut item = load_clip(&conn, &input.id)?;
     suppress_writeback_for(Duration::from_millis(450));
     let write_result = clipboard::write_clipboard_item(&item, input.paste_mode.as_deref())
         .map_err(|error| preserve_command_error("CLIPBOARD_WRITE_FAILED", error))?;
-    update_clip_record(UpdateClipInput {
-        id: item.id.clone(),
-        content: None,
-        tags: None,
-        bucket: None,
-        favorite: None,
-        pinned: None,
-        note: None,
-        metadata: None,
-        agent_context: None,
-        copied: Some(true),
-    })
-    .map_err(|error| preserve_command_error("CLIPBOARD_WRITE_FAILED", error))?;
+    record_clip_copied_in_place(&conn, &mut item)
+        .map_err(|error| preserve_command_error("CLIPBOARD_WRITE_FAILED", error))?;
     log_to_file(
         "info",
         "clipboard-write",
@@ -860,7 +864,7 @@ fn write_clipboard_item(input: ClipboardItemCommandInput) -> Result<ClipItemPayl
             write_result.guard_hash
         ),
     );
-    load_clip(&conn, &item.id)
+    Ok(item)
 }
 
 #[tauri::command]
@@ -871,7 +875,7 @@ fn paste_clipboard_item<R: tauri::Runtime>(
     let conn =
         open_clip_db().map_err(|error| preserve_command_error("CLIPBOARD_PASTE_FAILED", error))?;
     init_schema(&conn).map_err(|error| preserve_command_error("CLIPBOARD_PASTE_FAILED", error))?;
-    let item = load_clip(&conn, &input.id)?;
+    let mut item = load_clip(&conn, &input.id)?;
     suppress_writeback_for(Duration::from_millis(700));
     let write_result = clipboard::write_clipboard_item(&item, input.paste_mode.as_deref())
         .map_err(|error| preserve_command_error("CLIPBOARD_PASTE_FAILED", error))?;
@@ -882,19 +886,8 @@ fn paste_clipboard_item<R: tauri::Runtime>(
         write_result.guard_hash.clone(),
     )
     .map_err(|error| preserve_command_error("CLIPBOARD_PASTE_FAILED", error))?;
-    update_clip_record(UpdateClipInput {
-        id: item.id.clone(),
-        content: None,
-        tags: None,
-        bucket: None,
-        favorite: None,
-        pinned: None,
-        note: None,
-        metadata: None,
-        agent_context: None,
-        copied: Some(true),
-    })
-    .map_err(|error| preserve_command_error("CLIPBOARD_PASTE_FAILED", error))?;
+    record_clip_copied_in_place(&conn, &mut item)
+        .map_err(|error| preserve_command_error("CLIPBOARD_PASTE_FAILED", error))?;
     log_to_file(
         "info",
         "clipboard-paste",
@@ -909,7 +902,7 @@ fn paste_clipboard_item<R: tauri::Runtime>(
             write_result.guard_hash
         ),
     );
-    load_clip(&conn, &item.id)
+    Ok(item)
 }
 
 #[tauri::command]
@@ -1357,7 +1350,8 @@ fn capture_clip_payload(
     source_label: Option<String>,
     observed_at: i64,
 ) -> Result<CaptureClipPayload, String> {
-    capture_clip_payload_with_options(payload, source_label, observed_at, true)
+    // 热路径固定走亚毫秒 NSWorkspace 原生身份（false），不 fork osascript；深度上下文仅 MCP/Agent 显式调用采集。
+    capture_clip_payload_with_options(payload, source_label, observed_at, false)
 }
 
 /// 带「是否采集应用上下文」开关的入库实现。application snapshot 内部含 System Events
@@ -3432,6 +3426,8 @@ fn is_clipforge_frontmost_identity(name: &str, bundle_id: &str) -> bool {
 
 #[cfg(target_os = "macos")]
 fn activate_paste_target_app() -> String {
+    use tauri_nspanel::objc2_foundation::NSString;
+
     let bundle_id = match paste_target_app_bundle_cache().lock() {
         Ok(value) => value.clone(),
         Err(error) => return format!("activate=lock-failed error={}", error),
@@ -3439,19 +3435,14 @@ fn activate_paste_target_app() -> String {
     if bundle_id.trim().is_empty() {
         return "activate=skipped reason=no-target-app".to_string();
     }
-    match Command::new("open").arg("-b").arg(&bundle_id).output() {
-        Ok(output) if output.status.success() => format!("activate=open-ok bundle={}", bundle_id),
-        Ok(output) => {
-            let stderr = String::from_utf8_lossy(&output.stderr)
-                .trim()
-                .replace('\n', " ");
-            format!(
-                "activate=failed bundle={} status={} error={}",
-                bundle_id, output.status, stderr
-            )
-        }
-        Err(error) => format!("activate=failed bundle={} error={}", bundle_id, error),
+    let ns_bundle = NSString::from_str(&bundle_id);
+    let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(&ns_bundle);
+    if let Some(target) = apps.firstObject() {
+        #[allow(deprecated)]
+        let ok = target.activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
+        return format!("activate=nsapp-ok({}) bundle={}", ok, bundle_id);
     }
+    format!("activate=skipped reason=not-running bundle={}", bundle_id)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -4292,24 +4283,14 @@ fn image_storage_path() -> Result<PathBuf, String> {
         .join("clipboard-images"))
 }
 
-fn open_clip_db() -> Result<Connection, String> {
-    let path = database_path()?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    }
-    let conn = Connection::open(path).map_err(|error| error.to_string())?;
-    conn.pragma_update(None, "journal_mode", "WAL")
-        .map_err(|error| error.to_string())?;
-    conn.pragma_update(None, "synchronous", "NORMAL")
-        .map_err(|error| error.to_string())?;
-    conn.pragma_update(None, "busy_timeout", 1000)
-        .map_err(|error| error.to_string())?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(|error| error.to_string())?;
-    Ok(conn)
+fn open_clip_db() -> Result<db::DbConn, String> {
+    db::open_pooled_clip_db(database_path()?)
 }
 
 fn init_schema(conn: &Connection) -> Result<(), String> {
+    if db::is_conn_schema_initialized(conn) {
+        return Ok(());
+    }
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap_or(0);
@@ -4408,6 +4389,7 @@ fn init_schema(conn: &Connection) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     // 结构版本 2 → 3（存量标签清理 + 全文索引逐字切分）放在 DDL 之后：先保证表都在，再迁移数据。
     clipboard::search_index::upgrade_schema(conn, version)?;
+    db::mark_conn_schema_initialized(conn);
     Ok(())
 }
 
@@ -5158,7 +5140,7 @@ fn wait_for_panel_release_before_paste<R: tauri::Runtime>(
         if released {
             return elapsed.as_millis();
         }
-        thread::sleep(Duration::from_millis(20));
+        thread::sleep(Duration::from_millis(2));
     }
 }
 
@@ -5193,10 +5175,10 @@ fn paste_verbose_diagnostics() -> bool {
 
 fn paste_settle_delay_ms(source: &str) -> u64 {
     match source {
-        "cmd-number" => 50,
-        "enter" => 40,
-        "click" => 30,
-        _ => 40,
+        "cmd-number" => 18,
+        "enter" => 12,
+        "click" => 10,
+        _ => 12,
     }
 }
 
@@ -5259,11 +5241,11 @@ fn simulate_cg_event_paste(tap: CGEventTapLocation, tap_label: &str) -> Result<S
         CGEventFlags::CGEventFlagCommand,
         tap,
     )?;
-    thread::sleep(Duration::from_millis(12));
+    thread::sleep(Duration::from_millis(4));
     post_keyboard_event(&source, KEY_V, true, CGEventFlags::CGEventFlagCommand, tap)?;
-    thread::sleep(Duration::from_millis(24));
+    thread::sleep(Duration::from_millis(8));
     post_keyboard_event(&source, KEY_V, false, CGEventFlags::CGEventFlagCommand, tap)?;
-    thread::sleep(Duration::from_millis(12));
+    thread::sleep(Duration::from_millis(4));
     post_keyboard_event(
         &source,
         KEY_COMMAND,

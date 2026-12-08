@@ -480,5 +480,7 @@ pub(super) fn write_settings_atomic(settings: &Value) -> Result<(), String> {
         file.sync_all().map_err(|error| error.to_string())?;
     }
     std::fs::rename(&temp_path, &path)
-        .map_err(|error| format!("SETTINGS_ATOMIC_RENAME_FAILED: {error}"))
+        .map_err(|error| format!("SETTINGS_ATOMIC_RENAME_FAILED: {error}"))?;
+    super::cache::update_settings_cache(path, settings.clone());
+    Ok(())
 }

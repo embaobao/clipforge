@@ -4,6 +4,7 @@
 //! emit、不跨 await、无网络/子进程 I/O；emit/托盘/快捷键等副作用一律在锁释放后执行。
 
 pub mod commands;
+mod cache;
 pub(crate) mod mcp;
 mod write;
 
@@ -35,8 +36,16 @@ pub fn read_user_settings() -> Result<UserSettingsPayload, String> {
         std::fs::write(&path, "{}\n").map_err(|error| error.to_string())?;
     }
 
+    if let Some(settings) = cache::get_cached_settings(&path) {
+        return Ok(UserSettingsPayload {
+            path: path.to_string_lossy().to_string(),
+            settings,
+        });
+    }
+
     let raw = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
     let settings = parse_json5_like(&raw).unwrap_or(Value::Object(Default::default()));
+    cache::update_settings_cache(path.clone(), settings.clone());
     Ok(UserSettingsPayload {
         path: path.to_string_lossy().to_string(),
         settings,

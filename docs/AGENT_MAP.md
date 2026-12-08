@@ -9,16 +9,16 @@
 - CodeGraph 已索引文件: 305
 - CodeGraph 节点: 6026
 - CodeGraph 边: 13133
-- 受管源码 / 配置文件: 326
+- 受管源码 / 配置文件: 328
 - Tauri commands: 90
 - MCP tools: 41
 - 测试与门禁脚本: 13
-- Rust 测试文件: 27
+- Rust 测试文件: 28
 - 文档登记: 26
 
 ## 路由表（来自 BUSINESS_INDEX.md）
 
-- 索引摘要: b11feea6e875
+- 索引摘要: a5a466e6b14f
 
 | Surface | 窗口 label | HTML 入口 | 前端根 | 布局外壳 / 标题栏 | 主要目录 |
 | 快速面板（主交互） | `main` | `index.html` | `src/main.tsx` → `src/App.tsx` | `src/clipboard/components/TopToolbar.tsx`（自绘 chrome + 拖拽区） | `src/clipboard/` |
@@ -67,7 +67,8 @@
 | MCP 运行时 | `src-tauri/src/mcp/` | `--mcp` stdio JSON-RPC 与 41 工具：`mod.rs` 运行时门面（run_mcp_stdio + 状态命令）、`specs.rs` 工具规格表、`dispatch.rs` 路由壳、`dispatch_write.rs` 写库臂、`dispatch_merge.rs` clipboard.merge 只读拼接臂、`dispatch_agent_editor.rs` skill/plugin/agent/editor 臂、`context.rs` 上下文快照、`envelope.rs` 响应封装 |
 | 剪贴板引擎 | `src-tauri/src/clipboard/` | `watcher.rs` 采集监听、`capture_worker.rs` 采集队列与工作线程、`cleanup.rs` 保留策略清理（超限移入回收站）、`search_index.rs` 全文索引（汉字逐字切分写入与查询，库升级到 v3 时重建索引）、`tag_cleanup.rs` 话题标签校验与存量清理、`ingest.rs` 入库、`read.rs` 读取、`write.rs` 写回、`storage.rs` 存储、`detect.rs` 检测、`payload.rs` 载荷 |
 | 采集去重语义 | `src-tauri/src/lib.rs`（capture 入库路径，`status=promoted`） | 同 content_hash 指纹命中走 promote：软删行复活回列表、刷 last_seen_at 与来源上下文，favorite/copy_count 保留。三类已知重复行为（clipboard-data-integrity 3.1）：① 富文本条目格式漂移（RTF/HTML 变体各自成条）；② HTML 与 plain 同源分条（哈希口径按 plain_text）；③ 文件复制按路径集合为键，同文件不同路径各成条。「同 plain_text 多格式合并」需哈希口径变更，单独立项评估，本期不做 |
-| 设置服务 | `src-tauri/src/settings_service/` | `settings_service_*` 统一协议（唯一服务入口，供设置窗口 / MCP 复用）：`mod.rs` 门面（写事务/校验/redact）、`write.rs` 原子写 + 写锁 + redacted 占位符按 id 回填、`commands.rs` 命令 + 快捷键/托盘同步、`mcp.rs` MCP 分发 |
+| 数据库连接池 | `src-tauri/src/db.rs` | 进程级 SQLite 连接借还池（`DbConn`）、WAL/256MB mmap/32MB 页缓存配置与单次 `init_schema` 路径缓存 |
+| 设置服务 | `src-tauri/src/settings_service/` | `settings_service_*` 统一协议（唯一服务入口，供设置窗口 / MCP 复用）：`mod.rs` 门面（写事务/校验/redact）、`cache.rs` 进程内设置缓存、`write.rs` 原子写 + 写锁 + redacted 占位符按 id 回填、`commands.rs` 命令 + 快捷键/托盘同步、`mcp.rs` MCP 分发 |
 | 上下文采集 | `src-tauri/src/context_collectors.rs`、`src-tauri/src/context_collectors/`、`src-tauri/src/context_collector_runtime.rs`、`src-tauri/src/context_collector_system.rs` | Agent 上下文收集器 |
 | 应用上下文 | `src-tauri/src/application_context.rs` | 应用级上下文聚合 |
 | 改动 | 必跑 |
@@ -90,7 +91,7 @@
 | 粘贴后出现重复条目 | `src/clipboard/use-clip-writeback.ts` 写回抑制窗口 |
 | 文案缺失 / 中英不对齐 | `src/i18n/locales/` + `pnpm check:i18n` |
 
-## 源码文件清单（326）
+## 源码文件清单（328）
 
 | 文件 | 语言 | CodeGraph 节点 | 代表符号 |
 | --- | --- | ---: | --- |
@@ -186,6 +187,7 @@
 | `src-tauri/src/context_collectors.rs` | Rust | 28 | `PROTOCOL` `DEFAULT_TIMEOUT_MS` `MAX_OUTPUT_BYTES` `MAX_MANIFESTS` `ExternalCollectorManifest` |
 | `src-tauri/src/context_collectors/external.rs` | Rust | 15 | `run_external_collector` `load_external_collectors` `load_manifest` `validate_manifest` `resolve_executable` |
 | `src-tauri/src/context_collectors/tests.rs` | Rust | 6 | `contract_describes_external_execution_boundary` `matcher_requires_declared_application_selector` `output_validation_reports_missing_contract_fields` |
+| `src-tauri/src/db.rs` | Rust | 0 | — |
 | `src-tauri/src/diagnostics.rs` | Rust | 25 | `STARTED_AT` `TaskVmInfo` `TASK_VM_INFO_STRUCT_BYTES` `_` `TASK_VM_INFO_COUNT_WORDS` |
 | `src-tauri/src/lib.rs` | Rust | 373 | `command_error` `is_command_error` `preserve_command_error` `kAXTrustedCheckOptionPrompt` `AXIsProcessTrusted` |
 | `src-tauri/src/log_service.rs` | Rust | 30 | `AppLogEntryPayload` `QueryAppLogPayload` `LogStatsPayload` `log_to_file` `build_log_line` |
@@ -210,6 +212,7 @@
 | `src-tauri/src/plugin_runtime/spike.rs` | Rust | 20 | `run_bridge_spike` `spike_on_local_set` `run_fiber_bridge` `BridgePlugin` `prepare` |
 | `src-tauri/src/plugin_runtime/spike_bridge.rs` | Rust | 8 | `BridgeProbes` `SPIKE_JS` `bridge_and_call` `dispatch_probe_event` `burn_memory` |
 | `src-tauri/src/plugin_runtime/spike_tests.rs` | Rust | 3 | `bridge_spike_gate` |
+| `src-tauri/src/settings_service/cache.rs` | Rust | 0 | — |
 | `src-tauri/src/settings_service/commands.rs` | Rust | 31 | `DEFAULT_GLOBAL_SHORTCUT` `LEGACY_DEFAULT_GLOBAL_SHORTCUT` `FALLBACK_GLOBAL_SHORTCUT` `normalize_global_shortcut_value` `current_global_shortcut_value` |
 | `src-tauri/src/settings_service/mcp.rs` | Rust | 13 | `mcp_settings_error` `mcp_settings_patch` `mcp_settings_replace` `mcp_settings_reset` `call_settings_agent_tool` |
 | `src-tauri/src/settings_service/mod.rs` | Rust | 31 | `UserSettingsPayload` `read_user_settings` `get_clipforge_settings` `settings_revision` `redact_settings_value` |
@@ -574,7 +577,7 @@
 - `build:mac-release` — `package.json`
 - `test:perf-panel` — `package.json`
 
-## Rust 测试文件（27）
+## Rust 测试文件（28）
 
 - `src-tauri/src/agent/check.rs` — 2 个 test
 - `src-tauri/src/agent/pi.rs` — 2 个 test
@@ -591,6 +594,7 @@
 - `src-tauri/src/clipboard/write.rs` — 0 个 test
 - `src-tauri/src/context_collector_runtime.rs` — 1 个 test
 - `src-tauri/src/context_collectors.rs` — 0 个 test
+- `src-tauri/src/db.rs` — 1 个 test
 - `src-tauri/src/diagnostics.rs` — 2 个 test
 - `src-tauri/src/lib.rs` — 4 个 test
 - `src-tauri/src/mcp/context.rs` — 1 个 test

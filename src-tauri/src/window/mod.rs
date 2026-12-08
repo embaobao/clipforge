@@ -167,7 +167,10 @@ pub(crate) fn open_panel<R: tauri::Runtime>(
     // 采集，首帧即最终态。capture_clip_payload 按 content_hash 幂等（重复调用仅
     // promote 同一行），轮询线程稍后重采不会产生重复条目。文本读板 ~1ms、图片数十 ms，
     // 在唤起热路径可接受。
-    if !is_listen_paused() && !should_skip_writeback() {
+    if !is_listen_paused()
+        && !should_skip_writeback()
+        && !clipboard::read::pasteboard_unchanged_since_watcher()
+    {
         if let Ok(Some(raw_payload)) = clipboard::read_clipboard_payload() {
             if let Ok(Some(payload)) = apply_capture_settings(raw_payload) {
                 let now = now_millis().unwrap_or(0);

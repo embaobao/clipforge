@@ -218,9 +218,11 @@ where
         }
         self.observe.observe_state("active");
 
+        let current_change_count = super::read::pasteboard_change_count();
         let read_started_at = Instant::now();
         match super::read_clipboard_payload() {
             Ok(Some(raw_payload)) => {
+                super::read::record_observed_change_count(current_change_count);
                 // read 恢复证据：consecutive_errors 只用于日志节流，清零不触碰采集行为。
                 if self.consecutive_errors > 0 {
                     crate::log_to_file(
