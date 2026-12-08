@@ -245,18 +245,110 @@ pub(super) fn panel_visible_to_user<R: tauri::Runtime>(
     window.is_visible().unwrap_or(false) && !is_panel_fading()
 }
 
+/// 全局外部点击 / 切应用监听是否已安装（仅主线程注册一次，生命周期随进程）。
+#[cfg(target_os = "macos")]
+static OUTSIDE_DISMISS_INSTALLED: AtomicBool = AtomicBool::new(false);
+
+/// 安装 macOS 全局失焦收起监听：
+/// `nonactivating_panel`（`_setPreventsActivation=true`）在点击桌面、菜单栏、已激活应用的窗口
+/// 或切到无窗口应用（如 Finder）时，macOS 不会派发 `windowDidResignKey`，导致面板永不自动隐藏。
+/// 通过 `NSEvent` 全局鼠标按下监听（仅对本应用之外的点击触发）+ `NSWorkspaceDidActivateApplicationNotification`
+/// （过滤无物理输入的幻影 blur），实现全场景 0ms 失焦即收起。
+#[cfg(target_os = "macos")]
+fn ensure_outside_dismiss_monitors<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    use std::ptr::NonNull;
+    use tauri_nspanel::objc2::msg_send;
+    use tauri_nspanel::objc2::rc::Retained;
+    use tauri_nspanel::objc2::runtime::AnyObject;
+    use tauri_nspanel::objc2_app_kit::{NSEvent, NSEventMask, NSWorkspace};
+    use tauri_nspanel::objc2_foundation::{MainThreadMarker, NSString};
+
+    if MainThreadMarker::new().is_none() {
+        return;
+    }
+    if OUTSIDE_DISMISS_INSTALLED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+
+    // 1. 全局鼠标按下监听（仅外部应用/桌面点击会送达，面板内部与托盘图标点击不会触发）
+    let app_click = app.clone();
+    let click_block = block2::RcBlock::new(move |_event: NonNull<AnyObject>| {
+        if is_panel_pinned() {
+            return;
+        }
+        let now = now_millis().unwrap_or(0);
+        if panel_shown_elapsed_ms(now) < 80 {
+            return;
+        }
+        if let Ok(panel) = app_click.get_webview_panel("main") {
+            if panel.is_visible() {
+                let _ = super::hide_panel(&app_click, "outside-click");
+            }
+        }
+    });
+    let mask = NSEventMask::LeftMouseDown
+        | NSEventMask::RightMouseDown
+        | NSEventMask::OtherMouseDown;
+    let monitor: Option<Retained<AnyObject>> = unsafe {
+        msg_send![
+            tauri_nspanel::objc2::class!(NSEvent),
+            addGlobalMonitorForEventsMatchingMask: mask,
+            handler: &*click_block
+        ]
+    };
+    if let Some(m) = monitor {
+        std::mem::forget(m);
+    }
+
+    // 2. 前台应用切换通知（覆盖 Cmd+Tab、Dock 切到无窗口 Finder 等纯键盘/非点击切应用）
+    let app_switch = app.clone();
+    let switch_block = block2::RcBlock::new(move |_notif: NonNull<AnyObject>| {
+        if is_panel_pinned() {
+            return;
+        }
+        let now = now_millis().unwrap_or(0);
+        if panel_shown_elapsed_ms(now) < 80 {
+            return;
+        }
+        // 保留幻影 blur 保护：无物理输入的后台 app 自激活不藏面板
+        if is_phantom_blur(now) == Some(true) {
+            return;
+        }
+        if let Ok(panel) = app_switch.get_webview_panel("main") {
+            if panel.is_visible() {
+                let _ = super::hide_panel(&app_switch, "app-switch");
+            }
+        }
+    });
+    let notif_name = NSString::from_str("NSWorkspaceDidActivateApplicationNotification");
+    let observer: Option<Retained<AnyObject>> = unsafe {
+        let workspace = NSWorkspace::sharedWorkspace();
+        let center: Retained<AnyObject> = msg_send![&*workspace, notificationCenter];
+        let nil_obj: *const AnyObject = std::ptr::null();
+        let nil_queue: *const AnyObject = std::ptr::null();
+        msg_send![
+            &*center,
+            addObserverForName: &*notif_name,
+            object: nil_obj,
+            queue: nil_queue,
+            usingBlock: &*switch_block
+        ]
+    };
+    if let Some(obs) = observer {
+        std::mem::forget(obs);
+    }
+    let _ = std::marker::PhantomData::<NSEvent>;
+}
+
 #[cfg(target_os = "macos")]
 pub(super) fn hide_panel_with_native_fade<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     panel: &std::sync::Arc<dyn tauri_nspanel::Panel<R>>,
 ) {
-    use tauri_nspanel::objc2::runtime::AnyObject;
-    use tauri_nspanel::objc2_app_kit::NSAnimationContext;
     use tauri_nspanel::objc2_foundation::MainThreadMarker;
 
     // 关键修复：hide_quick_panel_command 等 Tauri command 在 Tokio worker 线程执行，
     // AppKit 的 resign_key_window/hide(orderOut) 严禁在非主线程直接调用（会被忽略或卡滞）。
-    // 非主线程入口统一派发回主线程再走完整淡出+orderOut。
     if MainThreadMarker::new().is_none() {
         let app_for_main = app.clone();
         let panel_for_main = panel.clone();
@@ -265,70 +357,20 @@ pub(super) fn hide_panel_with_native_fade<R: tauri::Runtime>(
         });
         return;
     }
-    // 幂等守卫:淡出已在途时再次进入(快捷键 hide 后前端 blur 路径迟到重入、
-    // resign_key 引发的连环 blur 重试)直接弃权,不重启动画。
-    if PANEL_FADE_ACTIVE.load(Ordering::SeqCst) {
-        return;
-    }
     if !panel.is_visible() {
         panel.set_alpha_value(1.0);
+        PANEL_FADE_ACTIVE.store(false, Ordering::SeqCst);
         return;
     }
-    // 抢占语义:置位「淡出在途」并递增代际号,旧淡出的轮询/收尾闭包校验失败自动弃权。
-    PANEL_FADE_ACTIVE.store(true, Ordering::SeqCst);
-    let generation = next_fade_generation();
+    // 同步原生 orderOut（animationBehavior=None 已在窗口初始化设置）：
+    // 实测 NSWindow animator setAlphaValue 在 macOS 27 + backdrop-filter 下会阻塞 WindowServer ~600ms，
+    // 同步 resign_key + hide 将端到端隐藏压到 ~5-15ms，无 alpha=0 鬼影且可随时被 show 打断。
+    next_fade_generation();
+    PANEL_FADE_ACTIVE.store(false, Ordering::SeqCst);
     panel.resign_key_window();
-    let app = app.clone();
-    let panel_for_cb = panel.clone();
-    // 动画时长 80ms：对齐前端 --motion-instant（90ms），失焦/快捷键收起干脆利落。
-    const FADE_MS: u64 = 80;
-    const FINISH_DELAY_MS: u64 = FADE_MS + 8;
-    let fade_started = std::time::Instant::now();
-    unsafe {
-        let raw_panel = panel_for_cb.as_panel();
-        let animator: *mut AnyObject = tauri_nspanel::objc2::msg_send![raw_panel, animator];
-        if animator.is_null() {
-            panel_for_cb.hide();
-            panel_for_cb.set_alpha_value(1.0);
-            PANEL_FADE_ACTIVE.store(false, Ordering::SeqCst);
-            return;
-        }
-        NSAnimationContext::beginGrouping();
-        let ctx = NSAnimationContext::currentContext();
-        ctx.setDuration(FADE_MS as f64 / 1000.0);
-        let _: () = tauri_nspanel::objc2::msg_send![animator, setAlphaValue: 0.0f64];
-        NSAnimationContext::endGrouping();
-    }
-    // 收尾:定时线程睡满 FINISH_DELAY_MS 后回主线程 orderOut。
-    let app_for_schedule = app.clone();
-    let panel_for_finish = panel_for_cb.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(FINISH_DELAY_MS));
-        let app_for_closure = app_for_schedule.clone();
-        let _ = app_for_schedule.run_on_main_thread(move || {
-            if PANEL_FADE_GENERATION.load(Ordering::SeqCst) != generation
-                || !panel_for_finish.is_visible()
-            {
-                return;
-            }
-            panel_for_finish.hide();
-            let panel_for_alpha = panel_for_finish.clone();
-            let _ = app_for_closure.run_on_main_thread(move || {
-                panel_for_alpha.set_alpha_value(1.0);
-            });
-            PANEL_FADE_ACTIVE.store(false, Ordering::SeqCst);
-            let _ = app_for_closure.emit("clipforge://panel-fade-finished", "hide");
-            log_to_file(
-                "debug",
-                "panel-fade",
-                &format!(
-                    "fade hidden +{}ms (fade={}ms)",
-                    fade_started.elapsed().as_millis(),
-                    FADE_MS
-                ),
-            );
-        });
-    });
+    panel.hide();
+    panel.set_alpha_value(1.0);
+    let _ = app.emit("clipforge://panel-fade-finished", "hide");
 }
 
 #[cfg(target_os = "macos")]
@@ -339,6 +381,9 @@ fn show_floating_window_by_label<R: tauri::Runtime>(
     refresh_phantom_base: bool,
 ) {
     if let Ok(panel) = app.get_webview_panel(label) {
+        if label == "main" {
+            ensure_outside_dismiss_monitors(app);
+        }
         // show 即抢占:递增淡出代际号使在途淡出全部失效,并清掉在途标志,
         // 防止旧 hide 链在唤起后把面板藏掉或把 alpha 拉回 0(隐形面板 bug)。
         next_fade_generation();
