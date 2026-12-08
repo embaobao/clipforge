@@ -46,7 +46,7 @@ export interface TopToolbarProps {
 // 底色用独立图层做 transform 动画（GPU 合成、可中断回弹），图标颜色用颜色过渡，
 // 两者时长一致但曲线独立：底 150ms ease-out 浮现，图标按下 100ms 即时缩放。
 const iconButtonBase =
-  "group relative flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 ease-out hover:text-foreground";
+  "group relative flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition-colors duration-fast ease-enter hover:text-foreground";
 
 /** 顶栏图标按钮：hover 底色从中心浮现、按下图标缩小、选中视图底色常驻。 */
 const ToolbarIconButton = forwardRef<
@@ -63,11 +63,11 @@ const ToolbarIconButton = forwardRef<
       <span
         aria-hidden="true"
         className={cn(
-          "absolute inset-0 rounded-full bg-black/[0.07] transition-transform duration-150 ease-out dark:bg-white/[0.12]",
+          "absolute inset-0 rounded-full bg-black/[0.07] transition-transform duration-fast ease-enter dark:bg-white/[0.12]",
           active ? "scale-100" : "scale-0 group-hover:scale-100",
         )}
       />
-      <span className="relative flex items-center justify-center transition-transform duration-100 ease-out group-active:scale-90">
+      <span className="relative flex items-center justify-center transition-transform duration-instant ease-enter group-active:scale-90">
         {children}
       </span>
     </button>

@@ -48,10 +48,9 @@ export function usePanelShow(options: {
       o.setIsPanelEntering(true);
       // 唤起时复检动画冻结：用户激活 app 后时间轴可能已解冻，摘守卫恢复动效；仍冻结则继续压制。
       checkAnimFreeze();
-      // 动画退出保险：后台 app 的 WKWebView 可能冻结 CSS 动画时间轴（面板停在 from{opacity:0}）。
-      // 500ms 后无条件摘掉 panel-in，让面板回到天然可见态——时间轴正常时动画已播完
-      // （时长见 --motion-panel-in），冻结时也能保证面板可见；隐藏路径已会复位 entering，不影响下次唤起重播。
-      window.setTimeout(() => o.setIsPanelEntering(false), 500);
+      // 动画退出保险：后台 app 的 WKWebView 可能冻结 CSS 动画时间轴（面板停在 from 帧）。
+      // 300ms 后无条件摘掉 panel-in（覆盖 160ms --motion-panel-in），让面板回到天然静止态。
+      window.setTimeout(() => o.setIsPanelEntering(false), 300);
       // 非激活面板不能依赖第一下普通字符来“唤醒”搜索；打开后立即渲染并聚焦输入框。
       [0, 80, 180].forEach((delay) => {
         const timer = window.setTimeout(() => {

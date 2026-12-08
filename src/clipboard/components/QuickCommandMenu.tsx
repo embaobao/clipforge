@@ -25,7 +25,7 @@ export interface QuickCommandMenuProps {
 }
 
 const menuItem =
-  "flex cursor-default select-none items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] outline-none transition-colors focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50";
+  "flex cursor-default select-none items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] outline-none transition-[background-color,transform] duration-instant ease-enter active:scale-[0.985] focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50";
 const menuShortcut = "mono ml-auto text-[11px] opacity-60";
 
 /** 底部 ⌘K 命令菜单。 */

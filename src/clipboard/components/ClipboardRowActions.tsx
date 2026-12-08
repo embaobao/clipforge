@@ -25,7 +25,7 @@ export interface ClipboardRowActionsProps {
 }
 
 const actionButton =
-  "grid h-6 w-6 place-items-center rounded-md text-muted-foreground transition-[transform,background-color,border-color] duration-instant hover:bg-black/[0.06] hover:text-foreground active:scale-90 dark:hover:bg-white/[0.1]";
+  "grid h-6 w-6 place-items-center rounded-md text-muted-foreground transition-[transform,background-color] duration-instant ease-enter hover:bg-black/[0.06] hover:text-foreground active:scale-90 dark:hover:bg-white/[0.1]";
 
 /** 历史行右侧动作区。 */
 export function ClipboardRowActions({

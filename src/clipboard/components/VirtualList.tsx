@@ -226,7 +226,9 @@ export function VirtualList<T extends { id: string }>({
   const renderedRows = useMemo(
     () =>
       visible.map((item, index) => (
-        <div key={item.id}>{renderItem(item, start + index)}</div>
+        <div key={item.id} style={{ contain: "layout style" }}>
+          {renderItem(item, start + index)}
+        </div>
       )),
     // visible 由 items/start/visibleCount 派生，展开为基本依赖避免数组引用抖动。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -234,7 +236,7 @@ export function VirtualList<T extends { id: string }>({
   );
   return (
     <div
-      className={`${className} thin-scroll relative overflow-auto px-2`}
+      className={`${className} thin-scroll relative overflow-auto overscroll-contain px-2`}
       onTouchMove={() => {
         hadWheelGestureRef.current = true;
         onUserScroll?.();

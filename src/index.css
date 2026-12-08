@@ -33,12 +33,12 @@
     --sidebar-border: 220 13% 91%;
     --sidebar-ring: 217.2 91.2% 59.8%;
     /* ---------- Motion token：全站动画时长/缓动唯一来源（Tailwind duration-instant/fast/surface 同源） ---------- */
-    --motion-instant: 100ms; /* 按压/微反馈（hover/active 着色） */
-    --motion-fast: 150ms; /* 小控件出入场（tooltip/菜单/下拉） */
-    --motion-surface: 180ms; /* 区域级过渡（行入场等） */
-    --motion-panel-in: 220ms; /* 面板唤起弹簧 */
-    /* --motion-panel-out 已删除:失焦收起动画迁至 Rust 原生 NSWindow alpha 淡出(160ms) */
-    --ease-enter: cubic-bezier(0.32, 0.72, 0, 1); /* 减速入场（弹簧 damping 1.0 / response 0.4） */
+    --motion-instant: 90ms; /* 按压/微反馈（hover/active 着色与缩放） */
+    --motion-fast: 140ms; /* 小控件出入场（tooltip/菜单/下拉/快速预览） */
+    --motion-surface: 150ms; /* 区域级过渡（行入场/路由切换，零拖尾） */
+    --motion-panel-in: 160ms; /* 面板唤起原生减速弹簧 */
+    /* --motion-panel-out 已删除:失焦收起动画迁至 Rust 原生 NSWindow alpha 淡出(110ms) */
+    --ease-enter: cubic-bezier(0.23, 1, 0.32, 1); /* 强 ease-out：启动即响应、收尾干脆无拖尾 */
     --ease-exit: cubic-bezier(0.4, 0, 1, 1); /* 加速出场 */
   }
 
@@ -227,7 +227,23 @@
   }
 }
 
-/* 详情页插件 popover（设计 §7）：触发钮 origin scale .96→1 + fade 120ms；reduced-motion 仅 fade。 */
+/* 快速预览卡入场：GPU 合成轻微缩放+上浮淡入，符合原生悬浮层物理直觉 */
+@keyframes quick-preview-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.988);
+  }
+}
+.quick-preview-in {
+  animation: quick-preview-in var(--motion-fast) var(--ease-enter) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .quick-preview-in {
+    animation: row-in var(--motion-fast) linear both;
+  }
+}
+
+/* 详情页插件 popover（设计 §7）：触发钮 origin scale .96→1 + fade；reduced-motion 仅 fade。 */
 @keyframes plugin-popover-in {
   from {
     opacity: 0;
@@ -235,11 +251,11 @@
   }
 }
 .plugin-popover-in {
-  animation: plugin-popover-in 120ms var(--ease-enter) both;
+  animation: plugin-popover-in var(--motion-fast) var(--ease-enter) both;
 }
 @media (prefers-reduced-motion: reduce) {
   .plugin-popover-in {
-    animation: row-in 120ms linear both;
+    animation: row-in var(--motion-fast) linear both;
   }
 }
 

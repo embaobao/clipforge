@@ -89,16 +89,22 @@ export const ClipboardRow = memo(function ClipboardRow({
   return (
     <article
       className={cn(
-        "group relative grid cursor-pointer grid-cols-[28px_minmax(0,1fr)_80px] items-center gap-3 rounded-lg px-2 transition-[color,background-color,border-color,transform] duration-instant active:scale-[0.99]",
+        "group relative grid cursor-pointer grid-cols-[28px_minmax(0,1fr)_80px] items-center gap-3 rounded-lg px-2 transition-[background-color,transform] duration-instant ease-enter active:scale-[0.985]",
+        "before:pointer-events-none before:absolute before:bottom-1.5 before:left-0.5 before:top-1.5 before:w-[2.5px] before:rounded-full before:bg-foreground/70 before:transition-opacity before:duration-instant",
+        isSelected ? "before:opacity-100" : "before:opacity-0",
         playRowIn && "row-in",
         heightClass,
         // 轻悬停底色仅作用于未选中行：选中/多选语义底色优先级必须高于 hover。
-        !isSelected && !selectedIds.has(item.id) && "hover:bg-accent/50",
-        isSelected && "bg-black/[0.045] dark:bg-white/[0.07]",
-        selectedIds.has(item.id) && "bg-black/[0.03] dark:bg-white/[0.05]",
+        !isSelected && !selectedIds.has(item.id) && "hover:bg-accent/55",
+        isSelected && "bg-black/[0.05] dark:bg-white/[0.08]",
+        selectedIds.has(item.id) && "bg-black/[0.035] dark:bg-white/[0.055]",
       )}
       key={item.id}
-      style={playRowIn ? { animationDelay: `${Math.max(groupIndex, 0) * 20}ms` } : undefined}
+      style={
+        playRowIn && groupIndex >= 0 && groupIndex < 6
+          ? { animationDelay: `${groupIndex * 12}ms` }
+          : undefined
+      }
       onClick={() => {
         recordNextFramePerf("quick.select", { source: "click" });
         if (multiSelectMode) {

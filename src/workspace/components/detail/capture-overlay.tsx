@@ -38,7 +38,7 @@ export function CaptureOverlay({
 
   return (
     <div
-      className="absolute inset-0 z-50 flex items-center justify-center bg-black/20 p-6 transition-opacity duration-150 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none dark:bg-black/40"
+      className="absolute inset-0 z-50 flex items-center justify-center bg-black/20 p-6 transition-opacity duration-fast ease-enter motion-reduce:transition-none dark:bg-black/40"
       data-overlay="capture"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -47,7 +47,7 @@ export function CaptureOverlay({
     >
       <div
         aria-label={tr("main.detail.capture.title")}
-        className="flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-xl border border-border/60 bg-background shadow-xl transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
+        className="flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-xl border border-border/60 bg-background shadow-xl transition-[opacity,transform] duration-fast ease-enter motion-reduce:transition-none"
         data-overlay-panel="capture"
         role="dialog"
       >

@@ -68,7 +68,7 @@ export function PluginZone({ runningCount, queue, tr, aiSection }: PluginZonePro
       </button>
       {open ? (
         <div
-          className="absolute right-0 top-7 z-40 w-72 origin-top-right rounded-lg border border-border/60 bg-background/95 p-2 shadow-lg backdrop-blur transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-opacity plugin-popover-in"
+          className="absolute right-0 top-7 z-40 w-72 origin-top-right rounded-lg border border-border/60 bg-background/95 p-2 shadow-lg backdrop-blur transition-[opacity,transform] duration-fast ease-enter motion-reduce:transition-opacity plugin-popover-in"
           data-plugin-popover
           role="menu"
         >

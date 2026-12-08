@@ -67,7 +67,7 @@ export function QuickPreviewCard({ item, onPaste, onCopyPlain, onFavorite, onClo
     // max-h 70% + 内部滚动:长内容(长文本/markdown)此前无高度约束,卡片被撑满整个
     // 面板——内容自身不可滚、列表被挤到不可见,滚轮落在卡片上无所作为(「空格预览
     // 不能滚动」)。限高后内容区滚动,列表保留可见高度照常滚轮。
-    <div className="row-in mx-2 mt-2 flex max-h-[70%] flex-col overflow-hidden rounded-[10px] bg-black/[0.03] p-3.5 dark:bg-white/[0.05]">
+    <div className="quick-preview-in mx-2 mt-2 flex max-h-[70%] flex-col overflow-hidden rounded-[10px] bg-black/[0.035] p-3.5 dark:bg-white/[0.055]">
       <div className="thin-scroll flex min-h-0 items-start gap-3 overflow-y-auto">
         <div className="grid h-8 w-8 shrink-0 place-items-center rounded-[8px] bg-black/[0.05] dark:bg-white/[0.08]">
           <span className="text-muted-foreground">{kindIcon(item.payloadKind)}</span>
@@ -93,7 +93,7 @@ export function QuickPreviewCard({ item, onPaste, onCopyPlain, onFavorite, onClo
       <Separator className="mt-3 bg-black/[0.05] dark:bg-white/[0.07]" />
       <div className="mt-2.5 flex items-center gap-1.5">
         <Button
-          className="h-6 rounded-md px-2 text-[11.5px] transition-[color,background-color,border-color,transform] active:scale-95"
+          className="h-6 rounded-md px-2 text-[11.5px] transition-[background-color,transform] duration-instant ease-enter active:scale-[0.96]"
           size="sm"
           onClick={() => {
             onPaste(item, "preview");

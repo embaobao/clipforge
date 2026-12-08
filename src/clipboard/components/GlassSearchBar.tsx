@@ -64,7 +64,7 @@ export function GlassSearchBar({
         {query ? (
           <button
             aria-label={tr("main.search.clear")}
-            className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-black/5 active:scale-90 dark:hover:bg-white/[0.07]"
+            className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[background-color,transform] duration-instant ease-enter hover:bg-black/5 active:scale-90 dark:hover:bg-white/[0.07]"
             onClick={onClear}
             type="button"
           >
@@ -175,7 +175,7 @@ function SearchAutocomplete({
               (suggestion.kind === "saved" && parsedSearchCommand.tag === suggestion.tag);
             return (
               <button
-                className={`flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] outline-none transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring${index === activeIndex ? " bg-black/[0.045] dark:bg-white/[0.07]" : ""}${isActive ? " text-foreground" : " text-muted-foreground"}`}
+                className={`flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] outline-none transition-[background-color,transform] duration-instant ease-enter active:scale-[0.985] hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring${index === activeIndex ? " bg-black/[0.05] dark:bg-white/[0.08]" : ""}${isActive ? " text-foreground" : " text-muted-foreground"}`}
                 data-idx={index}
                 key={suggestion.id}
                 onMouseDown={(event) => event.preventDefault()}
