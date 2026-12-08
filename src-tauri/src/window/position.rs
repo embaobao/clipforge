@@ -27,6 +27,8 @@ pub(crate) fn hide_panel_before_paste<R: tauri::Runtime>(app: &tauri::AppHandle<
                 panel.is_visible()
             ),
         );
+        // 先清 PANEL_LAST_SHOWN_MS，避免 resign_key 触发的 Focused(false) 被误判为幻影 blur 复活面板
+        PANEL_LAST_SHOWN_MS.store(0, Ordering::SeqCst);
         panel.resign_key_window();
         panel.hide();
         log_to_file(
@@ -87,10 +89,20 @@ static PANEL_LAST_SHOWN_MS: AtomicI64 = AtomicI64::new(0);
 #[cfg(target_os = "macos")]
 static PANEL_LAST_RECLAIM_MS: AtomicI64 = AtomicI64::new(0);
 
+/// 最近一次外部鼠标按下时间戳：防止外部点击与 Focused(false) 竞态时被误判为幻影 blur。
+#[cfg(target_os = "macos")]
+static LAST_OUTSIDE_MOUSE_MS: AtomicI64 = AtomicI64::new(0);
+
+/// 面板当前是否处于「活跃已显示」态（hide 前即刻清零，防止 resign_key 连环 blur 复活面板）。
+#[cfg(target_os = "macos")]
+pub(crate) fn is_panel_shown_active() -> bool {
+    PANEL_LAST_SHOWN_MS.load(Ordering::SeqCst) > 0
+}
+
 /// 距离最近一次面板主动 show 经过的毫秒数（无记录返回 i64::MAX）。
 #[cfg(target_os = "macos")]
 pub(crate) fn panel_shown_elapsed_ms(now_ms: i64) -> i64 {
-    let shown = PANEL_LAST_SHOWN_MS.load(Ordering::Relaxed);
+    let shown = PANEL_LAST_SHOWN_MS.load(Ordering::SeqCst);
     if shown > 0 {
         now_ms.saturating_sub(shown)
     } else {
@@ -98,36 +110,32 @@ pub(crate) fn panel_shown_elapsed_ms(now_ms: i64) -> i64 {
     }
 }
 
-/// 幻影 blur 判定：面板 show 后短时间内、且系统层无任何用户输入（键/鼠/滚轮）时发生的
-/// 失焦，几乎都是后台 App 自激活（agent 终端、剪贴板管理器等周期性 activate 自己）抢走
-/// key——面板对用户仍应可见可用，此时自动夺回 key 而不是淡出隐藏。用户真实操作
-/// （点击面板外、Cmd-Tab、点其他窗口）会留下 CGEventSource 输入时间戳，照常隐藏。
-/// 返回 Some(true)=判定为幻影 blur（可自愈）；Some(false)=用户输入触发的真 blur；None=无法判定（保守走隐藏）。
+/// 幻影 blur 判定：面板处于活跃显示且短时间内无任何用户输入时才视为后台 app 抢 key。
+/// 已主动隐藏、正在按鼠标键或刚收到外部鼠标按下时一律返回 Some(false)，绝不复活面板。
 #[cfg(target_os = "macos")]
 pub(crate) fn is_phantom_blur(now_ms: i64) -> Option<bool> {
-    // core-graphics crate 未导出该 C 函数，按现有 AX extern 风格直接声明；
-    // CoreGraphics 框架已被 AppKit 链接，无需额外链接参数。
-    // eventType 传 -1（kCGAnyInputEventType）统计任意输入类型。
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
         fn CGEventSourceSecondsSinceLastEventType(state_id: i32, event_type: i32) -> f64;
     }
-    // 0.35s 内有过物理输入即视为用户引发的失焦;show 后 3s 内的静默失焦按幻影处理。
-    // 3s 依据实测:后台 app 自激活型幻影 blur 落在 show 后 0.57s-4s 区间,
-    // 1.2s 太窄会漏掉;用户操作型失焦(点击/Cmd-Tab)都会在 0.35s 内留下输入事件,不会误判。
+    let shown = PANEL_LAST_SHOWN_MS.load(Ordering::SeqCst);
+    if shown <= 0 {
+        return Some(false);
+    }
+    let last_mouse = LAST_OUTSIDE_MOUSE_MS.load(Ordering::SeqCst);
+    if last_mouse > 0 && now_ms.saturating_sub(last_mouse) < 500 {
+        return Some(false);
+    }
+    if tauri_nspanel::objc2_app_kit::NSEvent::pressedMouseButtons() != 0 {
+        return Some(false);
+    }
     const USER_INPUT_WINDOW_S: f64 = 0.35;
     const PHANTOM_WINDOW_MS: i64 = 3000;
-    let since_input = unsafe {
-        CGEventSourceSecondsSinceLastEventType(
-            0, /* kCGEventSourceStateCombinedSessionState */
-            -1,
-        )
-    };
+    let since_input = unsafe { CGEventSourceSecondsSinceLastEventType(0, -1) };
     if !since_input.is_finite() {
         return None;
     }
-    let shown = PANEL_LAST_SHOWN_MS.load(Ordering::Relaxed);
-    let since_show_ms = if shown > 0 { now_ms - shown } else { i64::MAX };
+    let since_show_ms = now_ms - shown;
     Some(since_show_ms <= PHANTOM_WINDOW_MS && since_input >= USER_INPUT_WINDOW_S)
 }
 
@@ -191,6 +199,11 @@ pub(crate) fn focus_context_snapshot<R: tauri::Runtime>(window: &tauri::Window<R
 }
 
 #[cfg(not(target_os = "macos"))]
+pub(crate) fn is_panel_shown_active() -> bool {
+    true
+}
+
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn panel_shown_elapsed_ms(_now_ms: i64) -> i64 {
     i64::MAX
 }
@@ -208,22 +221,8 @@ pub(super) fn show_panel_window<R: tauri::Runtime>(
     show_floating_window_by_label(app, "main", window, true);
 }
 
-/// 通用浮窗显示：把指定 label 的窗口设为 NSPanel status-level 浮动面板并置于最前。
-/// 剪贴板主面板等浮窗共用同一「悬浮于其他应用之上」能力，按 label 泛化。
-/// 失焦/切换收起的原生淡出：走 NSWindow animator 的 alphaValue 代理动画,
-/// 插值由 WindowServer 合成路径执行,不触发 WKWebView 重绘(backdrop-filter 的
-/// material 层在 CSS opacity 动画下每帧强制重新栅格化,是自动收起卡顿的根源)。
-/// 动画结束后 resign_key + hide,并把 alpha 复位为 1(下次唤起天然满透明度)。
-/// 边界:主线程标记拿不到时退回瞬切,功能不回退;动画途中面板被再次唤起时,
-/// show 路径会先 set_alpha_value(1.0) 抹掉中间态,不会停在半透明。
-
-/// 面板原生淡出在途标志:hide 发起淡出时置位,show 抢占或收尾完成时复位。
-/// toggle/失焦链据此判定「用户感知可见性」:淡出中的面板对用户等同不可见,
-/// 此时再按快捷键必须走 show(取消淡出),否则误判成 hide 会把面板藏没。
+/// 面板原生淡出/显隐代际状态：show 抢占时递增代际号并清零在途标志。
 static PANEL_FADE_ACTIVE: AtomicBool = AtomicBool::new(false);
-
-/// 面板淡出代际号:每次发起新淡出或 show 抢占时递增;
-/// 迟到的轮询/收尾闭包校验代际号不匹配即弃权,防止旧 hide 链干扰新状态。
 static PANEL_FADE_GENERATION: AtomicI64 = AtomicI64::new(0);
 
 fn next_fade_generation() -> i64 {
@@ -234,11 +233,7 @@ fn is_panel_fading() -> bool {
     PANEL_FADE_ACTIVE.load(Ordering::SeqCst)
 }
 
-/// 面板「用户感知可见」的唯一口径：窗口可见，且没有原生淡出在途。
-/// 淡出（约 160ms）在途的窗口 is_visible 仍为 true，但对用户已等同隐藏，
-/// 此时 toggle 意图是「唤起」（show 分支会取消淡出）；若误判成 hide，
-/// 面板会被彻底藏没（隐形面板 bug）。全局快捷键 toggle_quick_panel 与
-/// 前端/托盘显式 toggle（toggle_quick_panel_command）必须共用本判定，避免两套口径。
+/// 面板「用户感知可见」的唯一口径：窗口可见且无隐藏动画在途。
 pub(super) fn panel_visible_to_user<R: tauri::Runtime>(
     window: &tauri::WebviewWindow<R>,
 ) -> bool {
@@ -255,29 +250,34 @@ static OUTSIDE_DISMISS_INSTALLED: AtomicBool = AtomicBool::new(false);
 /// 通过 `NSEvent` 全局鼠标按下监听（仅对本应用之外的点击触发）+ `NSWorkspaceDidActivateApplicationNotification`
 /// （过滤无物理输入的幻影 blur），实现全场景 0ms 失焦即收起。
 #[cfg(target_os = "macos")]
-fn ensure_outside_dismiss_monitors<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+pub(crate) fn ensure_outside_dismiss_monitors<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     use std::ptr::NonNull;
     use tauri_nspanel::objc2::msg_send;
     use tauri_nspanel::objc2::rc::Retained;
     use tauri_nspanel::objc2::runtime::AnyObject;
-    use tauri_nspanel::objc2_app_kit::{NSEvent, NSEventMask, NSWorkspace};
+    use tauri_nspanel::objc2_app_kit::{NSEventMask, NSWorkspace};
     use tauri_nspanel::objc2_foundation::{MainThreadMarker, NSString};
 
+    if OUTSIDE_DISMISS_INSTALLED.load(Ordering::SeqCst) {
+        return;
+    }
     if MainThreadMarker::new().is_none() {
+        let app_main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            ensure_outside_dismiss_monitors(&app_main);
+        });
         return;
     }
     if OUTSIDE_DISMISS_INSTALLED.swap(true, Ordering::SeqCst) {
         return;
     }
 
-    // 1. 全局鼠标按下监听（仅外部应用/桌面点击会送达，面板内部与托盘图标点击不会触发）
+    // 1. 全局鼠标按下监听（仅本应用之外的点击会送达，面板内与托盘点击不触发）
     let app_click = app.clone();
     let click_block = block2::RcBlock::new(move |_event: NonNull<AnyObject>| {
-        if is_panel_pinned() {
-            return;
-        }
         let now = now_millis().unwrap_or(0);
-        if panel_shown_elapsed_ms(now) < 80 {
+        LAST_OUTSIDE_MOUSE_MS.store(now, Ordering::SeqCst);
+        if is_panel_pinned() {
             return;
         }
         if let Ok(panel) = app_click.get_webview_panel("main") {
@@ -298,20 +298,19 @@ fn ensure_outside_dismiss_monitors<R: tauri::Runtime>(app: &tauri::AppHandle<R>)
     };
     if let Some(m) = monitor {
         std::mem::forget(m);
+        std::mem::forget(click_block);
+    } else {
+        log_to_file("warn", "panel-dismiss", "addGlobalMonitorForEventsMatchingMask returned nil");
     }
 
     // 2. 前台应用切换通知（覆盖 Cmd+Tab、Dock 切到无窗口 Finder 等纯键盘/非点击切应用）
     let app_switch = app.clone();
     let switch_block = block2::RcBlock::new(move |_notif: NonNull<AnyObject>| {
-        if is_panel_pinned() {
+        if is_panel_pinned() || !is_panel_shown_active() {
             return;
         }
         let now = now_millis().unwrap_or(0);
-        if panel_shown_elapsed_ms(now) < 80 {
-            return;
-        }
-        // 保留幻影 blur 保护：无物理输入的后台 app 自激活不藏面板
-        if is_phantom_blur(now) == Some(true) {
+        if panel_shown_elapsed_ms(now) < 80 || is_phantom_blur(now) == Some(true) {
             return;
         }
         if let Ok(panel) = app_switch.get_webview_panel("main") {
@@ -336,8 +335,8 @@ fn ensure_outside_dismiss_monitors<R: tauri::Runtime>(app: &tauri::AppHandle<R>)
     };
     if let Some(obs) = observer {
         std::mem::forget(obs);
+        std::mem::forget(switch_block);
     }
-    let _ = std::marker::PhantomData::<NSEvent>;
 }
 
 #[cfg(target_os = "macos")]
@@ -347,8 +346,11 @@ pub(super) fn hide_panel_with_native_fade<R: tauri::Runtime>(
 ) {
     use tauri_nspanel::objc2_foundation::MainThreadMarker;
 
-    // 关键修复：hide_quick_panel_command 等 Tauri command 在 Tokio worker 线程执行，
-    // AppKit 的 resign_key_window/hide(orderOut) 严禁在非主线程直接调用（会被忽略或卡滞）。
+    // 先清活跃态：无论后续走同步主线程还是派发主线程，立刻阻止 resign_key 触发幻影 blur 复活面板。
+    PANEL_LAST_SHOWN_MS.store(0, Ordering::SeqCst);
+    next_fade_generation();
+    PANEL_FADE_ACTIVE.store(false, Ordering::SeqCst);
+
     if MainThreadMarker::new().is_none() {
         let app_for_main = app.clone();
         let panel_for_main = panel.clone();
@@ -358,18 +360,12 @@ pub(super) fn hide_panel_with_native_fade<R: tauri::Runtime>(
         return;
     }
     if !panel.is_visible() {
-        panel.set_alpha_value(1.0);
-        PANEL_FADE_ACTIVE.store(false, Ordering::SeqCst);
         return;
     }
-    // 同步原生 orderOut（animationBehavior=None 已在窗口初始化设置）：
-    // 实测 NSWindow animator setAlphaValue 在 macOS 27 + backdrop-filter 下会阻塞 WindowServer ~600ms，
-    // 同步 resign_key + hide 将端到端隐藏压到 ~5-15ms，无 alpha=0 鬼影且可随时被 show 打断。
-    next_fade_generation();
-    PANEL_FADE_ACTIVE.store(false, Ordering::SeqCst);
+    // 同步原生 orderOut（animationBehavior=None）：不改 alpha、不同 tick 调 set_alpha_value(1.0)
+    // 防止 AppKit 复活回闪；端到端隐藏 ~1-5ms。
     panel.resign_key_window();
     panel.hide();
-    panel.set_alpha_value(1.0);
     let _ = app.emit("clipforge://panel-fade-finished", "hide");
 }
 

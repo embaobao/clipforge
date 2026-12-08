@@ -14,9 +14,11 @@ mod position;
 
 // position 层为模块私有；以下 re-export 供 lib.rs 的粘贴/事件链路直接调用，
 // 平移后调用点（paste 路径、on_window_event 失焦自愈）无需改名。
+#[cfg(target_os = "macos")]
+pub(crate) use position::ensure_outside_dismiss_monitors;
 pub(crate) use position::{
-    focus_context_snapshot, hide_panel_before_paste, is_phantom_blur, panel_shown_elapsed_ms,
-    reclaim_panel_key_after_phantom_blur,
+    focus_context_snapshot, hide_panel_before_paste, is_panel_shown_active, is_phantom_blur,
+    panel_shown_elapsed_ms, reclaim_panel_key_after_phantom_blur,
 };
 use position::{hide_panel_with_native_fade, panel_visible_to_user, show_panel_window};
 use crate::{
