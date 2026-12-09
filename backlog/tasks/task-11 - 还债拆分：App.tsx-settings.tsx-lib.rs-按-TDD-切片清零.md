@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@omp'
 created_date: '2026-11-25 03:10'
-updated_date: '2026-11-25 07:07'
+updated_date: '2026-12-09 03:50'
 labels: []
 dependencies: []
 documentation:
@@ -14,7 +14,7 @@ modified_files:
   - src/App.tsx
   - src/settings.tsx
   - src-tauri/src/lib.rs
-priority: medium
+priority: high
 type: chore
 ordinal: 11000
 ---
@@ -39,4 +39,6 @@ ordinal: 11000
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-11-25 15:10：S1–S5 已交付并提交（8b8a8e5、46b62ff），settings.tsx 830→542、lib.rs 9787→8350、App.tsx 1643→785；全量门禁绿（test:unit 18 步、Rust 86 tests、openspec 43、索引 108 路径）。#1 因用户明确把存量目标放宽到 800，542 不再要求 500；#3 缺面板走查；#5 三文件未全达标；#6 未授权 store。
+
+2026-12-09 升级立项 openspec/changes/monolith-decommissioning-and-zero-exemption：将 lib.rs(8559行→≤400)、App.tsx(791→≤450)、settings.tsx(542→≤450) 与 9 个 482-499 行悬崖文件按 Slice M1-M5 彻底清零豁免（3→0），并启用全仓 500 行硬门禁 + 420 行提前预警。
 <!-- SECTION:NOTES:END -->
