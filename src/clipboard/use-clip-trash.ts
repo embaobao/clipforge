@@ -35,28 +35,41 @@ export function useClipTrash(options: {
 
   async function deleteClips(ids: string[]) {
     const now = Date.now();
+    // 收藏条目永久受保护：前端预过滤并提示，后端同样做 favorite = 0 强约束。
+    const protectedFavIds = new Set(clips.filter((item) => item.favorite && ids.includes(item.id)).map((item) => item.id));
+    const deletableIds = ids.filter((id) => !protectedFavIds.has(id));
+    if (protectedFavIds.size > 0 && deletableIds.length === 0) {
+      toast.info(tr("main.toast.favoriteProtected"));
+      return;
+    }
     // 删除后锚定到「被删项当前位置的下一项」；若已是最后一项则锚定上一项；都没有则不锚定。
-    const deleteIndex = filteredClips.findIndex((item) => ids.includes(item.id));
-    const remaining = filteredClips.filter((item) => !ids.includes(item.id));
+    const deleteIndex = filteredClips.findIndex((item) => deletableIds.includes(item.id));
+    const remaining = filteredClips.filter((item) => !deletableIds.includes(item.id));
     const nextSelectedId =
       deleteIndex >= 0 && remaining.length > 0
         ? (remaining[Math.min(deleteIndex, remaining.length - 1)]?.id ?? null)
         : null;
-    const shouldReselect = selectedId != null && ids.includes(selectedId);
+    const shouldReselect = selectedId != null && deletableIds.includes(selectedId);
+    let actualDeletedIds = deletableIds;
     try {
-      await invoke("soft_delete_clip_records", { ids });
-      setNativeStatus(tr("main.status.movedToTrash", { count: ids.length }));
-      toast.success(tr("main.toast.deletedCount", { count: ids.length }));
+      const payload = await invoke<{ deletedIds?: string[] }>("soft_delete_clip_records", { ids: deletableIds });
+      if (Array.isArray(payload?.deletedIds)) actualDeletedIds = payload.deletedIds;
+      if (actualDeletedIds.length > 0) {
+        setNativeStatus(tr("main.status.movedToTrash", { count: actualDeletedIds.length }));
+        toast.success(tr("main.toast.deletedCount", { count: actualDeletedIds.length }));
+      }
+      if (protectedFavIds.size > 0 || actualDeletedIds.length < deletableIds.length) {
+        toast.info(tr("main.toast.favoriteProtected"));
+      }
     } catch (error) {
       logAppError("warn", "Soft delete failed", String(error));
       setNativeStatus(formatNativeError(error));
       return;
     }
-    // 软删除后保留在 clips 中以支持垃圾箱视图，仅设置 deletedAt 标记；
-    // 快照里没有这层标记(拍摄于删除前),不清缓存会在切回时复活已删条目。
+    if (!actualDeletedIds.length) return;
     invalidateViewClipCache();
     setClips((current) => {
-      const next = current.map((item) => (ids.includes(item.id) ? { ...item, deletedAt: now } : item));
+      const next = current.map((item) => (actualDeletedIds.includes(item.id) ? { ...item, deletedAt: now } : item));
       clipsRef.current = next;
       return next;
     });
@@ -87,24 +100,38 @@ export function useClipTrash(options: {
   }
 
   async function hardDeleteClips(ids: string[]) {
-    const deleteIndex = filteredClips.findIndex((item) => ids.includes(item.id));
-    const remaining = filteredClips.filter((item) => !ids.includes(item.id));
+    const protectedFavIds = new Set(clips.filter((item) => item.favorite && ids.includes(item.id)).map((item) => item.id));
+    const deletableIds = ids.filter((id) => !protectedFavIds.has(id));
+    if (protectedFavIds.size > 0 && deletableIds.length === 0) {
+      toast.info(tr("main.toast.favoriteProtected"));
+      return;
+    }
+    const deleteIndex = filteredClips.findIndex((item) => deletableIds.includes(item.id));
+    const remaining = filteredClips.filter((item) => !deletableIds.includes(item.id));
     const nextSelectedId =
       deleteIndex >= 0 && remaining.length > 0
         ? (remaining[Math.min(deleteIndex, remaining.length - 1)]?.id ?? null)
         : null;
-    const shouldReselect = selectedId != null && ids.includes(selectedId);
+    const shouldReselect = selectedId != null && deletableIds.includes(selectedId);
+    let actualDeletedIds = deletableIds;
     try {
-      await invoke("hard_delete_clip_records", { ids });
-      setNativeStatus(tr("main.status.hardDeletedCount", { count: ids.length }));
+      const payload = await invoke<{ hardDeletedIds?: string[] }>("hard_delete_clip_records", { ids: deletableIds });
+      if (Array.isArray(payload?.hardDeletedIds)) actualDeletedIds = payload.hardDeletedIds;
+      if (actualDeletedIds.length > 0) {
+        setNativeStatus(tr("main.status.hardDeletedCount", { count: actualDeletedIds.length }));
+      }
+      if (protectedFavIds.size > 0 || actualDeletedIds.length < deletableIds.length) {
+        toast.info(tr("main.toast.favoriteProtected"));
+      }
     } catch (error) {
       logAppError("warn", "Hard delete failed", String(error));
       setNativeStatus(formatNativeError(error));
       return;
     }
+    if (!actualDeletedIds.length) return;
     invalidateViewClipCache();
     setClips((current) => {
-      const next = current.filter((item) => !ids.includes(item.id));
+      const next = current.filter((item) => !actualDeletedIds.includes(item.id));
       clipsRef.current = next;
       return next;
     });

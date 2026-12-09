@@ -87,6 +87,7 @@
   "main.toast.pastedCode": "已粘贴代码",
   "main.toast.favorited": "已收藏",
   "main.toast.unfavorited": "已取消收藏",
+  "main.toast.favoriteProtected": "收藏条目受永久保护，请先取消收藏后再删除",
   "main.toast.favoritedCount": "已收藏 {count} 项",
   "main.toast.unfavoritedCount": "已取消收藏 {count} 项",
   "main.toast.aggregateCopied": "已聚合复制 {count} 项",

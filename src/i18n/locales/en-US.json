@@ -87,6 +87,7 @@
   "main.toast.pastedCode": "Code pasted",
   "main.toast.favorited": "Favorited",
   "main.toast.unfavorited": "Unfavorited",
+  "main.toast.favoriteProtected": "Favorited items are permanently protected. Unfavorite first to delete.",
   "main.toast.favoritedCount": "Favorited {count} items",
   "main.toast.unfavoritedCount": "Unfavorited {count} items",
   "main.toast.aggregateCopied": "Aggregate-copied {count} items",

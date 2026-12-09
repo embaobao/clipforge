@@ -98,6 +98,23 @@ assert(
   "App.tsx 必须保持详情与聚合路由懒加载，防主包体积回弹",
 );
 
+// 5. 收藏永久保护、监听自愈与移除低质行内 hover 浮卡回归断言
+assert(
+  !libRs.includes("DROP TABLE IF EXISTS clips"),
+  "lib.rs init_schema 严禁出现 DROP TABLE IF EXISTS clips，防止并发 SQLITE_BUSY 清空全部历史与收藏",
+);
+const watcherRs = read("src-tauri/src/clipboard/watcher.rs");
+assert(
+  watcherRs.includes("restarting_in_ms") && watcherRs.includes("should_skip_writeback_for"),
+  "watcher.rs 必须保留自动重连守护循环与精确指纹写回抑制",
+);
+const previewTsx = read("src/clipboard/components/ClipboardContentPreview.tsx");
+const trashRowTsx = read("src/clipboard/components/TrashRow.tsx");
+assert(
+  !previewTsx.includes("<AppTooltip") && !trashRowTsx.includes("<AppTooltip"),
+  "ClipboardContentPreview / TrashRow 禁止恢复低质行内 AppTooltip hover 浮卡",
+);
+
 if (failed) {
   process.exit(1);
 }

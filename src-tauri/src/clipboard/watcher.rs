@@ -39,53 +39,72 @@ where
     let spawn_result = thread::Builder::new()
         .name("clipforge-clipboard-watcher".to_string())
         .spawn(move || {
-            let started_at = Instant::now();
-            let mut monitor = ClipboardMonitor::new(app_handle, capture_tx);
-            // 启动阶段的首次读板：显式标记，避免把「启动即采集」误读成用户复制事件。
-            crate::log_to_file(
-                "info",
-                "clipboard-monitor",
-                "priming: reading clipboard before watcher start",
-            );
-            monitor.process_current_clipboard();
-
-            let mut watcher = match build_watcher_context::<R>() {
-                Ok(watcher) => watcher,
-                Err(error) => {
+            // 自动重连守护循环：clipboard-rs 在系统休眠唤醒或剪贴板异常后可能退出 start_watch，
+            // 退避重建 watcher，根治剪贴板监听偶发永久失效。
+            let mut restart_count: u64 = 0;
+            let mut backoff_ms: u64 = 500;
+            loop {
+                let started_at = Instant::now();
+                let mut monitor = ClipboardMonitor::new(app_handle.clone(), capture_tx.clone());
+                if restart_count == 0 {
                     crate::log_to_file(
-                        "error",
+                        "info",
                         "clipboard-monitor",
-                        &format!("watcher init failed: {}", error),
+                        "priming: reading clipboard before watcher start",
                     );
-                    return;
+                    monitor.process_current_clipboard();
                 }
-            };
 
-            let priming_detected = monitor.detected_seq;
-            let priming_state_changes = monitor.observe.state_seq;
-            crate::log_to_file(
-                "info",
-                "clipboard-monitor",
-                &format!(
-                    "watcher started, mode={}, priming_detected={}, state_changes={}, queue={}",
-                    watcher_mode(),
-                    priming_detected,
-                    priming_state_changes,
-                    CAPTURE_QUEUE_CAPACITY
-                ),
-            );
-            watcher.add_handler(monitor);
-            watcher.start_watch();
-            // start_watch() 返回即监听线程结束。记录运行时长与退出事实，
-            // 让「监听是否静默退出」可直接从日志判定；重连属 P1 修复，本轮不改行为。
-            crate::log_to_file(
-                "warn",
-                "clipboard-monitor",
-                &format!(
-                    "watcher stopped, reason=start_watch_returned, uptime_secs={}",
-                    started_at.elapsed().as_secs()
-                ),
-            );
+                let mut watcher = match build_watcher_context::<R>() {
+                    Ok(watcher) => watcher,
+                    Err(error) => {
+                        restart_count += 1;
+                        crate::log_to_file(
+                            "error",
+                            "clipboard-monitor",
+                            &format!(
+                                "watcher init failed (attempt={}, retry_ms={}): {}",
+                                restart_count, backoff_ms, error
+                            ),
+                        );
+                        thread::sleep(Duration::from_millis(backoff_ms));
+                        backoff_ms = (backoff_ms * 2).min(5_000);
+                        continue;
+                    }
+                };
+
+                let priming_detected = monitor.detected_seq;
+                let priming_state_changes = monitor.observe.state_seq;
+                crate::log_to_file(
+                    "info",
+                    "clipboard-monitor",
+                    &format!(
+                        "watcher started, mode={}, restarts={}, priming_detected={}, state_changes={}, queue={}",
+                        watcher_mode(),
+                        restart_count,
+                        priming_detected,
+                        priming_state_changes,
+                        CAPTURE_QUEUE_CAPACITY
+                    ),
+                );
+                watcher.add_handler(monitor);
+                watcher.start_watch();
+                let uptime_secs = started_at.elapsed().as_secs();
+                if uptime_secs >= 60 {
+                    backoff_ms = 500;
+                }
+                restart_count += 1;
+                crate::log_to_file(
+                    "warn",
+                    "clipboard-monitor",
+                    &format!(
+                        "watcher stopped, reason=start_watch_returned, uptime_secs={}, restarting_in_ms={}",
+                        uptime_secs, backoff_ms
+                    ),
+                );
+                thread::sleep(Duration::from_millis(backoff_ms));
+                backoff_ms = (backoff_ms * 2).min(5_000);
+            }
         });
 
     if let Err(error) = spawn_result {
@@ -103,12 +122,7 @@ fn short_hash(hash: &str) -> &str {
     hash.get(..8).unwrap_or(hash)
 }
 
-/// 监听可观测性状态（clipboard-listener-reliability P0）。
-///
-/// 只负责把「为什么这一轮没有记录」变成日志里可查的事实，不改变采集、去重、
-/// 抑制或写回的任何行为。120ms 轮询下重复原因会刷爆日志，因此：
-/// - 状态切换（暂停 / 写回抑制 / 正常）走边沿触发，带单调递增序号；
-/// - 内容未变、空指纹、无 payload 等常态跳过走 30 秒窗口聚合，记录被抑制条数。
+/// 监听可观测性状态：边沿记录暂停/抑制/正常状态，30 秒窗口聚合重复跳过原因。
 #[derive(Debug)]
 struct ObserveState {
     last_state: &'static str,
@@ -175,6 +189,7 @@ impl ObserveState {
 struct ClipboardMonitor<R: Runtime> {
     app_handle: tauri::AppHandle<R>,
     last_fingerprint: String,
+    last_change_count: Option<i64>,
     consecutive_errors: u64,
     last_log_time: Instant,
     observe: ObserveState,
@@ -195,6 +210,7 @@ where
             app_handle,
             capture_tx,
             last_fingerprint: String::new(),
+            last_change_count: None,
             consecutive_errors: 0,
             last_log_time: Instant::now(),
             observe: ObserveState::new(),
@@ -206,14 +222,8 @@ where
     /// 轮询线程侧：读板 + raw 指纹去重 + 入队。慢步骤（设置过滤、入库、事件推送）全部在
     /// 工作线程的 `process_capture_job`，回调因此能在读板耗时内返回，不漏掉连发复制。
     fn process_current_clipboard(&mut self) {
-        // 可观测性：把暂停 / 写回抑制 / 正常三种状态做成带序号的边沿日志，
-        // 这样「静默期」能直接区分是被抑制还是监听没触发，不改动原有早退逻辑。
         if crate::is_listen_paused() {
             self.observe.observe_state("paused");
-            return;
-        }
-        if crate::should_skip_writeback() {
-            self.observe.observe_state("writeback-suppressed");
             return;
         }
         self.observe.observe_state("active");
@@ -223,7 +233,6 @@ where
         match super::read_clipboard_payload() {
             Ok(Some(raw_payload)) => {
                 super::read::record_observed_change_count(current_change_count);
-                // read 恢复证据：consecutive_errors 只用于日志节流，清零不触碰采集行为。
                 if self.consecutive_errors > 0 {
                     crate::log_to_file(
                         "info",
@@ -237,13 +246,27 @@ where
                     self.last_log_time = Instant::now();
                 }
                 let raw_fingerprint = crate::clipboard_payload_fingerprint(&raw_payload);
-                if raw_fingerprint == self.last_fingerprint {
+                // 精确指纹写回抑制：仅抑制与 ClipForge 刚写回内容一致的指纹；
+                // 用户在粘贴后立即复制的新内容照常捕获，且同时刷新 changeCount 防止后续「复复制原内容」被吞。
+                if crate::should_skip_writeback_for(&raw_fingerprint) {
+                    self.last_change_count = current_change_count;
+                    self.last_fingerprint = raw_fingerprint;
+                    self.observe.observe_state("writeback-suppressed");
+                    return;
+                }
+                // 仅当指纹与系统 changeCount 均未变化时才跳过（解决「复制A→粘贴B→再复制A」被旧指纹吞掉）。
+                let change_count_same =
+                    current_change_count.is_some() && current_change_count == self.last_change_count;
+                if raw_fingerprint == self.last_fingerprint
+                    && (change_count_same || current_change_count.is_none())
+                {
                     self.observe.observe_skip(
                         "unchanged",
                         &format!("raw={}", short_hash(&raw_fingerprint)),
                     );
                     return;
                 }
+                self.last_change_count = current_change_count;
                 self.last_fingerprint = raw_fingerprint.clone();
 
                 let now = crate::now_millis().unwrap_or(0);
@@ -426,22 +449,12 @@ where
     }
 }
 
-fn build_watcher_context<R>() -> Result<ClipboardWatcherContext<ClipboardMonitor<R>>, String>
-where
-    R: Runtime,
-{
-    #[cfg(target_os = "macos")]
-    {
-        return ClipboardWatcherContext::new_with_interval(Duration::from_millis(120))
-            .map_err(|error| error.to_string());
-    }
-
+fn build_watcher_context<R: Runtime>() -> Result<ClipboardWatcherContext<ClipboardMonitor<R>>, String> {
     #[cfg(target_os = "windows")]
     {
-        return ClipboardWatcherContext::new().map_err(|error| error.to_string());
+        ClipboardWatcherContext::new().map_err(|error| error.to_string())
     }
-
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(not(target_os = "windows"))]
     {
         ClipboardWatcherContext::new_with_interval(Duration::from_millis(120))
             .map_err(|error| error.to_string())
@@ -450,19 +463,11 @@ where
 
 fn watcher_mode() -> &'static str {
     #[cfg(target_os = "macos")]
-    {
-        "macos-poll-120ms"
-    }
-
+    { "macos-poll-120ms" }
     #[cfg(target_os = "windows")]
-    {
-        "windows-event-driven"
-    }
-
+    { "windows-event-driven" }
     #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        "unix-poll-120ms"
-    }
+    { "unix-poll-120ms" }
 }
 
 fn start_log_maintenance_thread() {

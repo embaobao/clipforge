@@ -6,11 +6,9 @@ import type { ClipItem } from "../../App";
 import {
   getClipboardLine,
   getClipImageSrc,
-  getItemTooltip,
   splitLineForMiddleEllipsis,
   type TrFunction,
 } from "../clipboard-domain";
-import { AppTooltip } from "./AppTooltip";
 
 export interface ClipboardContentPreviewProps {
   item: ClipItem;
@@ -77,32 +75,24 @@ function ClipRowThumb({
   );
 }
 
-/** 历史行内容预览：主文案 + 来源/时间元信息（带 tooltip）。 */
-export function ClipboardContentPreview({ item, fileMissing, density, tr }: ClipboardContentPreviewProps) {
+/** 历史行内容预览：主文案 + 来源/时间元信息（已移除干扰视线的行内 hover 浮卡，预览由悬浮预览窗承载）。 */
+export function ClipboardContentPreview({ item, fileMissing, density }: ClipboardContentPreviewProps) {
   const parts = splitLineForMiddleEllipsis(getClipboardLine(item));
   const showMeta = density !== "dense";
   const thumbSrc = getClipImageSrc(item, "thumb");
-  const fullSrc = thumbSrc ? getClipImageSrc(item, "full") : null;
   const dims = item.width && item.height ? `${item.width}×${item.height}` : null;
   const meta = [
     fileMissing ? "文件缺失" : item.source || item.analysis.sourceName,
     ...(dims ? [dims] : []),
     formatRelativeTime(item.createdAt),
   ].join(" · ");
-  const tooltip = getItemTooltip(item, tr);
 
-  // 图片条目：缩略图为主（文件名无意义），单行布局「缩略图 + 元信息」，悬浮卡预览大图。
+  // 图片条目：缩略图为主，单行布局「缩略图 + 元信息」。
   if (thumbSrc) {
     const fallbackText = parts.split ? parts.full : parts.text;
     return (
       <div className="flex min-w-0 items-center gap-2.5">
-        <AppTooltip
-          content={tooltip}
-          portal
-          preview={<img alt={tooltip.title} decoding="async" draggable={false} src={fullSrc ?? thumbSrc} />}
-        >
-          <ClipRowThumb density={density} src={thumbSrc} text={fallbackText} />
-        </AppTooltip>
+        <ClipRowThumb density={density} src={thumbSrc} text={fallbackText} />
         {showMeta ? (
           <p className="truncate text-[11px] text-muted-foreground/70" aria-label={meta}>
             {meta}
@@ -115,18 +105,14 @@ export function ClipboardContentPreview({ item, fileMissing, density, tr }: Clip
   return (
     <div className="flex min-w-0 flex-col justify-center leading-tight">
       {parts.split ? (
-        <AppTooltip content={tooltip} portal>
-          <p className="truncate text-[13px] leading-tight tracking-[-0.005em] text-foreground" aria-label={parts.full}>
-            <span>{parts.head}</span>
-            <span className="text-muted-foreground">{parts.tail}</span>
-          </p>
-        </AppTooltip>
+        <p className="truncate text-[13px] leading-tight tracking-[-0.005em] text-foreground" aria-label={parts.full}>
+          <span>{parts.head}</span>
+          <span className="text-muted-foreground">{parts.tail}</span>
+        </p>
       ) : (
-        <AppTooltip content={tooltip} portal>
-          <p className="truncate text-[13px] leading-tight tracking-[-0.005em] text-foreground" aria-label={parts.text}>
-            {parts.text}
-          </p>
-        </AppTooltip>
+        <p className="truncate text-[13px] leading-tight tracking-[-0.005em] text-foreground" aria-label={parts.text}>
+          {parts.text}
+        </p>
       )}
       {showMeta ? (
         <p className="mt-0.5 truncate text-[11px] text-muted-foreground/70" aria-label={meta}>

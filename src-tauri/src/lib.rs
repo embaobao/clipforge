@@ -204,7 +204,8 @@ pub(crate) fn resolve_panel_dims() -> (f64, f64) {
 const FOCUS_CACHE_MAX_AGE_MS: i64 = 600;
 const PASTE_TARGET_CACHE_MAX_AGE_MS: i64 = 12_000;
 static LAST_NATIVE_POSITION_FAILURE_MS: AtomicI64 = AtomicI64::new(0);
-static WRITEBACK_SUPPRESS: AtomicBool = AtomicBool::new(false);
+static WRITEBACK_SUPPRESS_UNTIL_MS: AtomicI64 = AtomicI64::new(0);
+static WRITEBACK_SUPPRESS_HASH: std::sync::OnceLock<Mutex<Option<String>>> = std::sync::OnceLock::new();
 static ACCESSIBILITY_PROMPTED: AtomicBool = AtomicBool::new(false);
 static ACCESSIBILITY_FIRST_USE_PROMPT_CHECKED: AtomicBool = AtomicBool::new(false);
 static ACCESSIBILITY_STALE_RESET: AtomicBool = AtomicBool::new(false);
@@ -854,9 +855,10 @@ fn write_clipboard_item(input: ClipboardItemCommandInput) -> Result<ClipItemPayl
         open_clip_db().map_err(|error| preserve_command_error("CLIPBOARD_WRITE_FAILED", error))?;
     init_schema(&conn).map_err(|error| preserve_command_error("CLIPBOARD_WRITE_FAILED", error))?;
     let mut item = load_clip(&conn, &input.id)?;
-    suppress_writeback_for(Duration::from_millis(450));
+    suppress_writeback_for_hash(Duration::from_millis(450), Some(item.content_hash.as_str()));
     let write_result = clipboard::write_clipboard_item(&item, input.paste_mode.as_deref())
         .map_err(|error| preserve_command_error("CLIPBOARD_WRITE_FAILED", error))?;
+    suppress_writeback_for_hash(Duration::from_millis(450), Some(write_result.guard_hash.as_str()));
     record_clip_copied_in_place(&conn, &mut item)
         .map_err(|error| preserve_command_error("CLIPBOARD_WRITE_FAILED", error))?;
     log_to_file(
@@ -884,9 +886,10 @@ fn paste_clipboard_item<R: tauri::Runtime>(
         open_clip_db().map_err(|error| preserve_command_error("CLIPBOARD_PASTE_FAILED", error))?;
     init_schema(&conn).map_err(|error| preserve_command_error("CLIPBOARD_PASTE_FAILED", error))?;
     let mut item = load_clip(&conn, &input.id)?;
-    suppress_writeback_for(Duration::from_millis(700));
+    suppress_writeback_for_hash(Duration::from_millis(700), Some(item.content_hash.as_str()));
     let write_result = clipboard::write_clipboard_item(&item, input.paste_mode.as_deref())
         .map_err(|error| preserve_command_error("CLIPBOARD_PASTE_FAILED", error))?;
+    suppress_writeback_for_hash(Duration::from_millis(700), Some(write_result.guard_hash.as_str()));
     paste_prepared_clipboard(
         app,
         input.source.clone(),
@@ -2014,17 +2017,23 @@ fn soft_delete_clip_records(ids: Vec<String>) -> Result<DeleteClipPayload, Strin
     init_schema(&conn).map_err(|error| preserve_command_error("CLIP_DELETE_FAILED", error))?;
     let deleted_at =
         now_millis().map_err(|error| preserve_command_error("CLIP_DELETE_FAILED", error))?;
+    let mut deleted_ids = Vec::with_capacity(ids.len());
     for id in &ids {
-        conn.execute(
-            "UPDATE clips SET deleted_at = ?1, updated_at = ?1 WHERE id = ?2",
-            params![deleted_at, id],
-        )
-        .map_err(|error| command_error("CLIP_DELETE_FAILED", error.to_string()))?;
-        conn.execute("DELETE FROM clip_fts WHERE id = ?1", params![id])
+        // 收藏条目永久受保护：软删一律跳过 favorite = 1，必须先显式取消收藏。
+        let affected = conn
+            .execute(
+                "UPDATE clips SET deleted_at = ?1, updated_at = ?1 WHERE id = ?2 AND favorite = 0",
+                params![deleted_at, id],
+            )
             .map_err(|error| command_error("CLIP_DELETE_FAILED", error.to_string()))?;
+        if affected > 0 {
+            conn.execute("DELETE FROM clip_fts WHERE id = ?1", params![id])
+                .map_err(|error| command_error("CLIP_DELETE_FAILED", error.to_string()))?;
+            deleted_ids.push(id.clone());
+        }
     }
     Ok(DeleteClipPayload {
-        deleted_ids: ids,
+        deleted_ids,
         deleted_at,
     })
 }
@@ -2068,19 +2077,26 @@ fn hard_delete_clip_records(ids: Vec<String>) -> Result<HardDeleteClipPayload, S
         image_storage_path()
             .map_err(|error| preserve_command_error("CLIP_HARD_DELETE_FAILED", error))?,
     );
+    let mut hard_deleted_ids = Vec::with_capacity(ids.len());
     for id in &ids {
         let image_file_name: Option<String> = conn
             .query_row(
-                "SELECT content FROM clips WHERE id = ?1 AND primary_format = 'image/png'",
+                "SELECT content FROM clips WHERE id = ?1 AND primary_format = 'image/png' AND favorite = 0",
                 params![id],
                 |row| row.get(0),
             )
             .optional()
             .map_err(|error| command_error("CLIP_HARD_DELETE_FAILED", error.to_string()))?;
+        // 收藏条目永久受保护：硬删与清空垃圾箱一律跳过 favorite = 1。
+        let affected = conn
+            .execute("DELETE FROM clips WHERE id = ?1 AND favorite = 0", params![id])
+            .map_err(|error| command_error("CLIP_HARD_DELETE_FAILED", error.to_string()))?;
+        if affected == 0 {
+            continue;
+        }
         conn.execute("DELETE FROM clip_fts WHERE id = ?1", params![id])
             .map_err(|error| command_error("CLIP_HARD_DELETE_FAILED", error.to_string()))?;
-        conn.execute("DELETE FROM clips WHERE id = ?1", params![id])
-            .map_err(|error| command_error("CLIP_HARD_DELETE_FAILED", error.to_string()))?;
+        hard_deleted_ids.push(id.clone());
         if let Some(file_name) = image_file_name {
             if let Err(error) = image_store.remove(&file_name) {
                 log_to_file(
@@ -2095,7 +2111,7 @@ fn hard_delete_clip_records(ids: Vec<String>) -> Result<HardDeleteClipPayload, S
         }
     }
     Ok(HardDeleteClipPayload {
-        hard_deleted_ids: ids,
+        hard_deleted_ids,
     })
 }
 
@@ -4327,19 +4343,11 @@ fn init_schema(conn: &Connection) -> Result<(), String> {
     if db::is_conn_schema_initialized(conn) {
         return Ok(());
     }
+    // 严禁对 PRAGMA user_version 使用 unwrap_or(0) + DROP TABLE clips：
+    // 并发 SQLITE_BUSY 若回落 0 会整库清空历史与永久收藏；错误必须上抛，且永不 DROP clips 表。
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .unwrap_or(0);
-    if version < 2 {
-        conn.execute_batch(
-            "
-            DROP TABLE IF EXISTS clip_fts;
-            DROP TABLE IF EXISTS clips;
-            DROP TABLE IF EXISTS clip_semantic_index;
-            ",
-        )
         .map_err(|error| error.to_string())?;
-    }
     conn.execute_batch(
         "
         CREATE TABLE IF NOT EXISTS clips (
@@ -4423,8 +4431,34 @@ fn init_schema(conn: &Connection) -> Result<(), String> {
     .map_err(|error| error.to_string())?;
     conn.execute("CREATE INDEX IF NOT EXISTS idx_clips_pinned_recent ON clips(pinned DESC, last_seen_at DESC)", [])
         .map_err(|error| error.to_string())?;
-    // 结构版本 2 → 3（存量标签清理 + 全文索引逐字切分）放在 DDL 之后：先保证表都在，再迁移数据。
+    // 结构版本 2 → 3 → 4 迁移放在 DDL 之后：先保证表都在，再迁移数据。
     clipboard::search_index::upgrade_schema(conn, version)?;
+    // 启动自愈：历史上若存在被软删的收藏条目，一律恢复回有效区并补全索引（收藏永久保留）。
+    let healed_favs: Vec<String> = {
+        let mut stmt = conn
+            .prepare("SELECT id FROM clips WHERE favorite = 1 AND deleted_at IS NOT NULL")
+            .map_err(|error| error.to_string())?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|error| error.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())?
+    };
+    if !healed_favs.is_empty() {
+        conn.execute(
+            "UPDATE clips SET deleted_at = NULL WHERE favorite = 1 AND deleted_at IS NOT NULL",
+            [],
+        )
+        .map_err(|error| error.to_string())?;
+        for id in &healed_favs {
+            let _ = upsert_fts(conn, id);
+        }
+        log_to_file(
+            "info",
+            "favorites-guard",
+            &format!("restored {} soft-deleted favorite clips on startup", healed_favs.len()),
+        );
+    }
     db::mark_conn_schema_initialized(conn);
     Ok(())
 }
@@ -4899,6 +4933,7 @@ fn import_items(
             ON CONFLICT(content_hash) DO UPDATE SET
                 last_seen_at = excluded.last_seen_at,
                 updated_at = excluded.updated_at,
+                favorite = MAX(clips.favorite, excluded.favorite),
                 deleted_at = NULL",
             params![
                 id,
@@ -4977,16 +5012,44 @@ fn read_command(program: &str, args: &[&str]) -> Result<String, String> {
     }
 }
 
+/// 写回抑制：使用单调截止时间戳 + 可选内容指纹替代旧 AtomicBool + sleep 线程，
+/// 避免并发写回互相提前解除抑制，同时放行用户在粘贴窗口内新复制的其他内容。
 fn suppress_writeback_for(duration: Duration) {
-    WRITEBACK_SUPPRESS.store(true, Ordering::SeqCst);
-    thread::spawn(move || {
-        thread::sleep(duration);
-        WRITEBACK_SUPPRESS.store(false, Ordering::SeqCst);
-    });
+    suppress_writeback_for_hash(duration, None);
+}
+
+fn suppress_writeback_for_hash(duration: Duration, hash: Option<&str>) {
+    let now = now_millis().unwrap_or(0);
+    let until = now.saturating_add(duration.as_millis().min(i64::MAX as u128) as i64);
+    WRITEBACK_SUPPRESS_UNTIL_MS.fetch_max(until, Ordering::SeqCst);
+    let slot = WRITEBACK_SUPPRESS_HASH.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = slot.lock() {
+        *guard = hash.map(str::to_string);
+    }
 }
 
 pub(crate) fn should_skip_writeback() -> bool {
-    WRITEBACK_SUPPRESS.load(Ordering::SeqCst)
+    let until = WRITEBACK_SUPPRESS_UNTIL_MS.load(Ordering::SeqCst);
+    if until <= 0 {
+        return false;
+    }
+    now_millis().unwrap_or(0) < until
+}
+
+/// 精确指纹写回抑制：窗口内仅跳过与 ClipForge 刚写回内容一致的指纹；
+/// 若用户在粘贴后立刻复制了新内容，指纹不匹配则立即放行采集，不丢复制。
+pub(crate) fn should_skip_writeback_for(fingerprint: &str) -> bool {
+    if !should_skip_writeback() {
+        return false;
+    }
+    let slot = WRITEBACK_SUPPRESS_HASH.get_or_init(|| Mutex::new(None));
+    match slot.lock() {
+        Ok(guard) => match guard.as_deref() {
+            Some(expected) if !expected.is_empty() => expected == fingerprint,
+            _ => true,
+        },
+        Err(_) => true,
+    }
 }
 
 #[cfg(target_os = "macos")]

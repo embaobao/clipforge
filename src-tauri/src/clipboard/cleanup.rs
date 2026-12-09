@@ -45,7 +45,7 @@ pub fn run_clip_cleanup(
     })
 }
 
-/// 硬删回收站里超过保留期的条目。
+/// 硬删回收站里超过保留期的条目（收藏条目永久豁免，绝不硬删）。
 fn hard_delete_expired_trash(
     conn: &Connection,
     now: i64,
@@ -53,7 +53,7 @@ fn hard_delete_expired_trash(
 ) -> Result<i64, String> {
     let retention_ms = retention_days.max(1) * 24 * 60 * 60 * 1000;
     conn.execute(
-        "DELETE FROM clips WHERE deleted_at IS NOT NULL AND deleted_at < ?1",
+        "DELETE FROM clips WHERE deleted_at IS NOT NULL AND deleted_at < ?1 AND favorite = 0",
         params![now - retention_ms],
     )
     .map(|count| count as i64)
@@ -61,16 +61,16 @@ fn hard_delete_expired_trash(
 }
 
 /// 把超出上限的最旧非收藏、未置顶条目移入回收站。
-/// 收藏与置顶是用户显式表达「要保留」的信号，一律豁免；豁免条目多于上限时不裁剪。
+/// 收藏与置顶永久保留且不计入普通历史容量上限，不挤占用户历史条数配额。
 fn trash_overflow_clips(conn: &Connection, now: i64, max_active_items: i64) -> Result<i64, String> {
-    let active_count: i64 = conn
+    let unpinned_active_count: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM clips WHERE deleted_at IS NULL",
+            "SELECT COUNT(*) FROM clips WHERE deleted_at IS NULL AND favorite = 0 AND pinned = 0",
             [],
             |row| row.get(0),
         )
         .map_err(|error| error.to_string())?;
-    let overflow = active_count.saturating_sub(max_active_items).max(0);
+    let overflow = unpinned_active_count.saturating_sub(max_active_items).max(0);
     if overflow == 0 {
         return Ok(0);
     }
@@ -176,27 +176,46 @@ mod tests {
             crate::clipboard::search_index::upsert_fts(&conn, id).expect("index clip");
         }
 
-        // 6 条有效、上限 2：超额 4。收藏与置顶豁免，所以裁掉的是最旧的 4 条非保护条目，
-        // 剩余有效数恰好等于上限。
+        // 4 条普通条目 + 2 条受保护、普通上限 2：移走最旧的 2 条普通条目（old-a, old-b），
+        // 收藏与置顶永久豁免且不挤占普通历史条数上限。
         let payload = run_clip_cleanup(&conn, NOW, 30, 2).expect("run cleanup");
 
-        assert_eq!(payload.overflow_soft_deleted, 4);
+        assert_eq!(payload.overflow_soft_deleted, 2);
         assert_eq!(payload.hard_deleted, 0);
-        for trashed in ["old-a", "old-b", "new-a", "new-b"] {
+        for trashed in ["old-a", "old-b"] {
             assert_eq!(
                 deleted_at(&conn, trashed),
                 Some(NOW),
                 "{trashed} must be in trash"
             );
         }
-        for spared in ["fav-old", "pinned-old"] {
+        for spared in ["fav-old", "pinned-old", "new-a", "new-b"] {
             assert_eq!(deleted_at(&conn, spared), None, "{spared} must stay active");
         }
         assert_eq!(
             indexed_ids(&conn),
-            ["fav-old", "pinned-old"],
-            "trash must drop out of search"
+            ["fav-old", "new-a", "new-b", "pinned-old"],
+            "trash must drop out of search while favorites and recent clips remain"
         );
+    }
+
+    /// 已收藏条目即使异常带上过期 deleted_at，自动清理也绝不允许硬删（收藏永久保留）。
+    #[test]
+    fn expired_trash_never_hard_deletes_favorite_clips() {
+        let conn = memory_db();
+        insert(&conn, "fav-expired", 1, 1, 0, Some(NOW - 90 * DAY_MS));
+        insert(&conn, "normal-expired", 2, 0, 0, Some(NOW - 90 * DAY_MS));
+
+        let payload = run_clip_cleanup(&conn, NOW, 30, 500).expect("run cleanup");
+        assert_eq!(payload.hard_deleted, 1);
+        let fav_left: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM clips WHERE id = 'fav-expired'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(fav_left, 1, "favorite clip must survive expired trash cleanup");
     }
 
     /// 回收站里超过保留期的才硬删，保留期内的（含刚被上限移入的）保留。

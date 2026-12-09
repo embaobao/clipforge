@@ -72,3 +72,59 @@ fn revived_clip_is_searchable_again() {
         "revived clip must be back in the search index"
     );
 }
+
+/// 收藏条目永久受保护：软删与硬删均必须跳过 favorite=1，必须先显式取消收藏才能删除。
+#[test]
+fn favorite_clip_is_permanently_protected_from_soft_and_hard_delete() {
+    let _guard = isolated_data_dir("fav-permanent");
+    let id = capture("permanent-favorite-核心提示词", 3_000).item.id;
+    crate::update_clip_record(crate::UpdateClipInput {
+        id: id.clone(),
+        content: None,
+        tags: None,
+        bucket: None,
+        favorite: Some(true),
+        pinned: None,
+        note: None,
+        metadata: None,
+        agent_context: None,
+        copied: None,
+    })
+    .expect("mark favorite");
+
+    let soft = crate::soft_delete_clip_records(vec![id.clone()]).expect("soft delete");
+    assert!(soft.deleted_ids.is_empty(), "favorite must not be soft-deleted");
+
+    let hard = crate::hard_delete_clip_records(vec![id.clone()]).expect("hard delete");
+    assert!(hard.hard_deleted_ids.is_empty(), "favorite must not be hard-deleted");
+    assert_eq!(search_ids("核心提示词"), vec![id.clone()]);
+
+    // 取消收藏后才允许删除。
+    crate::update_clip_record(crate::UpdateClipInput {
+        id: id.clone(),
+        content: None,
+        tags: None,
+        bucket: None,
+        favorite: Some(false),
+        pinned: None,
+        note: None,
+        metadata: None,
+        agent_context: None,
+        copied: None,
+    })
+    .expect("unfavorite");
+    let soft2 = crate::soft_delete_clip_records(vec![id.clone()]).expect("soft delete after unfavorite");
+    assert_eq!(soft2.deleted_ids, vec![id]);
+}
+
+/// 写回抑制按精确指纹生效：仅跳过刚写回的内容，用户在抑制窗内新复制的其他内容立即放行。
+#[test]
+fn writeback_suppression_allows_different_new_copy_immediately() {
+    crate::suppress_writeback_for_hash(std::time::Duration::from_millis(500), Some("hash-written-by-app"));
+    assert!(crate::should_skip_writeback_for("hash-written-by-app"));
+    assert!(
+        !crate::should_skip_writeback_for("hash-new-user-copy"),
+        "new user copy during paste window must not be dropped"
+    );
+    crate::suppress_writeback_for_hash(std::time::Duration::from_millis(0), None);
+}
