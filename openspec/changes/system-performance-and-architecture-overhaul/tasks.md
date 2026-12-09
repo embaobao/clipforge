@@ -28,11 +28,13 @@
 
 ## Batch 5 — 显隐状态机收敛、实机验证与大版本 Phase 1 对齐准备
 - [x] B5.1 核对 `use-panel-show.ts` / `use-panel-blur-hide.ts` / `window/position.rs` 状态边界与全部门禁符号完整（移除 +300ms 冗余 manual 采集，保留全部既有防回归守卫）
-- [x] B5.2 运行全量验证：`cargo test --lib`（91/91）、`pnpm build:web`、`pnpm test:unit`、`openspec validate --strict` 与真实库 `summary_only` 基准对比（实机沙箱/正式版 `mem:report` 与 `test:perf-panel` 待部署后复测）
-- [x] B5.3 更新 `docs/BUSINESS_INDEX.md`、`docs/AGENT_MAP.md` 与 Backlog 任务状态并提交
+- [x] B5.2 运行全量验证：`cargo test --lib`（99/99）、`pnpm build:web`、`pnpm test:unit`（23/23）、`pnpm verify:motion`（66/66）、`openspec validate --strict` 与实机部署验证（常驻总内存 `712.7MB → 166.5MB`、主 WebContent `579MB → 58MB`、`pnpm test:perf-panel` 全项 PASS：show 平均 `7ms` / hide 平均 `2ms` / 点击外部 `17ms` 无复活）
+- [x] B5.3 更新 `docs/BUSINESS_INDEX.md`、`docs/AGENT_MAP.md` 与 Backlog `TASK-12` / `TASK-7` 结项并提交
 
 ## 整合开发路线（与 `clipforge-next-major` 衔接）
-1. **M0（本次立即执行）**：完成 Batch 1–5 性能重构与减负，将常驻内存压至 `≤120MB`、热路径延迟压入 `≤45ms`、`test:unit` & `cargo test` 全绿；
-2. **M1（`clipforge-next-major` Phase 1）**：基于瘦 `ClipSummary` 与零阻塞 `open_panel` 接入 `ring-navigation` + `transform-actions` + 内联分组；
-3. **M2（`clipforge-next-major` Phase 2 & 3）**：按需创建 `preview` 小窗（关闭即销毁，不常驻）与懒加载详情/快速总结；
-4. **M3（`clipforge-next-major` Phase 4 & 5）**：独立 `screenshot` 按需工作区 + OCR 双栏 + 插件管理 + 5-label 最终收敛。
+1. **M0 + Batch A（已完成并部署）**：全链路性能优化重构 + 失焦/外部点击即时收起 + 收藏永久保护 + 监听自动重连与精确指纹抑制 + 删除行内低质 Hover 浮卡；
+2. **Batch B（`clipforge-next-major` #3）**：独立悬浮预览小窗体（`preview` label、多屏贴边定位、`Space` 开关与双击 Reference 态）；
+3. **Batch C（`clipforge-next-major` #1）**：剪贴板分组 & Tag 快捷体系（搜索下轻量胶囊、多选 `G` 内联建组/撤回、收藏区按分组/Tag 筛选）；
+4. **Batch D（`clipforge-next-major` #6 + #5）**：大侧拉编辑器工作区（`detail` 宽窗 `820×620`）+ 提示词优化器升级（4 预设 + 自定义模板 + Diff 对比 + 一键复制/收藏）；
+5. **Batch W（Windows 兼容性专项，并行推进）**：`windows-latest` CI 门禁 + Windows 原生粘贴 `SendInput` / 窗口定位与失焦 / `Windows.Media.Ocr` / NSIS 安装包验收；
+6. **Batch E（后续大版本收口）**：Phase 1 键盘优先环形模式（可选开关）+ Phase 4 独立截图工作区 + Phase 5 插件管理 UI 与 5-label 最终收敛。

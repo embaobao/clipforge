@@ -20,7 +20,9 @@ pub(crate) use position::{
     focus_context_snapshot, hide_panel_before_paste, is_panel_shown_active, is_phantom_blur,
     panel_shown_elapsed_ms, reclaim_panel_key_after_phantom_blur,
 };
-use position::{hide_panel_with_native_fade, panel_visible_to_user, show_panel_window};
+#[cfg(target_os = "macos")]
+use position::hide_panel_with_native_fade;
+use position::{panel_visible_to_user, show_panel_window};
 use crate::{
     apply_capture_settings, apply_position_strategy, capture_clip_payload_with_options,
     check_accessibility_permission_platform, clipboard, configure_panel_window, cursor_logical_point,

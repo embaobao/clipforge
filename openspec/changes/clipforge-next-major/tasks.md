@@ -1,8 +1,10 @@
 # 任务：clipforge-next-major
 
-> 对应 [proposal.md](./proposal.md) 五阶段与 [design.md](./design.md) D1-D16。每阶段独立交付、独立验收；实施排期由盟哥逐阶段放行。surface 固定 5 个 label，原型 16 个场景；Phase N 与任务 P N 同义。P5 插件管理依赖 `agent-plugin-runtime` Phase 2/3，本提案不重写运行时。
-> 前置集成：先完成 [system-performance-and-architecture-overhaul](../system-performance-and-architecture-overhaul/tasks.md)（M0 底座），再按 M1（P1）→ M2（P2/P3）→ M3（P4/P5）分批交付；`preview`/`detail`/`screenshot`/`settings` 全部采用按需窗口与瘦摘要契约。
-> 分工铁律：**pot = 截图/截图翻译；Clipen = 交互/体验/预览小窗/详情页；Cross-platform = ClipForge 自身**。
+> 对应 [proposal.md](./proposal.md) 五阶段、[design.md](./design.md) D1-D16 与 [interaction-and-motion-design.md](./interaction-and-motion-design.md)（2026-12-09 Review 补齐 7 项急需诉求 + Windows 兼容性专项）。surface 固定 5 个 label，原型 16 个场景；Phase N 与任务 P N 同义。P5 插件管理依赖 `agent-plugin-runtime` Phase 2/3，本提案不重写运行时。
+> 当前落地进度（2026-12-09）：
+> - [x] **M0 性能底座 + Batch A 急需修复已全部落地部署**：常驻内存 `712.7MB → 166.5MB`、主 WebContent `579MB → 58MB`、`show 7ms / hide 2ms / 外部点击 17ms`、`#7` 收藏永久保护（移除 `DROP TABLE clips` 与删/清全链路豁免）、`#2` 删除低质行内 Hover 浮卡、`#4` 监听守护重连与精确指纹抑制、`builtinTagRules` schema 对齐与 99 条 Rust 单测 + 23 项门禁全绿。
+> - [ ] **执行排期（已建 Backlog 任务）**：**Batch B（`#3` 悬浮预览小窗）** → **Batch C（`#1` 分组 & Tag）** → **Batch D（`#6` 大侧拉编辑器 + `#5` 提示词优化器）** → **Batch W（Windows 兼容性专项，CI 已先行启用 `windows-latest`）** → **Batch E（键盘环 / 独立截图 / 插件管理收敛）**。
+> 分工铁律：**pot = 截图/截图翻译；Clipen = 交互/体验/预览小窗/详情页；Cross-platform = ClipForge 自身（macOS + Windows 一等公民）**。
 
 ## Phase 1 — 交互骨架：键盘优先环形（D1）
 
@@ -77,6 +79,16 @@
 - [ ] P5.11 JSON Schema 驱动配置表单；非法配置拒绝并给 JSON Pointer，变更按 runtime 语义重启生效
 - [ ] P5.12 按 pluginId 查日志、doctor 自检、错误码与栈展示；复用 `powerpack.*`，不另建执行通道
 - [ ] P5.13 动态工具 `plugin.<包名>.*` 聚合验证；宿主 41 条 golden 不变；插件全部门禁与故障隔离测试
+
+## Phase W — Windows 跨平台兼容性专项（新增里程碑）
+
+- [x] PW.1 静态隔离审查与 CI 补齐：修复 `window/position.rs` / `window/mod.rs` 非 macOS 平台条件编译缺口，`.github/workflows/ci.yml` 增加 `windows-latest` 矩阵（`build:web` + `cargo check` + `cargo test --lib` + `test:unit`）
+- [ ] PW.2 Windows 原生焦点记录与模拟粘贴：使用 Win32 `GetForegroundWindow` / `SetForegroundWindow` + `SendInput`（`Ctrl+V`）替代空桩，确保主面板粘贴后准确回写至原目标窗口
+- [ ] PW.3 Windows 无边框面板与失焦即时收起：处理 `WS_EX_NOACTIVATE` / `WindowEvent::Focused(false)` + 任务栏隐藏（`skip_taskbar`）+ 多屏混合 DPI 逻辑/物理坐标换算与边缘翻转
+- [ ] PW.4 Windows 剪贴板监听与多格式写回验证：`clipboard-rs` 事件驱动模式（`AddClipboardFormatListener`）断线自愈、HTML/CF_HDROP/DIB 图片读写入库与精确指纹写回抑制实机回归
+- [ ] PW.5 Windows 全局热键与前端快捷键显示自适应：默认热键 `Alt+V` / `Ctrl+Shift+V`（避免冲突系统 `Ctrl+V`），前端快捷键角标按平台显示 `Ctrl` / `⌘`
+- [ ] PW.6 Windows 系统内置 OCR 接入：Rust 层接入 `Windows.Media.Ocr`（参照 Phase 4 契约），无中文语言包时给出明确安装引导并支持回落本地端点
+- [ ] PW.7 Windows 安装包与自启/托盘验收：NSIS / MSI 构建、`tauri-plugin-autostart` 注册表开机自启、系统托盘左/右键菜单与单实例互斥验证
 
 ## 明确不在本提案实施
 

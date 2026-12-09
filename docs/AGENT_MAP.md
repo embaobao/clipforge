@@ -588,7 +588,7 @@
 - `src-tauri/src/agent/provider.rs` — 4 个 test
 - `src-tauri/src/application_context.rs` — 0 个 test
 - `src-tauri/src/clipboard/capture_worker.rs` — 3 个 test
-- `src-tauri/src/clipboard/cleanup.rs` — 3 个 test
+- `src-tauri/src/clipboard/cleanup.rs` — 4 个 test
 - `src-tauri/src/clipboard/detect.rs` — 2 个 test
 - `src-tauri/src/clipboard/mod.rs` — 0 个 test
 - `src-tauri/src/clipboard/read.rs` — 1 个 test

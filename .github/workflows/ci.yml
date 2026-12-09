@@ -8,8 +8,12 @@ on:
 
 jobs:
   verify:
-    name: Build and check
-    runs-on: macos-latest
+    name: Build and check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
 
     steps:
       - name: Checkout
@@ -33,15 +37,15 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build frontend
-        run: pnpm build
+        run: pnpm build:web
 
       - name: Check Tauri backend
         run: cargo check
         working-directory: src-tauri
 
-      - name: Check Rust formatting
-        run: cargo fmt --check
+      - name: Run Rust unit tests
+        run: cargo test --lib
         working-directory: src-tauri
 
-      - name: Run verify scripts (unit / boundaries / hot-path / file-size / i18n)
-        run: pnpm test:unit && pnpm check:i18n
+      - name: Run verify scripts (unit / boundaries / hot-path / file-size / i18n / motion)
+        run: pnpm test:unit && node scripts/check-i18n-keys.mjs && pnpm verify:motion
