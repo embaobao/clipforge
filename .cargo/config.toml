@@ -1,7 +1,7 @@
 [source.crates-io]
-replace-with = "ustc-sparse"
+replace-with = "ustc"
 
-[source.ustc-sparse]
+[source.ustc]
 registry = "sparse+https://mirrors.ustc.edu.cn/crates.io-index/"
 
 [net]

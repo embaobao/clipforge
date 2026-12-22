@@ -134,7 +134,7 @@ extern "C" {
     // 粘贴目标快照用的原生 AX API。旧实现走 System Events osascript，本机实测单次 >1s，
     // 使粘贴目标 bundle/bounds 缓存延迟 1s+ 才就绪（用户快速选中时缓存仍为空，粘贴前
     // 无法激活目标 App，内容落不进输入框）。AX API 直连辅助功能权限（已授予），亚毫秒返回。
-    fn AXUIElementCreateSystemWide() -> *mut std::os::raw::c_void;
+    fn AXUIElementCreateApplication(pid: i32) -> *mut std::os::raw::c_void;
     fn AXUIElementCopyAttributeValue(
         element: *mut std::os::raw::c_void,
         attribute: CFStringRef,
@@ -3318,7 +3318,13 @@ pub(crate) fn snapshot_paste_target_bounds(reason: &str, fallback_point: Option<
         .map(|(name, bundle_id)| format!("{}|{}", name, bundle_id))
         .unwrap_or_else(|| "unknown".to_string());
 
-    let payload = native_focused_input_bounds().ok();
+    // 仅对非 ClipForge 的外部前台 App 查焦点 bounds：
+    // 后台线程绝不能对自身进程或 system_wide 发 AX 查询（macOS 27.3 下会触发 WebKit 主线程断言 SIGTRAP）。
+    let payload = if target_app.is_some() {
+        native_focused_input_bounds().ok()
+    } else {
+        None
+    };
     let Some(bounds) = payload else {
         if let Some((x, y)) = fallback_point {
             let cache = CachedFocusBounds {
@@ -3547,36 +3553,36 @@ fn native_focused_input_bounds() -> Result<NativeBounds, String> {
     const AX_VALUE_RANGE: usize = 3;
     const AX_VALUE_RECT: usize = 4;
 
-    // 原生 AX 直查（辅助功能权限已授予）：系统级焦点应用 → 焦点元素 → 选区光标/元素 bounds。
-    // 语义与旧 System Events AppleScript 一致：焦点是自身 → Err；读不到 → Err（上层退光标兜底）。
+    // 原生 AX 直查（辅助功能权限已授予）：严禁在后台线程调用 AXUIElementCreateSystemWide()！
+    // 在 macOS 27.3 上，若 ClipForge 已成为前台应用，system_wide 的 AXFocusedApplication /
+    // AXFocusedUIElement 会进程内路由进自身 WebKit，触发 Swift 主线程隔离断言 SIGTRAP。
+    // 因此改为先由 NSWorkspace 取外部前台 App 的 pid，校验 pid != self 与 bundle_id != self 后，
+    // 直接用 AXUIElementCreateApplication(pid) 查询，确保 IPC 永远只发往外部进程。
+    use tauri_nspanel::objc2_app_kit::NSWorkspace;
+    let front = NSWorkspace::sharedWorkspace()
+        .frontmostApplication()
+        .ok_or_else(|| "frontmostApplication unavailable".to_string())?;
+    let bundle_id = front
+        .bundleIdentifier()
+        .map(|v| v.to_string())
+        .unwrap_or_default();
+    if bundle_id.trim() == APP_BUNDLE_IDENTIFIER {
+        return Err("focused app is ClipForge itself".to_string());
+    }
+    let pid = front.processIdentifier();
+    if pid <= 0 || pid == std::process::id() as i32 {
+        return Err("focused app is ClipForge itself or invalid pid".to_string());
+    }
+
     unsafe {
-        let system_wide = AXUIElementCreateSystemWide();
-        if system_wide.is_null() {
-            return Err("AXUIElementCreateSystemWide failed".to_string());
+        let app_element = AXUIElementCreateApplication(pid);
+        if app_element.is_null() {
+            return Err("AXUIElementCreateApplication failed".to_string());
         }
         let result = (|| {
-            let mut focused_app: *mut std::os::raw::c_void = std::ptr::null_mut();
-            let status = AXUIElementCopyAttributeValue(
-                system_wide,
-                CFString::new("AXFocusedApplication").as_concrete_TypeRef(),
-                &mut focused_app,
-            );
-            if status != AX_ERROR_SUCCESS || focused_app.is_null() {
-                return Err(format!("AXFocusedApplication failed status={status}"));
-            }
-            let mut pid: i32 = 0;
-            let pid_status = AXUIElementGetPid(focused_app, &mut pid);
-            CFRelease(focused_app);
-            if pid_status != AX_ERROR_SUCCESS {
-                return Err(format!("AXUIElementGetPid failed status={pid_status}"));
-            }
-            if pid == std::process::id() as i32 {
-                return Err("focused app is ClipForge itself".to_string());
-            }
-
             let mut focused_element: *mut std::os::raw::c_void = std::ptr::null_mut();
             let element_status = AXUIElementCopyAttributeValue(
-                system_wide,
+                app_element,
                 CFString::new("AXFocusedUIElement").as_concrete_TypeRef(),
                 &mut focused_element,
             );
@@ -3692,7 +3698,7 @@ fn native_focused_input_bounds() -> Result<NativeBounds, String> {
             }
             Err("focused element bounds unavailable".to_string())
         })();
-        CFRelease(system_wide);
+        CFRelease(app_element);
         result
     }
 }
