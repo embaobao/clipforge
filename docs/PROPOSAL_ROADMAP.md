@@ -1,6 +1,12 @@
 # OpenSpec 提案路线图与交接计划
 
-更新时间:2026-10-01(波次化重构,单一事实源移交 [product-iteration-master-plan](../openspec/changes/product-iteration-master-plan/proposal.md);本文件转为文档视图 + 历史决策记录);2026-11-05 归档整理 + active 实数对账;2026-12-02 登记下个大版本整合提案;2026-12-09 完成 M0 性能优化与 Batch A 急需修复上线、补齐大版本交互动效规范与 Windows 兼容性专项。
+更新时间:2026-10-01(波次化重构,单一事实源移交 [product-iteration-master-plan](../openspec/changes/product-iteration-master-plan/proposal.md);本文件转为文档视图 + 历史决策记录);2026-11-05 归档整理 + active 实数对账;2026-12-02 登记下个大版本整合提案;2026-12-09 完成 M0 性能优化与 Batch A 急需修复上线、补齐大版本交互动效规范与 Windows 兼容性专项;2026-12-22 排查收藏误删并恢复 43 条收藏、修复 macOS 27.3 后台线程 AX 崩溃并重新部署上线。
+
+**2026-12-22 收藏误删根因定位、数据恢复与 macOS 27.3 崩溃修复（`7e3cd0d`）**：
+- 收藏清空根因确认（非 `bdd08c5` 保护失效）：2026-12-21 11:49:19 腾讯柠檬（Tencent Lemon）卸载仓库 `src-tauri/target/release/bundle/macos/ClipForge.app` 时，按同 `bundleId: app.clipforge.desktop` 关联删除了生产数据目录 `~/Library/Application Support/ClipForge`（已从 `~/Library/Logs/Tencent Lemon.log` 核实）。后续部署均通过 `mv` 移走构建产物至 `/Applications/ClipForge.app`，不留重复 bundle。
+- 数据恢复：备份当前生产库至 `~/Library/Application Support/ClipForge-backups/clipforge-prod-before-merge-20261222.sqlite` 后，从 `~/Library/Application Support/ClipForge-dev/clipforge.sqlite`（截止 2026-11-27）只读合并 **43 条有效收藏**（0 碰撞、重建 v4 `clip_fts`，其中 1 条 `image/png` 缺原图文件仅恢复数据库记录）。
+- macOS 27.3 崩溃修复（`7e3cd0d`）：系统升级到 `macOS 27.3` 后，`native_focused_input_bounds` 在后台线程调用 `AXUIElementCreateSystemWide()` 存在与主线程激活窗口的竞态，触发进程内 WebKit Swift 主线程隔离断言 `SIGTRAP`（`clipforge-2026-12-22-135705/135727/140637.ips`）。已改为先由 `NSWorkspace.frontmostApplication()` 强校验 `bundle_id != self` 且 `pid != self`，再直接调用 `AXUIElementCreateApplication(pid)`；并对齐 `.cargo/config.toml` 的 `ustc` 源名消除与 `~/.cargo/config.toml` 的重复定义冲突。
+- 验证与上线：`cargo check`、`cargo test --lib`（99/99）、`pnpm test:unit`（23/23）全绿；新包已部署 `/Applications/ClipForge.app`（PID `29512`），`pnpm test:perf-panel` 全项 PASS（`show 平均 14ms / 最差 53ms`、`hide 平均 1ms / 最差 2ms`、`点击外部 16ms 无复活`、零崩溃）。
 
 **2026-12-09 性能底座、急需修复与大版本规划修订**：
 - [system-performance-and-architecture-overhaul](../openspec/changes/system-performance-and-architecture-overhaul/proposal.md)（M0 底座）全部 5 批完成并部署上线 `/Applications/ClipForge.app`：常驻总内存 `712.7MB → 166.5MB`（4.3x），主 WebContent `579MB → 58MB`（10x），200 条列表 IPC 载荷 `42.82MB → 0.44MB`（97x），main 首包 `1,731kB → 637kB`（-63%），实机 `pnpm test:perf-panel` 全项 PASS（`show 7ms / hide 2ms / 点击外部 17ms 无复活`）。
