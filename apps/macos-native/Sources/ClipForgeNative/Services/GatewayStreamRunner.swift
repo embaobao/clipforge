@@ -83,6 +83,7 @@ final class GatewayStreamRunner {
         messages: [GatewayChatMessage],
         keychain: KeychainStore = KeychainStore(),
         redactedCount: Int = 0,
+        proxyURL: String? = nil,
         onEvent: @escaping (AgentStreamEvent) -> Void = { _ in }
     ) async -> AgentRunResultModel {
         let displayName = gateway.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -127,9 +128,23 @@ final class GatewayStreamRunner {
         var fullText = ""
         var ttftMs: UInt64?
         do {
-            let (bytes, response) = try await URLSession.shared.bytes(for: request)
+            // 本地回环始终直连（空代理字典）；远端网关可按配置走 proxyURL。
+            let session = LocalGatewayProbe.makeSession(targetURL: url, proxyURL: proxyURL, timeout: 120)
+            let (bytes, response) = try await session.bytes(for: request)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                return Self.failure(agent: displayName, message: Self.httpMessage(status: http.statusCode), durationMs: Self.elapsedMs(since: start), redactedCount: redactedCount)
+                var detailBytes: [UInt8] = []
+                detailBytes.reserveCapacity(1024)
+                for try await byte in bytes {
+                    detailBytes.append(byte)
+                    if detailBytes.count >= 1024 { break }
+                }
+                let detail = Self.extractErrorDetail(data: Data(detailBytes), secret: storedKey)
+                return Self.failure(
+                    agent: displayName,
+                    message: Self.httpMessage(status: http.statusCode, detail: detail),
+                    durationMs: Self.elapsedMs(since: start),
+                    redactedCount: redactedCount
+                )
             }
             streamLoop: for try await line in bytes.lines {
                 if Task.isCancelled { throw CancellationError() }
@@ -215,14 +230,39 @@ final class GatewayStreamRunner {
         )
     }
 
-    private static func httpMessage(status: Int) -> String {
-        switch status {
-        case 401, 403: return "模型服务鉴权失败，请检查设置中的 API Key。"
-        case 404: return "模型接口地址不存在，请检查 Base URL。"
-        case 429: return "请求过于频繁或额度不足，请稍后重试。"
-        case 500...599: return "模型服务暂时不可用，请稍后重试。"
-        default: return "模型请求失败（HTTP \(status)），请检查配置后重试。"
+    private static func extractErrorDetail(data: Data, secret: String?) -> String? {
+        guard !data.isEmpty else { return nil }
+        let raw: String
+        if let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let errObj = dict["error"] as? [String: Any], let msg = errObj["message"] as? String {
+                raw = msg
+            } else if let msg = dict["error"] as? String {
+                raw = msg
+            } else if let msg = dict["message"] as? String {
+                raw = msg
+            } else {
+                raw = String(data: data, encoding: .utf8) ?? ""
+            }
+        } else {
+            raw = String(data: data, encoding: .utf8) ?? ""
         }
+        var cleaned = raw.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        if let secret, !secret.isEmpty { cleaned = cleaned.replacingOccurrences(of: secret, with: "***") }
+        guard !cleaned.isEmpty else { return nil }
+        return cleaned.count > 160 ? String(cleaned.prefix(160)) + "…" : cleaned
+    }
+
+    private static func httpMessage(status: Int, detail: String? = nil) -> String {
+        let base: String
+        switch status {
+        case 401, 403: base = "模型服务鉴权失败，请检查设置中的 API Key。"
+        case 404: base = "模型接口地址不存在，请检查 Base URL。"
+        case 429: base = "请求过于频繁或额度不足，请稍后重试。"
+        case 500...599: base = "模型服务暂时不可用，请稍后重试。"
+        default: base = "模型请求失败（HTTP \(status)），请检查配置后重试。"
+        }
+        guard let detail, !detail.isEmpty else { return base }
+        return "\(base)\n详情：\(detail)"
     }
 
     private static func networkMessage(_ error: Error) -> String {

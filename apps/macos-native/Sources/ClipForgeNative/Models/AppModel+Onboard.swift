@@ -53,6 +53,7 @@ extension AppModel {
         if selectedPresetID == nil || !promptPresets.contains(where: { $0.id == selectedPresetID }) {
             selectedPresetID = promptPresets.first?.id
         }
+        applyConfigSideEffects()
     }
 
     /// 经 Rust 原子写落盘配置补丁并立即刷新 UI，与 `clipforge-mcp` 完全同源。

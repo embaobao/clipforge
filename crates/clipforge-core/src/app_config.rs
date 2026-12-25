@@ -11,6 +11,8 @@ use serde_json::Value;
 use crate::presets::{find_preset, PromptPreset};
 use crate::prompt_config::{merged_presets, PromptProfileConfig};
 
+pub use crate::app_config_ext::{CaptureConfig, OcrConfig, TranslateConfig};
+
 /// 统一配置版本号。
 pub const APP_CONFIG_VERSION: u32 = 1;
 /// 默认通道：omp Agent。
@@ -91,6 +93,36 @@ pub struct AppConfig {
     pub plugins: Vec<SkillPlugin>,
     pub onboarded: bool,
     pub onboarded_at: Option<String>,
+    /// 是否允许采集敏感内容（默认 false：敏感内容不入库）。
+    pub capture_sensitive_enabled: bool,
+    /// 是否采集图片。
+    pub capture_images_enabled: bool,
+    /// 是否采集文件路径。
+    pub capture_files_enabled: bool,
+    /// 是否采集 HTML/RTF 富文本。
+    pub capture_rich_text_enabled: bool,
+    /// 排除采集的 App bundle id 列表（密码管理器等）。
+    pub excluded_bundle_ids: Vec<String>,
+    /// 普通条目保留上限（超出后最旧非收藏条进回收站）。
+    pub max_stored_items: usize,
+    /// 回收站保留天数（超出后非收藏条硬删）。
+    pub trash_retention_days: u64,
+    /// 是否启用每日自动备份。
+    pub auto_backup_enabled: bool,
+    /// 是否开机自启动。
+    pub launch_at_login: bool,
+    /// 是否对敏感内容做隐私遮罩。
+    pub privacy_mask_sensitive: bool,
+    /// 是否暂停监听剪贴板。
+    pub listen_paused: bool,
+    /// 翻译管线配置（目标语言、网关 id、缓存 TTL；不存明文 Key）。
+    #[serde(default)] pub translate: TranslateConfig,
+    /// 截图插件配置（快捷键、保存目录、截图后动作）。
+    #[serde(default)] pub capture: CaptureConfig,
+    /// OCR 插件配置（识别提供方、语言、自动复制）。
+    #[serde(default)] pub ocr: OcrConfig,
+    /// 外部请求代理地址；本地回环地址始终免代理。
+    #[serde(default, alias = "proxy_url")] pub proxy_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")] pub warning: Option<String>,
 }
 
@@ -117,6 +149,27 @@ impl Default for AppConfig {
             plugins: Vec::new(),
             onboarded: false,
             onboarded_at: None,
+            capture_sensitive_enabled: false,
+            capture_images_enabled: true,
+            capture_files_enabled: true,
+            capture_rich_text_enabled: true,
+            excluded_bundle_ids: vec![
+                "com.1password.1password".to_string(),
+                "com.agilebits.onepassword7".to_string(),
+                "com.apple.keychainaccess".to_string(),
+                "com.bitwarden.desktop".to_string(),
+                "org.keepassxc.keepassxc".to_string(),
+            ],
+            max_stored_items: 5000,
+            trash_retention_days: 30,
+            auto_backup_enabled: true,
+            launch_at_login: false,
+            privacy_mask_sensitive: true,
+            listen_paused: false,
+            translate: TranslateConfig::default(),
+            capture: CaptureConfig::default(),
+            ocr: OcrConfig::default(),
+            proxy_url: None,
             warning: None,
         }
     }
@@ -216,6 +269,11 @@ const PATCHABLE_KEYS: &[&str] = &[
     "defaultChannel", "oneClickTemplate", "autoCopyResult", "redactBeforeSend",
     "autoScenes", "groups", "gateways", "customPresets", "disabledPresetIds",
     "plugins", "onboarded", "onboardedAt",
+    "captureSensitiveEnabled", "captureImagesEnabled", "captureFilesEnabled",
+    "captureRichTextEnabled", "excludedBundleIds", "maxStoredItems",
+    "trashRetentionDays", "autoBackupEnabled", "launchAtLogin",
+    "privacyMaskSensitive", "listenPaused",
+    "translate", "capture", "ocr", "proxyUrl",
 ];
 
 fn apply_patch_fields(cfg: &AppConfig, patch: &Value) -> Result<AppConfig, String> {

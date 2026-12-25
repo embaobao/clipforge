@@ -82,16 +82,12 @@ struct MainPanelView: View {
             .background {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(searchFocused ? CFColor.elevated : CFColor.well)
-                    .shadow(color: searchFocused ? CFColor.shadowSoft : Color.clear, radius: 4, x: 0, y: 2)
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(CFColor.blueSoft, lineWidth: 3)
-                    .padding(-3)
-                    .opacity(searchFocused ? 1 : 0)
+                    .strokeBorder(searchFocused ? CFColor.blue.opacity(0.28) : CFColor.hairline, lineWidth: 1)
                     .allowsHitTesting(false)
             }
-            .animation(reduceMotion ? nil : DesignTokens.ease, value: searchFocused)
 
             IconChromeButton(systemName: "gearshape", help: "设置 ⌘,") {
                 NotificationCenter.default.post(name: .cfOpenSettings, object: nil)
@@ -194,7 +190,8 @@ struct MainPanelView: View {
                                     onPreview: { model.openPreview(clipID: clip.id) },
                                     onToggleFavorite: { model.toggleFavorite(clipID: clip.id) },
                                     onCopy: { model.copyClipAndToast(clip) },
-                                    onDelete: { _ = model.deleteClip(clip.id) }
+                                    onDelete: { _ = model.deleteClip(clip.id) },
+                                    onPastePlainText: { model.requestPasteClip(clip, plainText: true) }
                                 )
                                 .id(clip.id)
                             }

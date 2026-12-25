@@ -215,7 +215,7 @@ fn output_guard_blocks_and_warns_expected_cases() {
 #[test]
 fn mcp_registry_lists_sorted_tools_and_runs_full_flow() {
     let specs = tool_specs();
-    assert_eq!(specs.len(), 18);
+    assert_eq!(specs.len(), 31);
     let names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
     let mut unique = names.clone();
     unique.sort();
@@ -237,7 +237,7 @@ fn mcp_registry_lists_sorted_tools_and_runs_full_flow() {
 
     let list = handle_mcp_request(&path, &json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})).unwrap();
     let listed = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(listed.len(), 18);
+    assert_eq!(listed.len(), 31);
     let listed_names: Vec<&str> = listed.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(listed_names, names);
     let unknown = handle_mcp_request(&path, &json!({"jsonrpc": "2.0", "id": 4, "method": "nope/nope"})).unwrap();
@@ -314,7 +314,7 @@ fn clipforge_mcp_binary_roundtrip_stdio() {
     let lines: Vec<Value> = stdout.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
     assert_eq!(lines.len(), 3, "通知不应产生响应行");
     assert_eq!(lines[0]["result"]["protocolVersion"], "2024-11-05");
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 18);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 31);
     assert_eq!(lines[2]["result"]["isError"], false);
     let cfg = load_app_config(&path);
     assert_eq!((cfg.default_channel.as_str(), cfg.revision), ("agent:codex", 1));
@@ -333,7 +333,7 @@ fn ffi_onboard_handles_null_and_invalid_input_safely() {
     assert_eq!(ffi_text(clipforge_core_mcp_handle, &json!({}))["ok"], false);
 
     let tools = ffi_call(clipforge_core_mcp_list_tools());
-    assert_eq!((tools["ok"].as_bool(), tools["tools"].as_array().unwrap().len()), (Some(true), 18));
+    assert_eq!((tools["ok"].as_bool(), tools["tools"].as_array().unwrap().len()), (Some(true), 31));
     assert_eq!(ffi_call(clipforge_core_version())["ok"], true);
 
     let dir = temp_dir("ffi");

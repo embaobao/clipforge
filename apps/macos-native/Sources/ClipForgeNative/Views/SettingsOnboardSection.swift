@@ -38,7 +38,7 @@ struct SettingsOnboardSection: View {
             PreferenceGroupCard {
                 PreferenceRow(
                     title: "默认通道",
-                    subtitle: "点模板 / 发送默认走这里；网关走真 SSE，omp / pi 走本机流式。"
+                    subtitle: "默认自动优先在线本机网关（Ollama / LM Studio / Magpie）→ 配置网关 → omp / pi。"
                 ) {
                     channelMenu
                 }
@@ -65,8 +65,12 @@ struct SettingsOnboardSection: View {
                 }
             }
 
+            LocalCapabilityStatusView()
+                .padding(.horizontal, 2)
+
             skillsSection
             mcpSection
+            SettingsSystemStatusCard()
 
             Text("配置文件：\(RustCoreClient.defaultAppConfigPath)")
                 .font(.cfMono(9.5))

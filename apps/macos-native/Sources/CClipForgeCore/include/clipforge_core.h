@@ -56,6 +56,37 @@ char *clipforge_core_clips_update_content(const char *json);
 char *clipforge_core_clips_delete(const char *json);
 /// `clips_set_group`：`{"dbPath"?,"id","groupId"?}` -> `{ok}`。
 char *clipforge_core_clips_set_group(const char *json);
+/// 回收站列表：`{"dbPath"?,"limit"?,"offset"?}` -> `{ok, total, clips:[NativeClip]}`。
+char *clipforge_core_clips_trash_list(const char *json);
+/// 从回收站恢复：`{"dbPath"?,"id"}` -> `{ok, restored}`。
+char *clipforge_core_clips_restore(const char *json);
+/// 清空回收站（收藏豁免）：`{"dbPath"?}` -> `{ok, purged}`。
+char *clipforge_core_clips_empty_trash(const char *json);
+/// 清理超额与过期条目：`{"dbPath"?,"maxItems"?,"retentionDays"?}` -> `{ok, softDeleted, hardDeleted}`。
+char *clipforge_core_clips_cleanup(const char *json);
+/// 导出未删除条目 JSON：`{"dbPath"?,"outputPath"?}` -> `{ok, json, path, count}`。
+char *clipforge_core_clips_export_json(const char *json);
+/// 导入条目 JSON（按内容哈希去重）：`{"dbPath"?,"json"}` -> `{ok, imported, skipped}`。
+char *clipforge_core_clips_import_json(const char *json);
+/// 生成每日 SQLite 备份并轮转：`{"dbPath"?,"backupDir"?,"keepCount"?}` -> `{ok, path, kept, pruned}`。
+char *clipforge_core_clips_backup(const char *json);
+/// 内置本地 OpenAI 兼容网关清单 -> `{ok, gateways:[LocalGatewaySpec]}`。
+char *clipforge_core_local_gateways(void);
+/// 校验 URL 是否仅指向本机回环：`"http://127.0.0.1:11434/v1"` 或 `{"url":"..."}` -> `{ok, loopback, url}`。
+char *clipforge_core_is_loopback_url(const char *json);
+/// 翻译准备（策略 / 遮罩 / 包裹 / 缓存查询） -> `{ok, skip, ...}`。
+char *clipforge_core_translate_prepare(const char *json);
+/// 翻译收尾（译文守卫 / 占位符恢复 / 写缓存） -> `{ok, text, valid, ...}`。
+char *clipforge_core_translate_finish(const char *json);
+/// 追加一条脱敏审计日志：`{logDir?, entry:{...}}` -> `{ok, path}`。
+char *clipforge_core_log_append(const char *json);
+/// 读取最近审计日志与统计：`{logDir?, limit?, plugin?}` -> `{ok, entries, stats, count}`。
+char *clipforge_core_log_recent(const char *json);
+/// 能力插件体检：`{path?}` -> `{ok, total, enabledCount, needsPermission, configuredGateways,
+/// localGateways, mcpToolTotal, plugins}`。
+char *clipforge_core_plugins_doctor(const char *json);
+/// 默认能力插件清单（clipboard / translate / llm / capture / ocr） -> `{ok, plugins}`。
+char *clipforge_core_plugins_list(void);
 void clipforge_core_string_free(char *ptr);
 
 #ifdef __cplusplus

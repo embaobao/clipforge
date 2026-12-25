@@ -287,6 +287,50 @@ struct DotIndicator: View {
     }
 }
 
+/// 通道状态灯状态：空闲 / 就绪 / 探测中 / 失败。
+enum ChannelMarkState: Equatable, Sendable {
+    case idle
+    case ready
+    case probing
+    case failed
+}
+
+/// 双编码 3 态状态灯（色盲友好）：就绪=绿圆点、探测中=琥珀点、失败=红色 xmark、空闲=灰圈。
+struct ChannelStatusMark: View {
+    let state: ChannelMarkState
+    var size: CGFloat = 12
+
+    var body: some View {
+        Group {
+            switch state {
+            case .ready:
+                Circle().fill(CFColor.green).frame(width: 6.5, height: 6.5)
+            case .probing:
+                Circle().fill(CFColor.amber).frame(width: 6.5, height: 6.5)
+            case .failed:
+                Image(systemName: "xmark")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(CFColor.red)
+            case .idle:
+                Circle()
+                    .strokeBorder(CFColor.ink3.opacity(0.75), lineWidth: 1)
+                    .frame(width: 6.5, height: 6.5)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var accessibilityText: String {
+        switch state {
+        case .idle: return "空闲"
+        case .ready: return "就绪"
+        case .probing: return "探测中"
+        case .failed: return "失败"
+        }
+    }
+}
+
 /// 同步状态胶囊（已同步 iCloud / 仅本地 / READY / 待授权）。
 struct StatusPill: View {
     let text: String

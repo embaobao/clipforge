@@ -54,16 +54,7 @@ struct CompanionView: View {
     private var header: some View {
         HStack(spacing: 8) {
             if let clip = model.displayedCompanionClip {
-                Text(clip.kindBadge)
-                    .font(.cfMono(9, .semibold))
-                    .tracking(0.7)
-                    .foregroundStyle(CFColor.ink2)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(CFColor.well)
-                    }
+                ClipTypeGlyph(kind: clip.kindBadge)
                 ForEach(Array(clip.tags.prefix(2)), id: \.self) { tag in
                     Text("#\(tag)")
                         .font(.cfSans(10.5, .medium))
@@ -111,6 +102,11 @@ struct CompanionView: View {
                 Button {
                     withAnimation(reduceMotion ? nil : DesignTokens.ease) {
                         model.companionMode = mode
+                    }
+                    if mode == .dispatch {
+                        NotificationCenter.default.post(name: .cfFocusDispatchInput, object: nil)
+                    } else if mode == .edit {
+                        NotificationCenter.default.post(name: .cfBeginNoteEditing, object: nil)
                     }
                 } label: {
                     Text(mode.title)
@@ -163,6 +159,8 @@ struct CompanionPreviewPane: View {
     let clip: ClipItem
     @EnvironmentObject private var model: AppModel
     @State private var hoveredField: String?
+    @State private var ocrText: String?
+    @State private var isOCRing = false
 
     private var isMono: Bool {
         clip.kind == "CODE" || clip.kind == "JSON"
@@ -172,6 +170,9 @@ struct CompanionPreviewPane: View {
         VStack(spacing: 0) {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 10) {
+                    if let image = ClipMediaStore.loadImage(for: clip) {
+                        imageCard(image)
+                    }
                     if clip.isSensitive {
                         HStack(spacing: 6) {
                             Image(systemName: "lock.shield")
@@ -230,6 +231,64 @@ struct CompanionPreviewPane: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             quickActionBar
+        }
+        .onChange(of: clip.id) { _, _ in
+            ocrText = nil
+            isOCRing = false
+        }
+    }
+
+    /// 图片条目：240px 圆角缩略图 + 一键 Vision OCR（结果可复制或追加到编辑）。
+    private func imageCard(_ image: NSImage) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Image(nsImage: image)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(maxWidth: .infinity, maxHeight: 150)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(CFColor.hairline, lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                }
+            HStack(spacing: 6) {
+                CFButton(isOCRing ? "识别中…" : "识别文字 (OCR)", height: 25) { runOCR() }
+                    .disabled(isOCRing)
+                    .opacity(isOCRing ? 0.6 : 1)
+                Spacer(minLength: 0)
+            }
+            if let ocrText, !ocrText.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(ocrText)
+                        .font(.cfSans(11.5))
+                        .foregroundStyle(CFColor.ink)
+                        .lineLimit(6)
+                        .textSelection(.enabled)
+                    HStack(spacing: 6) {
+                        CFButton("复制文字", height: 24) {
+                            _ = model.copyToPasteboardMarked(ocrText)
+                            model.showToast("已复制 OCR 文字")
+                        }
+                        CFButton("追加到编辑", height: 24) {
+                            model.appendOCRText(ocrText, to: clip.id)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(CFColor.elevated))
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: DesignTokens.rCard, style: .continuous).fill(CFColor.well))
+    }
+
+    private func runOCR() {
+        guard let imageFile = clip.imageFile else { return }
+        isOCRing = true
+        Task { @MainActor in
+            ocrText = await model.recognizeImageText(imageFile: imageFile)
+            isOCRing = false
         }
     }
 

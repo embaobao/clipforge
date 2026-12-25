@@ -26,25 +26,58 @@ extension AppModel {
     }
 
     func pingGateway(_ id: String) {
-        guard let gateway = gateways.first(where: { $0.id == id }) else { return }
+        guard let gateway = availableGateways.first(where: { $0.id == id }) else { return }
         core.setGatewayLatency(id: id, latency: "测速中…")
         bump()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+        let item = GatewayHealthItem(
+            rowID: GatewayPreferences.configuredRowID(id), kind: .configured,
+            name: gateway.name, baseURL: gateway.url, model: gateway.model,
+            requiresKey: gateway.requiresKey, gatewayID: gateway.id
+        )
+        Task { @MainActor [weak self] in
             guard let self else { return }
-            // 原型演示值：本地 Ollama 固定低延迟，远端网关 178–297ms（不携带真实 Key 发请求）
-            let ms = id == "ol" ? 31 : 178 + Int.random(in: 0..<120)
-            self.core.setGatewayLatency(id: id, latency: "\(ms) ms")
+            let result = await GatewayHealthProbe.probe(
+                item, keychain: self.keychain, proxyURL: self.appConfig?.proxyUrl
+            )
+            switch result.phase {
+            case .ready(let ms, _):
+                self.core.setGatewayLatency(id: id, latency: "\(ms) ms")
+                self.showToast("\(gateway.name) 测速完成")
+            case .failed(let short, _):
+                self.core.setGatewayLatency(id: id, latency: "失败 · \(short)")
+                self.showToast("\(gateway.name) 探测失败：\(short)")
+            default:
+                break
+            }
             self.bump()
-            self.showToast("\(gateway.name) 测速完成")
         }
     }
 
+    /// 切换默认兼容网关，并同步 `app-config.json` 的 `isDefault` 标记。
     func setDefaultGateway(_ id: String) {
         core.setDefaultGateway(id: id)
+        if var list = appConfig?.gateways, list.contains(where: { $0.id == id }) {
+            for index in list.indices { list[index].isDefault = list[index].id == id }
+            if let encoded = jsonObject(list) { _ = patchAppConfig(["gateways": encoded]) }
+        }
         bump()
         showToast("已切换默认网关")
     }
 
+    /// 启停单个网关行（持久化到 `cf.gateway.disabled`），派发与翻译立即生效。
+    func setGatewayRowEnabled(_ rowID: String, enabled: Bool) {
+        GatewayPreferences.setDisabled(rowID, !enabled)
+        bump()
+        showToast(enabled ? "已启用网关" : "已停用网关")
+    }
+
+    /// 保存网关优先级顺序（rowID 数组，持久化到 `cf.gateway.order`）。
+    func saveGatewayOrder(_ ids: [String]) {
+        GatewayPreferences.saveOrder(ids)
+        bump()
+    }
+
+    /// 新增兼容网关：Key 仅写 macOS Keychain，元数据同步写入 `app-config.json` 单源。
     @discardableResult
     func addGateway(name: String, model: String, url: String, apiKey: String) -> GatewayItem? {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -57,6 +90,15 @@ extension AppModel {
         )
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedKey.isEmpty { _ = keychain.setAPIKey(trimmedKey, for: gateway.id) }
+        // 同步写入 app-config.json 单源，供派发、翻译与 MCP 共同读取。
+        var list = appConfig?.gateways ?? []
+        if !list.contains(where: { $0.id == gateway.id }) {
+            list.append(GatewayConfigModel(
+                id: gateway.id, name: gateway.name, model: gateway.model,
+                url: gateway.url, isDefault: false, requiresKey: true
+            ))
+            if let encoded = jsonObject(list) { _ = patchAppConfig(["gateways": encoded]) }
+        }
         bump()
         showToast("已添加网关「\(gateway.name)」")
         return gateway

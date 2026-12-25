@@ -1,7 +1,7 @@
 import AppKit
 
 /// 应用图标内存缓存：按应用名缓存 18×18pt（2x 像素）图标。
-/// 查找顺序：运行中应用 → `fullPath(forApplication:)` → 常见安装目录 → SF Symbol 兜底；
+/// 查找顺序：运行中应用 → `urlForApplication(withBundleIdentifier:)` → 常见安装目录 → SF Symbol 兜底；
 /// `NSCache` 本身线程安全，命中直接返回，未命中只解析一次。
 final class AppIconCache: @unchecked Sendable {
     static let shared = AppIconCache()
@@ -57,17 +57,47 @@ final class AppIconCache: @unchecked Sendable {
 
     private static func applicationPath(for name: String) -> String? {
         let appName = name.hasSuffix(".app") ? name : "\(name).app"
-        if let path = NSWorkspace.shared.fullPath(forApplication: name), !path.isEmpty,
-           FileManager.default.fileExists(atPath: path) { return path }
+        if let bundleID = knownBundleIDs[name.lowercased()],
+           let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
+           FileManager.default.fileExists(atPath: url.path) {
+            return url.path
+        }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let candidates = [
             "/Applications/\(appName)",
             "/System/Applications/\(appName)",
+            "/System/Applications/Utilities/\(appName)",
             "/Applications/Utilities/\(appName)",
             "\(home)/Applications/\(appName)"
         ]
         return candidates.first { FileManager.default.fileExists(atPath: $0) }
     }
+
+    /// 常见应用名 → Bundle ID 映射：优先用非弃用 API 精确解析，目录匹配作为兜底。
+    private static let knownBundleIDs: [String: String] = [
+        "safari": "com.apple.Safari",
+        "finder": "com.apple.finder",
+        "notes": "com.apple.Notes",
+        "reminders": "com.apple.reminders",
+        "提醒事项": "com.apple.reminders",
+        "messages": "com.apple.MobileSMS",
+        "mail": "com.apple.mail",
+        "terminal": "com.apple.Terminal",
+        "calendar": "com.apple.iCal",
+        "system settings": "com.apple.systempreferences",
+        "系统设置": "com.apple.systempreferences",
+        "visual studio code": "com.microsoft.VSCode",
+        "code": "com.microsoft.VSCode",
+        "cursor": "com.todesktop.230313mzl4w4u92",
+        "google chrome": "com.google.Chrome",
+        "chrome": "com.google.Chrome",
+        "slack": "com.tinyspeck.slackmacgap",
+        "wechat": "com.tencent.xinWeChat",
+        "微信": "com.tencent.xinWeChat",
+        "keychain access": "com.apple.keychainaccess",
+        "bitwarden": "com.bitwarden.desktop",
+        "keepassxc": "org.keepassxc.keepassxc"
+    ]
 
     private static func fallbackIcon(for name: String, size: CGFloat) -> NSImage {
         let clipboardNames: Set<String> = ["", "剪贴板", "clipboard"]

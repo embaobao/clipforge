@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// 剪贴板单行：数字角标 + 类型微章 + 标题 / 极简元数据 + 应用图标（hover 显示完整应用名）。
+/// 剪贴板单行：克制数字角标 + 18pt 真实应用图标 + 标题 / 极简元数据（类型 SF Symbol + 时间）。
 struct ClipRowView: View {
     let clip: ClipItem
     let isActive: Bool
@@ -14,6 +14,8 @@ struct ClipRowView: View {
     let onToggleFavorite: () -> Void
     let onCopy: () -> Void
     let onDelete: () -> Void
+    /// 右键「粘贴为纯文本」回调（由 MainPanelView 注入）。
+    var onPastePlainText: (() -> Void)? = nil
     @State private var isHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -26,23 +28,18 @@ struct ClipRowView: View {
     ]
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 9) {
             shortcutBadge
-            Text(clip.kindBadge)
-                .font(.cfMono(8.5, .semibold))
-                .tracking(0.5)
-                .foregroundStyle(isActive ? CFColor.blueInk : CFColor.ink2)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .frame(width: 40, height: 20)
-                .background {
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(isActive ? CFColor.blueSoft : CFColor.well)
-                }
+            Image(nsImage: AppIconCache.shared.icon(for: clip.app))
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 18, height: 18)
+                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                .help(clip.app)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(clip.title)
-                    .font(.cfSans(13, .medium))
+                    .font(.cfSans(13, isActive ? .semibold : .medium))
                     .tracking(-0.12)
                     .foregroundStyle(CFColor.ink)
                     .lineLimit(1)
@@ -64,11 +61,11 @@ struct ClipRowView: View {
         .onHover { isHovered = $0 }
         .onTapGesture(count: 2, perform: onPreview)
         .onTapGesture(perform: onTap)
-        .help(clip.app)
         .contextMenu {
             Button("预览") { onPreview() }
             Button(clip.isFavorite ? "取消收藏" : "收藏") { onToggleFavorite() }
             Button("复制") { onCopy() }
+            Button("粘贴为纯文本") { onPastePlainText?() }
             Divider()
             Button("删除", role: .destructive) { onDelete() }
                 .disabled(clip.isFavorite)
@@ -80,29 +77,24 @@ struct ClipRowView: View {
         .animation(reduceMotion ? nil : DesignTokens.easeFast, value: isActive)
     }
 
-    /// 当前页前 9 行显示等宽低饱和数字角标，空位保持对齐稳定。
+    /// 当前页前 9 行显示 14pt 极轻等宽数字角标，空位保持对齐稳定。
     @ViewBuilder
     private var shortcutBadge: some View {
         if let shortcutNumber {
             Text("\(shortcutNumber)")
-                .font(.cfMono(10, .medium))
-                .foregroundStyle(isActive ? CFColor.ink2 : CFColor.ink3)
-                .frame(width: 12, alignment: .center)
+                .font(.cfMono(9.5, .medium))
+                .foregroundStyle(isActive ? CFColor.ink2 : CFColor.ink3.opacity(0.85))
+                .frame(width: 14, alignment: .center)
         } else {
             Color.clear
-                .frame(width: 12, height: 1)
+                .frame(width: 14, height: 1)
         }
     }
 
-    /// 极简元数据行：16pt 应用图标 + 时间 + 敏感点 + 自定义标签 + 非当前分组提示。
+    /// 极简元数据行：类型 SF Symbol + 时间 + 敏感标记 + 自定义标签 + 非当前分组提示。
     private var metaLine: some View {
         HStack(spacing: 5) {
-            Image(nsImage: AppIconCache.shared.icon(for: clip.app))
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 16, height: 16)
-                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                .help(clip.app)
+            ClipTypeGlyph(kind: clip.kindBadge)
             Text(clip.time)
                 .font(.cfSans(11))
                 .foregroundStyle(CFColor.ink3)
@@ -110,13 +102,12 @@ struct ClipRowView: View {
                 .truncationMode(.tail)
             if clip.isSensitive {
                 HStack(spacing: 3) {
-                    Circle()
-                        .fill(CFColor.amber)
-                        .frame(width: 4, height: 4)
+                    Image(systemName: "lock.shield")
+                        .font(.system(size: 9.5, weight: .medium))
                     Text("敏感")
                         .font(.cfSans(10.5, .medium))
-                        .foregroundStyle(CFColor.amber)
                 }
+                .foregroundStyle(CFColor.amber)
                 .fixedSize()
             }
             if let tag = customTag {
@@ -152,9 +143,44 @@ struct ClipRowView: View {
                 ) { onToggleFavorite() }
             }
         } else if clip.isFavorite {
-            Text("★")
-                .font(.system(size: 11))
+            Image(systemName: "star.fill")
+                .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(CFColor.star)
+        }
+    }
+}
+
+/// 剪贴类型微标：极轻 SF Symbol + 短中文替代英文缩写块；普通纯文本不渲染，保留留白。
+struct ClipTypeGlyph: View {
+    let kind: String
+    var showsLabel: Bool = true
+
+    var body: some View {
+        if let meta = Self.meta(for: kind) {
+            HStack(spacing: 3) {
+                Image(systemName: meta.symbol)
+                    .font(.system(size: 9.5, weight: .medium))
+                if showsLabel {
+                    Text(meta.label)
+                        .font(.cfSans(10.5, .regular))
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(CFColor.ink3)
+            .fixedSize()
+        }
+    }
+
+    /// 类型 → SF Symbol 与短中文标签；普通纯文本返回 nil（列表不留多余图标）。
+    static func meta(for kind: String) -> (symbol: String, label: String)? {
+        switch kind.uppercased() {
+        case "CODE": return ("chevron.left.forwardslash.chevron.right", "代码")
+        case "LINK": return ("link", "链接")
+        case "IMG", "IMAGE": return ("photo", "图片")
+        case "FILE": return ("doc", "文件")
+        case "JSON": return ("curlybraces", "JSON")
+        case "MD", "MARKDOWN": return ("number", "Markdown")
+        default: return nil
         }
     }
 }

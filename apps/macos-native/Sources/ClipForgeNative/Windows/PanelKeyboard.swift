@@ -60,18 +60,40 @@ extension PanelManager {
             return nil
         }
 
-        // 辅助窗口仅保留最小全局键与 Esc 收起
+        // 辅助窗口：⌘W 必关、⌘⇧S 切换侧栏、⌘⇧N 切随记；Esc 弹窗优先 → 多行编辑器先失焦 → 关闭
         if isNotes || isSettings {
             if command && key == "w" {
-                closeAuxiliaryWindow()
+                closeAuxiliaryWindow(window)
+                return nil
+            }
+            if command && shift && key == "s" {
+                NotificationCenter.default.post(
+                    name: isSettings ? .cfToggleSettingsSidebar : .cfToggleNotesSidebar,
+                    object: window
+                )
                 return nil
             }
             if command && shift && key == "n" {
                 toggleNotes()
                 return nil
             }
-            if keyCode == 53 && !(window.firstResponder is NSTextView) {
-                closeAuxiliaryWindow()
+            if keyCode == 53 {
+                if isSettings {
+                    let reply = AuxiliaryEscapeReply()
+                    NotificationCenter.default.post(
+                        name: .cfAuxiliaryEscape,
+                        object: window,
+                        userInfo: ["reply": reply]
+                    )
+                    if reply.handled { return nil }
+                }
+                // 仅多行 TextEditor 第一次 Esc 失焦；普通 TextField（field editor）直接关闭。
+                if let textView = window.firstResponder as? NSTextView,
+                   textView.isEditable, !textView.isFieldEditor {
+                    window.makeFirstResponder(nil)
+                    return nil
+                }
+                closeAuxiliaryWindow(window)
                 return nil
             }
             return event
@@ -218,11 +240,7 @@ extension PanelManager {
             if wasDispatchOpen {
                 restoreMainFocusAfterClosingCompanion(from: window)
             } else if model.companionOpen && model.companionMode == .dispatch {
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    self.companionPanel?.makeKeyAndOrderFront(nil)
-                    NotificationCenter.default.post(name: .cfFocusDispatchInput, object: nil)
-                }
+                focusCompanionDispatchInput()
             }
             return nil
         }
@@ -237,10 +255,7 @@ extension PanelManager {
         if command && key == "e" {
             if model.companionMode == .edit && model.isNoteEditing { return nil }
             model.openEdit()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-                guard let self, self.model.companionOpen else { return }
-                self.companionPanel?.makeKeyAndOrderFront(nil)
-            }
+            focusCompanionEditor()
             return nil
         }
         if command && key == "g" {
@@ -453,6 +468,12 @@ extension PanelManager {
                     && !(model.currentClip?.fields.isEmpty ?? true)
                 if previewFields {
                     pasteActiveFieldAndHide()
+                    return nil
+                }
+                let mainListState = window === mainPanel
+                let previewState = model.companionOpen && model.companionMode == .preview
+                if mainListState || previewState {
+                    pasteCurrentClipAndHide(plainText: true)
                     return nil
                 }
                 return event

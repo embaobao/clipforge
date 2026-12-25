@@ -17,6 +17,10 @@ final class AppModel: ObservableObject {
     var onClipSwitch: ((String) -> Void)?
     var onThemeChanged: ((ThemeMode) -> Void)?
     var onHotKeyChanged: ((HotKeyPreset) -> Void)?
+    /// 监听暂停态变化回调（菜单栏图标 / 标题同步）。
+    var onListenPausedChanged: ((Bool) -> Void)?
+    /// 列表右键 / 快捷回贴回调（由 PanelManager 注入，Bool 表示纯文本回贴）。
+    var onPasteClip: ((ClipItem, Bool) -> Void)?
 
     // MARK: - UI 状态
 
@@ -112,6 +116,18 @@ final class AppModel: ObservableObject {
     @Published var lastExecutedSystemPrompt: String?
     @Published var isScanningSkills: Bool = false
     @Published var autoCopyStatus: String?
+    /// 本机能力探测结果：Ollama / LM Studio / Magpie。
+    @Published var localGatewayStatuses: [LocalGatewayStatus] = []
+    @Published var isProbingLocalCapabilities: Bool = false
+    /// 翻译通道配置（顺序 + 启停，持久化到 `cf.translate.channels`）。
+    @Published var translateChannels: [TranslateChannelConfig] = TranslateChannelStore.load()
+    /// 翻译并发上限（1...16，持久化到 `cf.translate.maxConcurrency`）。
+    @Published var translateMaxConcurrency: Int = TranslateScheduler.configuredMaxConcurrency()
+    /// 系统状态与日志摘要：插件体检 + 最近审计日志 / 统计。
+    @Published var pluginDoctor: PluginDoctorReportModel?
+    @Published var capabilityPlugins: [CapabilityPluginSpecModel] = []
+    @Published var auditEntries: [AuditEntryModel] = []
+    @Published var auditStats: AuditStatsModel?
 
     private var cancellables = Set<AnyCancellable>()
     var toastWorkItem: DispatchWorkItem?
@@ -154,6 +170,7 @@ final class AppModel: ObservableObject {
 
         // 启动即读取统一配置单源、启动目录热同步并异步探测本机 Agent CLI。
         installOnboard()
+        installPlatformServices()
         installClipsSync()
         refreshTotalForMemoryMode()
         refreshDetectedAgents()

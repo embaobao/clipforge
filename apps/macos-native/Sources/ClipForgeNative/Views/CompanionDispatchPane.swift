@@ -23,6 +23,7 @@ struct CompanionDispatchPane: View {
                 templateStrip
                 promptComposer
                 channelBar
+                LocalCapabilityStatusView(compact: true)
                 liveFeedbackAndResult
                 Spacer(minLength: 0)
             }
@@ -30,9 +31,6 @@ struct CompanionDispatchPane: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .animation(reduceMotion ? nil : DesignTokens.ease, value: model.dispatchResult)
-            .animation(reduceMotion ? nil : DesignTokens.ease, value: model.runningAgent)
-            .animation(reduceMotion ? nil : DesignTokens.ease, value: model.activeRunID)
         }
         .onAppear { if model.dispatchInputFocused { focusInput() } }
         .onReceive(NotificationCenter.default.publisher(for: .cfFocusDispatchInput)) { _ in focusInput() }
@@ -45,13 +43,7 @@ struct CompanionDispatchPane: View {
 
     private var contextLine: some View {
         HStack(spacing: 6) {
-            Text(clip.kindBadge)
-                .font(.cfMono(9, .semibold))
-                .tracking(0.6)
-                .foregroundStyle(CFColor.ink2)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(CFColor.wellStrong))
+            ClipTypeGlyph(kind: clip.kindBadge)
             Text("\(clip.content.count) 字符")
                 .font(.cfMono(10, .medium))
                 .foregroundStyle(CFColor.ink3)
@@ -127,30 +119,26 @@ struct CompanionDispatchPane: View {
             TextField(
                 "",
                 text: $model.dispatchPrompt,
-                prompt: Text("补充指令，例如：更正式、只输出三条…（可留空）").foregroundColor(CFColor.ink3),
-                axis: .vertical
+                prompt: Text("补充指令，例如：更正式、只输出三条…（可留空）").foregroundColor(CFColor.ink3)
             )
             .textFieldStyle(.plain)
             .font(.cfSans(12.5, .regular))
             .foregroundStyle(CFColor.ink)
-            .lineLimit(1...3)
+            .lineLimit(1)
+            .frame(height: 20)
             .focused($inputFocused)
             .onSubmit { model.submitDispatchPrompt() }
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .frame(height: 36)
             .background(
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .fill(inputFocused ? CFColor.elevated : CFColor.well)
-                    .shadow(color: inputFocused ? CFColor.shadowSoft : Color.clear, radius: 4, x: 0, y: 2)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .stroke(CFColor.blueSoft, lineWidth: 3)
-                    .padding(-3)
-                    .opacity(inputFocused ? 1 : 0)
+                    .strokeBorder(inputFocused ? CFColor.blue.opacity(0.32) : CFColor.hairline, lineWidth: 1)
                     .allowsHitTesting(false)
             )
-            .animation(reduceMotion ? nil : DesignTokens.ease, value: inputFocused)
 
             if isRunning {
                 Button { model.cancelActiveDispatch() } label: {
@@ -198,11 +186,12 @@ struct CompanionDispatchPane: View {
                     }
                 }
             } label: {
+                let effective = model.effectiveDispatchChannel()
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(model.isChannelAvailable(model.selectedChannel) ? CFColor.green : CFColor.ink3)
+                        .fill(model.isChannelAvailable(effective) ? CFColor.green : CFColor.ink3)
                         .frame(width: 6, height: 6)
-                    Text(model.friendlyChannelName(model.selectedChannel))
+                    Text(model.friendlyChannelName(effective))
                         .font(.cfSans(10.5, .semibold))
                         .foregroundStyle(CFColor.ink)
                         .lineLimit(1)

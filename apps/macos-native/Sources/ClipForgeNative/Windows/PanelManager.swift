@@ -15,8 +15,11 @@ final class PanelManager: NSObject, NSWindowDelegate {
     private var resignObserver: NSObjectProtocol?
     private var settingsAgentsObserver: NSObjectProtocol?
     private var openSettingsObserver: NSObjectProtocol?
+    private var closeAuxObserver: NSObjectProtocol?
     private var hotKeyCenter: GlobalHotKeyCenter?
     private var isStarted = false
+    /// Companion 焦点通知监听令牌（见 PanelFocus.swift）。
+    var focusObservers: [NSObjectProtocol] = []
     /// 主面板 / Companion 显隐动效代际号：新动画开始即打断旧动画，避免闪烁。
     var mainHideGeneration = 0
     var companionHideGeneration = 0
@@ -41,6 +44,7 @@ final class PanelManager: NSObject, NSWindowDelegate {
         wireModel()
         applyTheme(model.themeMode)
         installKeyMonitor()
+        installFocusObservers()
         let center = GlobalHotKeyCenter(preset: model.hotKeyPreset) { [weak self] in
             self?.toggleMain()
         }
@@ -67,6 +71,13 @@ final class PanelManager: NSObject, NSWindowDelegate {
         ) { [weak self] _ in
             self?.showSettings()
         }
+        closeAuxObserver = NotificationCenter.default.addObserver(
+            forName: .cfCloseAuxiliaryWindow,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            self?.closeAuxiliaryWindow(note.object as? NSWindow)
+        }
         showMain()
     }
 
@@ -89,6 +100,11 @@ final class PanelManager: NSObject, NSWindowDelegate {
             NotificationCenter.default.removeObserver(openSettingsObserver)
             self.openSettingsObserver = nil
         }
+        if let closeAuxObserver {
+            NotificationCenter.default.removeObserver(closeAuxObserver)
+            self.closeAuxObserver = nil
+        }
+        removeFocusObservers()
         model.stopClipboardWatcher()
         mainPanel?.orderOut(nil)
         companionPanel?.orderOut(nil)
@@ -109,6 +125,9 @@ final class PanelManager: NSObject, NSWindowDelegate {
         }
         model.onHotKeyChanged = { [weak self] preset in
             self?.hotKeyCenter?.updatePreset(preset)
+        }
+        model.onPasteClip = { [weak self] clip, plainText in
+            self?.pasteClipAndHide(clip, plainText: plainText)
         }
     }
 
@@ -372,15 +391,32 @@ final class PanelManager: NSObject, NSWindowDelegate {
         }
     }
 
-    func closeAuxiliaryWindow() {
-        guard let key = NSApp.keyWindow else { return }
-        if key === notesWindow {
-            notesWindow?.orderOut(nil)
-            showMain()
-        } else if key === settingsWindow {
-            settingsWindow?.orderOut(nil)
-            showMain()
+    /// 关闭辅助窗口（Settings / Notes）：优先关闭显式目标或 keyWindow，其次关闭可见辅助窗口，并恢复主面板。
+    func closeAuxiliaryWindow(_ target: NSWindow? = nil) {
+        let candidate = target ?? NSApp.keyWindow
+        let resolved: NSWindow?
+        if candidate === notesWindow {
+            resolved = notesWindow
+        } else if candidate === settingsWindow {
+            resolved = settingsWindow
+        } else if settingsWindow?.isVisible == true {
+            resolved = settingsWindow
+        } else if notesWindow?.isVisible == true {
+            resolved = notesWindow
+        } else {
+            resolved = nil
         }
+        guard let window = resolved else { return }
+        if window === settingsWindow {
+            // 关闭窗口前同步收起设置弹层，避免下次打开残留模态状态。
+            NotificationCenter.default.post(
+                name: .cfAuxiliaryEscape,
+                object: window,
+                userInfo: ["reply": AuxiliaryEscapeReply()]
+            )
+        }
+        window.orderOut(nil)
+        showMain()
     }
 
     func applyTheme(_ mode: ThemeMode) {
@@ -426,4 +462,21 @@ final class PanelManager: NSObject, NSWindowDelegate {
             return self.handleKeyDown(event)
         }
     }
+}
+
+/// 辅助窗口通知：关闭 / 侧栏切换 / Esc 询问（Views 与键盘路由共用）。
+extension Notification.Name {
+    /// 关闭当前 Settings / Notes 辅助窗口（object 可传目标 NSWindow）。
+    static let cfCloseAuxiliaryWindow = Notification.Name("dev.clipforge.closeAuxiliaryWindow")
+    /// 切换设置中心侧栏折叠状态。
+    static let cfToggleSettingsSidebar = Notification.Name("dev.clipforge.toggleSettingsSidebar")
+    /// 切换随记中心侧栏折叠状态。
+    static let cfToggleNotesSidebar = Notification.Name("dev.clipforge.toggleNotesSidebar")
+    /// Esc 到达辅助窗口：弹窗可消费并写回 reply。
+    static let cfAuxiliaryEscape = Notification.Name("dev.clipforge.auxiliaryEscape")
+}
+
+/// Esc 同步回执：弹窗关闭后置 handled，键盘路由据此决定是否关闭辅助窗口。
+final class AuxiliaryEscapeReply {
+    var handled = false
 }

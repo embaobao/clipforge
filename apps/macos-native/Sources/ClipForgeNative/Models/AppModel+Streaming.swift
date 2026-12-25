@@ -55,7 +55,8 @@ extension AppModel {
         userPrompt: String,
         systemPrompt: String,
         original: String,
-        redactBeforeSend: Bool
+        redactBeforeSend: Bool,
+        proxyURL: String? = nil
     ) async {
         var systemText = systemPrompt
         var userText = userPrompt
@@ -85,7 +86,8 @@ extension AppModel {
             gateway: gateway,
             messages: messages,
             keychain: keychain,
-            redactedCount: redactedCount
+            redactedCount: redactedCount,
+            proxyURL: proxyURL
         ) { [weak self] event in
             guard let self, self.activeRunID == runId else { return }
             switch event {
@@ -154,6 +156,11 @@ extension AppModel {
         gatewayStreamTask = nil
         dispatchPhaseText = nil
         dispatchElapsedMs = elapsed
+        let auditStatus = result?.cancelled == true ? "cancelled" : (result?.ok == true ? "ok" : "error")
+        logAudit(
+            plugin: "llm", action: "dispatch", engine: displayName, status: auditStatus,
+            durationMs: elapsed, detail: "ttft=\(result?.ttftMs ?? dispatchTTFTMs ?? 0)ms"
+        )
 
         guard let result else {
             applyDispatchFailure(

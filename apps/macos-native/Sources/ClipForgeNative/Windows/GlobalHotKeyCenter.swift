@@ -40,6 +40,15 @@ enum HotKeyPreset: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// 菜单栏动态展示用的短名称（如 `⌃V`）。
+    var shortTitle: String {
+        switch self {
+        case .controlV: return "⌃V"
+        case .optionSpace: return "⌥Space"
+        case .doubleRightOption: return "双击 Right ⌥"
+        }
+    }
+
     var detail: String {
         switch self {
         case .controlV: return "若终端里 ⌃V 用于翻页，可切回 ⌥Space"

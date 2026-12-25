@@ -25,19 +25,34 @@ extension AppModel {
 
     /// 当前可用网关列表：`app-config.json` 为优先来源，并兼容既有核心网关。
     var availableGateways: [GatewayConfigModel] {
-        var list = appConfig?.gateways ?? []
+        var list = (appConfig?.gateways ?? []).filter { GatewayPreferences.isEnabled("cfg:\($0.id)") }
         for item in gateways where !list.contains(where: { $0.id == item.id }) {
+            guard GatewayPreferences.isEnabled("cfg:\(item.id)") else { continue }
             list.append(GatewayConfigModel(
                 id: item.id, name: item.name, model: item.model, url: item.url,
                 isDefault: item.isDefault, requiresKey: item.requiresKey
             ))
+        }
+        // 本机探测在线的 Ollama / LM Studio / Magpie 作为免 Key 网关并入可选列表。
+        for local in localGatewayStatuses where local.online {
+            guard GatewayPreferences.isEnabled("local:\(local.id)") else { continue }
+            if !list.contains(where: { $0.id == local.id || $0.url == local.baseURL }) {
+                list.append(GatewayConfigModel(
+                    id: local.id, name: local.label,
+                    model: local.model.isEmpty ? "local-model" : local.model,
+                    url: local.baseURL, isDefault: false, requiresKey: false
+                ))
+            }
         }
         return list
     }
 
     /// 默认通道可选列表：网关列表在前，随后是外部 Agent（omp / pi / ...）。
     var availableChannels: [DispatchChannel] {
-        availableGateways.map { .gateway(id: $0.id) } + ExternalAgent.allCases.map { .agent($0) }
+        var list: [DispatchChannel] = []
+        list += availableGateways.map { .gateway(id: $0.id) }
+        list += ExternalAgent.allCases.map { .agent($0) }
+        return list
     }
 
     /// 通道展示名称（网关取配置名，Agent 取显示名）。
@@ -86,6 +101,27 @@ extension AppModel {
         case .agent(let agent):
             return isAgentAvailable(agent)
         }
+    }
+
+    /// 默认派发优先级：首个在线本机小模型网关（Ollama / LM Studio / Magpie）→
+    /// 用户配置的默认兼容网关 → omp / pi；用户显式选择的其他通道始终优先。
+    func effectiveDispatchChannel() -> DispatchChannel {
+        if selectedChannel != .agent(.ompACP) {
+            return selectedChannel
+        }
+        if let local = localGatewayStatuses.first(where: {
+            $0.online && GatewayPreferences.isEnabled(GatewayPreferences.localRowID($0.id))
+        }),
+           let gateway = availableGateways.first(where: { $0.id == local.id || $0.url == local.baseURL }) {
+            return .gateway(id: gateway.id)
+        }
+        if let fallback = availableGateways.first(where: { $0.isDefault }),
+           isChannelAvailable(.gateway(id: fallback.id)) {
+            return .gateway(id: fallback.id)
+        }
+        if isAgentAvailable(.ompACP) { return .agent(.ompACP) }
+        if isAgentAvailable(.piCLI) { return .agent(.piCLI) }
+        return selectedChannel
     }
 
     /// 行内切换本次派发通道（不强制改写默认配置，保持外部配置同步可控）。
@@ -220,7 +256,7 @@ extension AppModel {
             showToast("正在生成中，可按 Esc 停止")
             return
         }
-        let channel = selectedChannel
+        let channel = effectiveDispatchChannel()
         let userPrompt = composeDispatchUserPrompt(clip: clip, instruction: instruction)
         let redact = dispatchRedactEnabled
         let runID = UUID().uuidString
@@ -257,7 +293,8 @@ extension AppModel {
                 await self.runGatewayStream(
                     runId: runID, gateway: gateway, clip: clip,
                     userPrompt: userPrompt, systemPrompt: systemPrompt,
-                    original: original, redactBeforeSend: redact
+                    original: original, redactBeforeSend: redact,
+                    proxyURL: self.appConfig?.proxyUrl
                 )
             }
         case .agent(let agent):

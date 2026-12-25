@@ -11,10 +11,10 @@ use crate::native_store::{
     ListOptions, UpsertClip,
 };
 
-fn resolve_db_path(value: Option<String>) -> PathBuf {
+pub(crate) fn resolve_db_path(value: Option<String>) -> PathBuf {
     value.filter(|path| !path.trim().is_empty()).map(PathBuf::from).unwrap_or_else(default_native_db_path)
 }
-fn parse_req<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, String> {
+pub(crate) fn parse_req<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, String> {
     serde_json::from_value(value).map_err(|error| format!("invalid request: {error}"))
 }
 

@@ -1,59 +1,36 @@
 import SwiftUI
-import Combine
+import AppKit
 
-/// 设置中心按需弹层：添加兼容网关 / 配置 Keychain API Key / 编辑分组规则。
-enum SettingsModal: Identifiable {
-    case addGateway
-    case editKey(GatewayItem)
-    case editGroup(ClipGroup)
-    case addPreset
-    case editPreset(PromptPresetModel)
-
-    var id: String {
-        switch self {
-        case .addGateway: return "add-gateway"
-        case .editKey(let gateway): return "key-\(gateway.id)"
-        case .editGroup(let group): return "group-\(group.id)"
-        case .addPreset: return "add-preset"
-        case .editPreset(let preset): return "preset-\(preset.id)"
-        }
-    }
-}
-
-/// 设置与网关中心（940×540）：左栏 6 分组 + 右侧内容；事件与授权状态均实时来自真实服务。
+/// 设置中心（940×540）：Apple System Settings 风 4 组 9 项可收起侧栏 + 右侧内容；
+/// 侧栏折叠状态持久化到 `cf.settings.sidebarCollapsed`，授权状态实时来自真实服务。
 struct SettingsCenterView: View {
     @EnvironmentObject private var model: AppModel
     @State private var modal: SettingsModal?
+    @AppStorage("cf.settings.sidebarCollapsed") private var sidebarCollapsed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GlassWindowShell(blurRadius: model.blurPx) {
-            HStack(spacing: 0) {
-                sidebar
-                ScrollView(.vertical, showsIndicators: false) {
-                    Group {
-                        switch model.prefsTab {
-                        case .gateway:
-                            SettingsGatewaySection { modal = $0 }
-                        case .agents:
-                            SettingsAgentsSection { modal = $0 }
-                        case .sync:
-                            SettingsSyncSection()
-                        case .groups:
-                            SettingsGroupsSection { modal = $0 }
-                        case .general:
-                            SettingsGeneralSection()
-                        case .appearance:
-                            SettingsAppearanceSection()
-                        }
+            VStack(spacing: 0) {
+                AuxiliaryWindowHeader(
+                    title: model.prefsTab.title,
+                    sidebarCollapsed: sidebarCollapsed,
+                    onToggleSidebar: toggleSidebar
+                )
+                HStack(spacing: 0) {
+                    sidebar
+                    ScrollView(.vertical, showsIndicators: false) {
+                        sectionContent
+                            .padding(.horizontal, 26)
+                            .padding(.vertical, 22)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
-                    .padding(.horizontal, 26)
-                    .padding(.vertical, 22)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
+                .animation(reduceMotion ? nil : DesignTokens.ease, value: sidebarCollapsed)
             }
         }
         .overlay(alignment: .top) {
-            UndoToastBanner().padding(.top, 10)
+            UndoToastBanner().padding(.top, 48)
         }
         .overlay {
             SettingsModalLayer(modal: $modal)
@@ -66,300 +43,266 @@ struct SettingsCenterView: View {
         .onReceive(NotificationCenter.default.publisher(for: .cfOpenSettingsAgents)) { _ in
             model.prefsTab = .agents
         }
+        .onReceive(NotificationCenter.default.publisher(for: .cfToggleSettingsSidebar)) { _ in
+            toggleSidebar()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .cfAuxiliaryEscape)) { note in
+            guard let reply = note.userInfo?["reply"] as? AuxiliaryEscapeReply, modal != nil else { return }
+            modal = nil
+            reply.handled = true
+        }
     }
 
+    /// 右侧内容：4 组 9 项各自独立分区；网关 / 分组 / 模板通过弹层编辑。
+    @ViewBuilder
+    private var sectionContent: some View {
+        switch model.prefsTab {
+        case .general:
+            SettingsGeneralSection()
+        case .capture:
+            SettingsCaptureSection()
+        case .groups:
+            SettingsGroupsSection { modal = $0 }
+        case .permissions:
+            SettingsPermissionsSection()
+        case .privacy:
+            SettingsPrivacySection()
+        case .storage:
+            SettingsStorageSection()
+        case .appearance:
+            SettingsAppearanceSection()
+        case .gateway:
+            SettingsGatewaySection { modal = $0 }
+        case .agents:
+            SettingsAgentsSection { modal = $0 }
+        }
+    }
+
+    /// 切换并持久化侧栏折叠状态，尊重 reduceMotion。
+    private func toggleSidebar() {
+        withAnimation(reduceMotion ? nil : DesignTokens.ease) { sidebarCollapsed.toggle() }
+    }
+
+    /// 可收起侧栏：展开 220pt（分组头 + Squircle + 标题），收起 58pt（仅居中 Squircle）。
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            SectionLabel("偏好设置")
-                .padding(.horizontal, 10)
-                .padding(.top, 10)
-                .padding(.bottom, 6)
-
-            ForEach(PrefsTab.allCases) { tab in
-                SidebarItemButton(title: tab.title, isActive: model.prefsTab == tab) {
-                    model.prefsTab = tab
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 10)
-        .padding(.top, 14)
-        .frame(width: 196, alignment: .topLeading)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(CFColor.well)
-    }
-}
-
-// MARK: - 自定义弹层（避免系统 Sheet 浮在无框玻璃窗口上的视觉割裂）
-
-private struct SettingsModalLayer: View {
-    @Binding var modal: SettingsModal?
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    @State private var name = ""
-    @State private var modelName = ""
-    @State private var url = ""
-    @State private var apiKey = ""
-    @State private var rule = ""
-    @State private var presetId = ""
-    @State private var presetLabel = ""
-    @State private var presetDescription = ""
-    @State private var presetKind: PromptPresetKind = .optimize
-    @State private var presetSystemPrompt = ""
-    @State private var presetSupportsCustom = true
-
-    private var canSavePreset: Bool {
-        !presetId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !presetLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !presetSystemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    var body: some View {
-        if let current = modal {
-            ZStack {
-                Color.black.opacity(0.18)
-                    .ignoresSafeArea()
-                    .onTapGesture { modal = nil }
-                card(current)
-                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
-            }
-            .animation(reduceMotion ? nil : DesignTokens.ease, value: modal?.id)
-            .onAppear { populate(current) }
-            .onChange(of: modal?.id) { _, _ in
-                if let modal { populate(modal) }
-            }
-        }
-    }
-
-    private func card(_ current: SettingsModal) -> some View {
-        VStack(alignment: .leading, spacing: 13) {
-            Text(title(for: current))
-                .font(.cfSans(14, .semibold))
-                .tracking(-0.28)
-                .foregroundStyle(CFColor.ink)
-
-            switch current {
-            case .addGateway:
-                ModalField(label: "网关名称", text: $name, placeholder: "例如：DeepSeek · 生产")
-                ModalField(label: "模型 ID", text: $modelName, placeholder: "custom")
-                ModalField(label: "Base URL", text: $url, placeholder: "https://")
-                ModalField(label: "API Key（写入 Keychain，可留空）", text: $apiKey, secure: true)
-                actions {
-                    CFButton("取消", kind: .ghost) { modal = nil }
-                    CFButton("添加网关", kind: .primary) {
-                        _ = model.addGateway(name: name, model: modelName, url: url, apiKey: apiKey)
-                        modal = nil
-                    }
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .opacity(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
-                }
-            case .editKey(let gateway):
-                Text("当前状态：\(model.keychainHasKey(gateway.id) ? "Keychain 已托管" : "未配置（磁盘零明文）")")
-                    .font(.cfSans(11.5))
-                    .foregroundStyle(CFColor.ink2)
-                ModalField(label: "API Key", text: $apiKey, secure: true, placeholder: "粘贴后将仅写入 macOS Keychain")
-                actions {
-                    CFButton("取消", kind: .ghost) { modal = nil }
-                    if model.keychainHasKey(gateway.id) {
-                        CFButton("清除 Key", kind: .ghost) {
-                            _ = model.clearGatewayAPIKey(for: gateway.id)
-                            modal = nil
+        ScrollView(.vertical, showsIndicators: false) {
+            if sidebarCollapsed {
+                VStack(spacing: 4) {
+                    ForEach(PrefsGroup.allCases) { group in
+                        if group != .clipboard {
+                            Rectangle()
+                                .fill(CFColor.hairline)
+                                .frame(width: 26, height: 0.5)
+                                .padding(.vertical, 2)
                         }
-                    }
-                    CFButton("保存到 Keychain", kind: .primary) {
-                        _ = model.saveGatewayAPIKey(apiKey, for: gateway.id)
-                        modal = nil
-                    }
-                    .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .opacity(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
-                }
-            case .editGroup(let group):
-                ModalField(label: "分组名称", text: $name, placeholder: "分组名")
-                ModalField(label: "自动规则", text: $rule, placeholder: "例如：来源 Cursor / Slack / Mail")
-                actions {
-                    CFButton("取消", kind: .ghost) { modal = nil }
-                    CFButton("保存", kind: .primary) {
-                        model.updateGroup(id: group.id, name: name, rule: rule)
-                        modal = nil
-                    }
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .opacity(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
-                }
-            case .addPreset, .editPreset:
-                ModalField(
-                    label: "预设 ID（创建后不可修改）",
-                    text: $presetId,
-                    placeholder: "小写英文 / 数字 / 下划线",
-                    disabled: !isNewPreset(current)
-                )
-                ModalField(label: "显示名称", text: $presetLabel, placeholder: "例如：周报润色")
-                ModalField(label: "一句话说明", text: $presetDescription, placeholder: "列表里展示的用途说明")
-                HStack(alignment: .bottom, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        SectionLabel("类别")
-                        Picker("", selection: $presetKind) {
-                            ForEach(PromptPresetKind.allCases, id: \.self) { kind in
-                                Text(kind.title).tag(kind)
+                        ForEach(group.tabs) { tab in
+                            SettingsSidebarRow(tab: tab, isActive: model.prefsTab == tab, collapsed: true) {
+                                model.prefsTab = tab
                             }
                         }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                        .frame(width: 206)
-                    }
-                    Spacer(minLength: 0)
-                    VStack(alignment: .leading, spacing: 5) {
-                        SectionLabel("接受补充要求")
-                        TogglePill(isOn: $presetSupportsCustom)
                     }
                 }
-                VStack(alignment: .leading, spacing: 5) {
-                    SectionLabel("SYSTEM PROMPT")
-                    TextEditor(text: $presetSystemPrompt)
-                        .font(.cfSans(12))
-                        .foregroundStyle(CFColor.ink)
-                        .scrollContentBackground(.hidden)
-                        .padding(8)
-                        .frame(height: 126)
-                        .background {
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(CFColor.well)
-                        }
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .strokeBorder(CFColor.hairline, lineWidth: 0.5)
-                                .allowsHitTesting(false)
-                        }
-                }
-                actions {
-                    CFButton("取消", kind: .ghost) { modal = nil }
-                    CFButton("保存模板", kind: .primary) {
-                        let preset = PromptPresetModel(
-                            id: presetId.trimmingCharacters(in: .whitespacesAndNewlines),
-                            label: presetLabel.trimmingCharacters(in: .whitespacesAndNewlines),
-                            description: presetDescription.trimmingCharacters(in: .whitespacesAndNewlines),
-                            kind: presetKind,
-                            systemPrompt: presetSystemPrompt.trimmingCharacters(in: .whitespacesAndNewlines),
-                            supportsCustomInstruction: presetSupportsCustom
-                        )
-                        if model.savePromptPreset(preset) {
-                            modal = nil
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+            } else {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(PrefsGroup.allCases) { group in
+                        Text(group.title)
+                            .font(.cfSans(10.5, .semibold))
+                            .foregroundStyle(CFColor.ink3)
+                            .lineLimit(1)
+                            .padding(.horizontal, 10)
+                            .padding(.top, group == .clipboard ? 8 : 14)
+                            .padding(.bottom, 4)
+                        ForEach(group.tabs) { tab in
+                            SettingsSidebarRow(tab: tab, isActive: model.prefsTab == tab, collapsed: false) {
+                                model.prefsTab = tab
+                            }
                         }
                     }
-                    .disabled(!canSavePreset)
-                    .opacity(canSavePreset ? 1 : 0.5)
                 }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 12)
             }
         }
-        .padding(18)
-        .frame(width: modalWidth(current), alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: DesignTokens.rCard, style: .continuous)
-                .fill(CFColor.elevated)
-                .shadow(color: CFColor.shadowWinAmbient, radius: 20, x: 0, y: 12)
-                .shadow(color: CFColor.shadowWinNear, radius: 4, x: 0, y: 2)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: DesignTokens.rCard, style: .continuous)
-                .strokeBorder(CFColor.hairline, lineWidth: 0.5)
+        .frame(width: sidebarCollapsed ? 58 : 220, alignment: .top)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(CFColor.well)
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(CFColor.hairline)
+                .frame(width: 0.5)
                 .allowsHitTesting(false)
         }
-    }
-
-    private func title(for modal: SettingsModal) -> String {
-        switch modal {
-        case .addGateway: return "添加兼容网关"
-        case .editKey(let gateway): return "配置 \(gateway.name) 的 API Key"
-        case .editGroup: return "编辑分组与规则"
-        case .addPreset: return "新建提示词模板"
-        case .editPreset(let preset): return "编辑模板「\(preset.label)」"
-        }
-    }
-
-    private func isNewPreset(_ modal: SettingsModal) -> Bool {
-        if case .addPreset = modal { return true }
-        return false
-    }
-
-    private func modalWidth(_ modal: SettingsModal) -> CGFloat {
-        switch modal {
-        case .addPreset, .editPreset: return 390
-        default: return 340
-        }
-    }
-
-    private func actions<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 6) {
-            Spacer(minLength: 0)
-            content()
-        }
-        .padding(.top, 2)
-    }
-
-    private func populate(_ modal: SettingsModal) {
-        switch modal {
-        case .addGateway:
-            name = ""
-            modelName = ""
-            url = "https://"
-            apiKey = ""
-            rule = ""
-        case .editKey:
-            apiKey = ""
-        case .editGroup(let group):
-            name = group.name
-            rule = group.rule
-        case .addPreset:
-            presetId = "custom_\(UUID().uuidString.prefix(8).lowercased())"
-            presetLabel = ""
-            presetDescription = ""
-            presetKind = .optimize
-            presetSystemPrompt = ""
-            presetSupportsCustom = true
-        case .editPreset(let preset):
-            presetId = preset.id
-            presetLabel = preset.label
-            presetDescription = preset.description
-            presetKind = preset.kind
-            presetSystemPrompt = preset.systemPrompt
-            presetSupportsCustom = preset.supportsCustomInstruction
-        }
+        .clipped()
     }
 }
 
-private struct ModalField: View {
-    let label: String
-    @Binding var text: String
-    var secure: Bool = false
-    var placeholder: String = ""
-    var disabled: Bool = false
+// MARK: - 辅助窗口统一头栏（Settings / Notes 共用）
+
+/// 辅助窗口头栏：40pt 高，含 WindowDragHandle、极简关闭按钮、侧栏折叠按钮与居中标题。
+/// 关闭按钮调用 `.cfCloseAuxiliaryWindow`，由 PanelManager 安全 orderOut 并恢复主面板。
+struct AuxiliaryWindowHeader: View {
+    let title: String
+    let sidebarCollapsed: Bool
+    let onToggleSidebar: () -> Void
+
+    @State private var hostWindow: NSWindow?
+    @State private var closeHovered = false
+    @State private var toggleHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            SectionLabel(label)
-            Group {
-                if secure {
-                    SecureField("", text: $text)
-                } else {
-                    TextField("", text: $text, prompt: Text(placeholder).foregroundColor(CFColor.ink3))
-                }
+        ZStack {
+            Text(title)
+                .font(.cfSans(13, .semibold))
+                .foregroundStyle(CFColor.ink)
+                .lineLimit(1)
+                .padding(.horizontal, 84)
+            HStack(spacing: 4) {
+                closeButton
+                sidebarToggleButton
+                Spacer(minLength: 0)
             }
-            .textFieldStyle(.plain)
-            .font(.cfSans(12.5))
-            .foregroundStyle(CFColor.ink)
-            .padding(.horizontal, 10)
-            .frame(height: 32)
-            .background {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(CFColor.well)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(CFColor.hairline, lineWidth: 0.5)
-                    .allowsHitTesting(false)
-            }
-            .disabled(disabled)
-            .opacity(disabled ? 0.65 : 1)
+            .padding(.leading, 10)
         }
+        .frame(height: 40)
+        .frame(maxWidth: .infinity)
+        .background {
+            ZStack {
+                WindowDragHandle()
+                WindowReader { hostWindow = $0 }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(CFColor.hairline)
+                .frame(height: 0.5)
+                .allowsHitTesting(false)
+        }
+        .animation(reduceMotion ? nil : DesignTokens.easeFast, value: closeHovered)
+        .animation(reduceMotion ? nil : DesignTokens.easeFast, value: toggleHovered)
+    }
+
+    /// Apple 风克制关闭圆点：红灰 12pt，hover 显示 xmark。
+    private var closeButton: some View {
+        Button {
+            NotificationCenter.default.post(name: .cfCloseAuxiliaryWindow, object: hostWindow)
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(closeHovered ? Color(red: 1.0, green: 0.36, blue: 0.33) : CFColor.ink3.opacity(0.30))
+                    .frame(width: 12, height: 12)
+                Image(systemName: "xmark")
+                    .font(.system(size: 6.5, weight: .bold))
+                    .foregroundStyle(Color.white)
+                    .opacity(closeHovered ? 1 : 0)
+            }
+            .frame(width: 26, height: 26)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(NoChromeButtonStyle())
+        .onHover { closeHovered = $0 }
+        .help("关闭 ⌘W / Esc")
+    }
+
+    /// 侧栏折叠按钮（sidebar.left），与 ⌘⇧S 共用同一状态。
+    private var sidebarToggleButton: some View {
+        Button(action: onToggleSidebar) {
+            Image(systemName: "sidebar.left")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(toggleHovered ? CFColor.ink : CFColor.ink2)
+                .frame(width: 26, height: 26)
+                .background {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(toggleHovered ? CFColor.hover : Color.clear)
+                }
+        }
+        .buttonStyle(NoChromeButtonStyle())
+        .onHover { toggleHovered = $0 }
+        .help("收起/展开侧栏 ⌘⇧S")
+    }
+}
+
+/// 读取宿主 NSWindow（供关闭按钮精确指定目标窗口），不拦截点击。
+private struct WindowReader: NSViewRepresentable {
+    let onWindow: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> WindowProbeView {
+        let view = WindowProbeView()
+        view.onWindowChange = onWindow
+        return view
+    }
+
+    func updateNSView(_ nsView: WindowProbeView, context: Context) {
+        nsView.onWindowChange = onWindow
+    }
+
+    final class WindowProbeView: NSView {
+        var onWindowChange: ((NSWindow?) -> Void)?
+        private weak var lastWindow: NSWindow?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window !== lastWindow else { return }
+            lastWindow = window
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.onWindowChange?(self.window)
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
+// MARK: - 侧栏条目
+
+/// 设置侧栏条目：展开态为彩色 Squircle + 标题；收起态仅居中 Squircle，hover 提示标题。
+private struct SettingsSidebarRow: View {
+    let tab: PrefsTab
+    let isActive: Bool
+    let collapsed: Bool
+    let onSelect: () -> Void
+
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: onSelect) {
+            if collapsed {
+                SquircleIconBadge(symbol: tab.icon, tint: tab.tint, size: 22)
+                    .frame(width: 34, height: 34)
+                    .background {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(isActive ? CFColor.elevated : (hovering ? CFColor.hover : Color.clear))
+                            .shadow(color: isActive ? CFColor.shadowSoft : .clear, radius: 4, x: 0, y: 2)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+            } else {
+                HStack(spacing: 8) {
+                    SquircleIconBadge(symbol: tab.icon, tint: tab.tint, size: 22)
+                    Text(tab.title)
+                        .font(.cfSans(12.5, isActive ? .semibold : .medium))
+                        .foregroundStyle(isActive ? CFColor.ink : CFColor.ink2)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 32)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(isActive ? CFColor.elevated : (hovering ? CFColor.hover : Color.clear))
+                        .shadow(color: isActive ? CFColor.shadowSoft : .clear, radius: 4, x: 0, y: 2)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            }
+        }
+        .buttonStyle(NoChromeButtonStyle())
+        .onHover { hovering = $0 }
+        .animation(reduceMotion ? nil : DesignTokens.easeFast, value: hovering)
+        .help(tab.title)
     }
 }

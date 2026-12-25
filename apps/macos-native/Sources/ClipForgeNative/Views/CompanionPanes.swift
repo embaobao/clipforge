@@ -66,6 +66,10 @@ struct CompanionEditPane: View {
             editorFocused = false
             model.isNoteEditing = false
         }
+        .onReceive(NotificationCenter.default.publisher(for: .cfBeginNoteEditing)) { _ in
+            editorFocused = false
+            DispatchQueue.main.async { editorFocused = true }
+        }
         .onDisappear {
             commit(showToast: false)
             model.isNoteEditing = false

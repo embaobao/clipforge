@@ -4,18 +4,40 @@ import SwiftUI
 /// 左栏展示真实 EventKit 授权圆点；Todo 勾销经 RemindersSync 双向同步提醒事项，正文按需同步备忘录。
 struct NotesCenterView: View {
     @EnvironmentObject private var model: AppModel
+    @AppStorage("cf.notes.sidebarCollapsed") private var sidebarCollapsed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GlassWindowShell(blurRadius: model.blurPx) {
-            HStack(spacing: 0) {
-                sidebar
-                notesMid
-                editor
+            VStack(spacing: 0) {
+                AuxiliaryWindowHeader(
+                    title: "随记与 Todo",
+                    sidebarCollapsed: sidebarCollapsed,
+                    onToggleSidebar: toggleSidebar
+                )
+                HStack(spacing: 0) {
+                    sidebar
+                        .frame(width: sidebarCollapsed ? 0 : 196, alignment: .leading)
+                        .clipped()
+                        .opacity(sidebarCollapsed ? 0 : 1)
+                        .allowsHitTesting(!sidebarCollapsed)
+                    notesMid
+                    editor
+                }
             }
         }
         .overlay(alignment: .top) {
-            UndoToastBanner().padding(.top, 10)
+            UndoToastBanner().padding(.top, 48)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .cfToggleNotesSidebar)) { _ in
+            toggleSidebar()
+        }
+        .animation(reduceMotion ? nil : DesignTokens.ease, value: sidebarCollapsed)
+    }
+
+    /// 切换并持久化随记侧栏折叠状态，尊重 reduceMotion。
+    private func toggleSidebar() {
+        withAnimation(reduceMotion ? nil : DesignTokens.ease) { sidebarCollapsed.toggle() }
     }
 
     // MARK: - 左栏（196pt）

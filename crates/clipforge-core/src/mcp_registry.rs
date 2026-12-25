@@ -13,10 +13,12 @@ use crate::app_config::{
     upsert_gateway, upsert_group, GroupConfig, GatewayConfig,
 };
 use crate::output_guard::validate_output;
+use crate::platform_ops::{cache_lookup, doctor_value, log_recent_value, prepare_translation};
 use crate::presets::{
     build_messages, effective_max_chars, PromptPreset,
 };
 use crate::skills_scan::{install_skills_as_templates, scan_skills};
+use crate::translate_pipeline::default_local_gateways;
 
 /// MCP 工具规格（camelCase 序列化）；`version` 随 crate 版本号。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +53,54 @@ fn build_tool_specs() -> Vec<McpToolSpec> {
     let empty = || object_schema(json!({}), &[]);
     let strings = || json!({ "type": "array", "items": { "type": "string" } });
     vec![
+        spec("clipf.list", "列出最近剪贴板条目（支持 limit/offset/favoriteOnly/tag）",
+            object_schema(json!({
+                "limit": { "type": "integer" },
+                "offset": { "type": "integer" },
+                "favoriteOnly": { "type": "boolean" },
+                "tag": { "type": "string" }
+            }), &[])),
+        spec("clipf.search", "全局优先检索剪贴板（支持 query/tag/priorityFavorite/limit）",
+            object_schema(json!({
+                "query": { "type": "string" },
+                "tag": { "type": "string" },
+                "priorityFavorite": { "type": "boolean" },
+                "limit": { "type": "integer" },
+                "offset": { "type": "integer" }
+            }), &["query"])),
+        spec("clipf.get", "按 id 读取完整剪贴板条目",
+            object_schema(json!({ "id": { "type": "string" } }), &["id"])),
+        spec("clipf.capture", "写入新剪贴板条目（按内容哈希去重，支持 html/rtf/filePaths）",
+            object_schema(json!({
+                "content": { "type": "string" },
+                "kind": { "type": "string" },
+                "title": { "type": "string" },
+                "appName": { "type": "string" },
+                "tags": strings(),
+                "url": { "type": "string" },
+                "note": { "type": "string" },
+                "html": { "type": "string" },
+                "rtf": { "type": "string" },
+                "filePaths": strings(),
+                "imageFile": { "type": "string" }
+            }), &["content"])),
+        spec("clipf.update", "更新剪贴板条目正文/收藏/标签/备注",
+            object_schema(json!({
+                "id": { "type": "string" },
+                "content": { "type": "string" },
+                "favorite": { "type": "boolean" },
+                "tags": strings(),
+                "note": { "type": "string" }
+            }), &["id"])),
+        spec("clipf.delete", "软删剪贴板条目至回收站（收藏受保护）",
+            object_schema(json!({ "id": { "type": "string" } }), &["id"])),
+        spec("clipf.copy", "读取条目纯文本/富文本供写回并递增 copy_count",
+            object_schema(json!({ "id": { "type": "string" } }), &["id"])),
+        spec("clipf.merge", "按 id 列表合并拼接成新条目",
+            object_schema(json!({
+                "ids": strings(),
+                "separator": { "type": "string" }
+            }), &["ids"])),
         spec("clipforge.config.get", "读取统一配置与合并后的提示词预设", empty()),
         spec("clipforge.config.patch", "按顶层字段补丁更新统一配置并原子落盘",
             object_schema(json!({ "patch": { "type": "object" } }), &[])),
@@ -105,6 +155,37 @@ fn build_tool_specs() -> Vec<McpToolSpec> {
             }), &[])),
         spec("clipforge.skills.scan", "扫描本地 Skills 目录（深度 ≤2）",
             object_schema(json!({ "extraRoots": strings() }), &[])),
+        spec("clipforge.llm.local_gateways", "列出内置本地 OpenAI 兼容网关（Ollama / LM Studio / Magpie）",
+            empty()),
+        spec("clipforge.logs.recent", "倒序读取最近审计日志并返回 p50/p95 统计",
+            object_schema(json!({
+                "limit": { "type": "integer" },
+                "plugin": { "type": "string" },
+                "logDir": { "type": "string" }
+            }), &[])),
+        spec("clipforge.plugins.doctor", "能力插件体检：启用态、已配置网关数、权限提示与关联 MCP 工具数",
+            empty()),
+        spec("clipforge.translate.cache_lookup", "查询翻译缓存（按 key 或 text+model+targetLang 计算键）",
+            object_schema(json!({
+                "key": { "type": "string" },
+                "text": { "type": "string" },
+                "model": { "type": "string" },
+                "targetLang": { "type": "string" },
+                "translateCodeComments": { "type": "boolean" },
+                "ttlDays": { "type": "integer" },
+                "dbPath": { "type": "string" }
+            }), &[])),
+        spec("clipforge.translate.prepare", "翻译准备：策略判定 + 遮罩 + 防注入包裹 + 缓存键 + 查缓存",
+            object_schema(json!({
+                "text": { "type": "string" },
+                "policy": { "type": "object" },
+                "targetLang": { "type": "string" },
+                "model": { "type": "string" },
+                "translateCodeComments": { "type": "boolean" },
+                "cacheTtlDays": { "type": "integer" },
+                "dbPath": { "type": "string" },
+                "useCache": { "type": "boolean" }
+            }), &["text"])),
     ]
 }
 
@@ -230,6 +311,25 @@ pub fn dispatch_tool(config_path: &Path, name: &str, args: &Value) -> Result<Val
                 object.insert("installed".to_string(), json!(installed));
             }
             Ok(value)
+        }
+        "clipforge.llm.local_gateways" => {
+            Ok(json!({ "ok": true, "gateways": default_local_gateways() }))
+        }
+        "clipforge.logs.recent" => log_recent_value(args),
+        "clipforge.plugins.doctor" => {
+            let cfg = load_app_config(config_path);
+            Ok(doctor_value(&cfg))
+        }
+        "clipforge.translate.cache_lookup" => {
+            let ttl = load_app_config(config_path).translate.cache_ttl_days;
+            cache_lookup(args, ttl)
+        }
+        "clipforge.translate.prepare" => {
+            let ttl = load_app_config(config_path).translate.cache_ttl_days;
+            prepare_translation(args, ttl)
+        }
+        name if name.starts_with("clipf.") => {
+            crate::mcp_clip_tools::dispatch_clip_tool(config_path, name, args)
         }
         other => Err(format!("unknown tool: {other}")),
     }

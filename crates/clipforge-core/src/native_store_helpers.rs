@@ -2,6 +2,8 @@
 //! 分组列迁移与优先级命中判断；供 `native_store` 复用，保持主存储文件精简。
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, Connection};
+use serde::Deserialize;
+use serde_json::Value as JsonValue;
 use crate::native_store::{ListOptions, NativeClip};
 use crate::store::split_cjk_chars;
 
@@ -43,6 +45,83 @@ pub(crate) fn normalize_tags(tags: &[String]) -> Vec<String> {
 
 pub(crate) fn encode_tags(tags: &[String]) -> String {
     serde_json::to_string(tags).unwrap_or_else(|_| "[]".to_string())
+}
+
+/// 归一化字符串列表（去空白、去重、保序），用于 `file_paths` 等 JSON 数组列。
+pub(crate) fn normalize_string_list(items: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for item in items {
+        let trimmed = item.trim();
+        if !trimmed.is_empty() && !out.iter().any(|existing| existing == trimmed) {
+            out.push(trimmed.to_string());
+        }
+    }
+    out
+}
+
+/// 把字符串列表编码为 JSON 数组文本，写入 SQLite TEXT 列。
+pub(crate) fn encode_json_list(items: &[String]) -> String {
+    serde_json::to_string(items).unwrap_or_else(|_| "[]".to_string())
+}
+
+/// 解析 SQLite 中的 JSON 数组文本；NULL、空串或损坏内容安全回退为空数组。
+pub(crate) fn decode_json_list(raw: Option<String>) -> Vec<String> {
+    raw.filter(|text| !text.trim().is_empty())
+        .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+        .unwrap_or_default()
+}
+
+/// 导入 JSON 时使用的宽松条目结构：缺省字段走默认值，未知字段忽略。
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub(crate) struct ImportClip {
+    pub(crate) id: String,
+    pub(crate) content: String,
+    pub(crate) kind: String,
+    pub(crate) title: String,
+    pub(crate) app_name: String,
+    #[serde(deserialize_with = "decode_import_tags")]
+    pub(crate) tags: Vec<String>,
+    pub(crate) favorite: bool,
+    pub(crate) copy_count: i64,
+    pub(crate) created_at: i64,
+    pub(crate) last_seen_at: i64,
+    pub(crate) url: Option<String>,
+    pub(crate) note: String,
+    pub(crate) is_sensitive: bool,
+    pub(crate) image_file: Option<String>,
+    pub(crate) html: Option<String>,
+    pub(crate) rtf: Option<String>,
+    pub(crate) file_paths: Vec<String>,
+    pub(crate) group_id: Option<String>,
+}
+
+fn decode_import_tags<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    let value = Option::<JsonValue>::deserialize(deserializer)?;
+    Ok(match value {
+        Some(JsonValue::Array(items)) => items
+            .into_iter()
+            .filter_map(|item| item.as_str().map(|text| text.trim().to_string()))
+            .filter(|tag| !tag.is_empty())
+            .collect(),
+        Some(JsonValue::String(text)) => decode_tags(&text),
+        _ => Vec::new(),
+    })
+}
+
+/// 毫秒时间戳转 UTC 日期 `YYYY-MM-DD`（零依赖 civil_from_days 算法），用于备份文件名。
+pub(crate) fn utc_date_string(ms: i64) -> String {
+    let days = ms.div_euclid(86_400_000) + 719_468;
+    let era = if days >= 0 { days } else { days - 146_096 } / 146_097;
+    let doe = days - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 pub(crate) fn decode_tags(raw: &str) -> Vec<String> {

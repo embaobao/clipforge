@@ -11,8 +11,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value as JsonValue;
 pub use crate::native_store_helpers::auto_tags;
 use crate::native_store_helpers::{
-    decode_tags, encode_tags, ensure_group_column, escape_like, fts_ids, normalize_tags,
-    priority_hit, ranking_sql, split_query, tag_filter_sql, truncate_chars,
+    decode_json_list, decode_tags, encode_json_list, encode_tags, ensure_group_column,
+    escape_like, fts_ids, normalize_string_list, normalize_tags, priority_hit, ranking_sql,
+    split_query, tag_filter_sql, truncate_chars,
 };
 use crate::store::split_cjk_chars;
 /// 写入或去重更新剪贴板条目的请求（缺省字段由 `upsert_clip` 自动归一化）。
@@ -25,6 +26,10 @@ pub struct UpsertClip {
     #[serde(default)] pub note: Option<String>, #[serde(default)] pub is_sensitive: Option<bool>,
     #[serde(default)] pub image_file: Option<String>,
     #[serde(default, deserialize_with = "de_tags")] pub tags: Vec<String>,
+    #[serde(default)] pub html: Option<String>, #[serde(default)] pub rtf: Option<String>,
+    #[serde(default)] pub file_paths: Vec<String>,
+    /// 来源 App 的 bundle id；当前仅接收以兼容老客户端，未知字段自动忽略。
+    #[serde(default)] pub source_bundle_id: Option<String>,
 }
 /// 精简剪贴板条目（序列化统一 camelCase，供 Swift FFI 直接消费）。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +40,9 @@ pub struct NativeClip {
     pub note: String, pub is_sensitive: bool, pub image_file: Option<String>,
     #[serde(default)] pub group_id: Option<String>,
     #[serde(default)] pub in_priority_group: bool,
+    #[serde(default)] pub html: Option<String>,
+    #[serde(default)] pub rtf: Option<String>,
+    #[serde(default)] pub file_paths: Vec<String>,
 }
 /// 初始化 + 一次性迁移的报告。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,16 +53,16 @@ pub struct InitReport { pub imported: usize, pub total: usize, pub favorites: us
 #[serde(rename_all = "camelCase")]
 pub struct DeleteOutcome { pub deleted: bool, pub reason: String }
 const SCHEMA_SQL: &str = "
-CREATE TABLE IF NOT EXISTS clips (id TEXT PRIMARY KEY, content TEXT NOT NULL, content_hash TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, title TEXT NOT NULL, app_name TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]', favorite INTEGER NOT NULL DEFAULT 0, copy_count INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, url TEXT, note TEXT NOT NULL DEFAULT '', is_sensitive INTEGER NOT NULL DEFAULT 0, image_file TEXT, group_id TEXT, deleted_at INTEGER);
+CREATE TABLE IF NOT EXISTS clips (id TEXT PRIMARY KEY, content TEXT NOT NULL, content_hash TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, title TEXT NOT NULL, app_name TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]', favorite INTEGER NOT NULL DEFAULT 0, copy_count INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, url TEXT, note TEXT NOT NULL DEFAULT '', is_sensitive INTEGER NOT NULL DEFAULT 0, image_file TEXT, group_id TEXT, deleted_at INTEGER, html TEXT, rtf TEXT, file_paths TEXT, mime_types TEXT);
 CREATE INDEX IF NOT EXISTS idx_nclips_recent ON clips(deleted_at, last_seen_at DESC);
 CREATE INDEX IF NOT EXISTS idx_nclips_fav ON clips(favorite DESC, last_seen_at DESC);
 CREATE VIRTUAL TABLE IF NOT EXISTS clips_fts USING fts5(id UNINDEXED, content, title, app_name, tags, note);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ";
-const CLIP_COLS: &str = "id, content, kind, title, app_name, tags, favorite, copy_count, created_at, last_seen_at, url, note, is_sensitive, image_file, group_id";
+pub(crate) const CLIP_COLS: &str = "id, content, kind, title, app_name, tags, favorite, copy_count, created_at, last_seen_at, url, note, is_sensitive, image_file, group_id, html, rtf, file_paths";
 const MAX_FTS_CONTENT: usize = 16_384;
 const MAX_FTS_META: usize = 4_096;
-fn sql_err(error: rusqlite::Error) -> String { error.to_string() }
+pub(crate) fn sql_err(error: rusqlite::Error) -> String { error.to_string() }
 /// 解析标签输入：兼容数组、逗号/空格分隔字符串与缺省/`null`。
 pub(crate) fn de_tags<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
     let split = |text: &str| text.split(|ch: char| ch == ',' || ch == '，' || ch.is_whitespace())
@@ -140,15 +148,16 @@ pub fn derive_title(title: &str, content: &str, kind: &str, image_file: Option<&
     }
     match kind { "IMAGE" => "图片".into(), "FILE" => "附件".into(), _ => "空文本".into() }
 }
-fn open_db(path: &Path) -> Result<Connection, String> {
+pub(crate) fn open_db(path: &Path) -> Result<Connection, String> {
     if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) { fs::create_dir_all(parent).map_err(|e| format!("create db dir failed: {e}"))?; }
     let conn = Connection::open(path).map_err(|e| format!("open native db failed: {e}"))?;
     conn.busy_timeout(std::time::Duration::from_millis(3000)).ok();
     conn.execute_batch(SCHEMA_SQL).map_err(|e| format!("init native schema failed: {e}"))?;
     ensure_group_column(&conn)?;
+    crate::native_store_extra::ensure_extra_columns(&conn)?;
     Ok(conn)
 }
-fn map_clip(row: &Row<'_>) -> rusqlite::Result<NativeClip> {
+pub(crate) fn map_clip(row: &Row<'_>) -> rusqlite::Result<NativeClip> {
     let tags: String = row.get(5)?;
     Ok(NativeClip {
         id: row.get(0)?, content: row.get(1)?, kind: row.get(2)?, title: row.get(3)?, app_name: row.get(4)?,
@@ -156,9 +165,10 @@ fn map_clip(row: &Row<'_>) -> rusqlite::Result<NativeClip> {
         created_at: row.get(8)?, last_seen_at: row.get(9)?, url: row.get(10)?, note: row.get(11)?,
         is_sensitive: row.get::<_, i64>(12)? != 0, image_file: row.get(13)?,
         group_id: row.get(14)?, in_priority_group: false,
+        html: row.get(15)?, rtf: row.get(16)?, file_paths: decode_json_list(row.get(17)?),
     })
 }
-fn get_clip(conn: &Connection, id: &str) -> Result<Option<NativeClip>, String> {
+pub(crate) fn get_clip(conn: &Connection, id: &str) -> Result<Option<NativeClip>, String> {
     conn.query_row(&format!("SELECT {CLIP_COLS} FROM clips WHERE id = ?1 AND deleted_at IS NULL"), params![id], map_clip)
         .optional().map_err(sql_err)
 }
@@ -174,7 +184,7 @@ fn meta_set(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
     conn.execute("INSERT INTO meta(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![key, value]).map_err(sql_err)?;
     Ok(())
 }
-fn fts_put(conn: &Connection, clip: &NativeClip) -> Result<(), String> {
+pub(crate) fn fts_put(conn: &Connection, clip: &NativeClip) -> Result<(), String> {
     conn.execute("DELETE FROM clips_fts WHERE id = ?1", params![clip.id]).map_err(sql_err)?;
     let content = split_cjk_chars(&truncate_chars(&clip.content, MAX_FTS_CONTENT));
     let title = split_cjk_chars(&truncate_chars(&clip.title, MAX_FTS_META));
@@ -254,7 +264,7 @@ fn import_legacy(tx: &Transaction<'_>, legacy: &Connection) -> Result<usize, Str
         ).map_err(sql_err)?;
         if inserted > 0 {
             imported += 1;
-            let clip = NativeClip { id, content, kind, title, app_name, tags, favorite, copy_count, created_at, last_seen_at, url, note, is_sensitive, image_file, group_id: None, in_priority_group: false };
+            let clip = NativeClip { id, content, kind, title, app_name, tags, favorite, copy_count, created_at, last_seen_at, url, note, is_sensitive, image_file, group_id: None, in_priority_group: false, html: None, rtf: None, file_paths: Vec::new() };
             fts_put(tx, &clip)?;
         }
     }
@@ -287,6 +297,10 @@ pub fn upsert_clip(db_path: &Path, req: UpsertClip) -> Result<(NativeClip, bool)
     let conn = open_db(db_path)?;
     let content = req.content;
     let image_file = req.image_file.map(|file| file.trim().to_string()).filter(|file| !file.is_empty());
+    let html = req.html.map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+    let rtf = req.rtf.map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+    let file_paths = normalize_string_list(&req.file_paths);
+    let file_paths_json = encode_json_list(&file_paths);
     if content.trim().is_empty() && image_file.is_none() { return Err("content 不能为空".into()); }
     let hash = if content.trim().is_empty() { compute_hash(&format!("attachment:{}", image_file.as_deref().unwrap_or_default())) } else { compute_hash(&content) };
     let now = now_ms();
@@ -294,7 +308,10 @@ pub fn upsert_clip(db_path: &Path, req: UpsertClip) -> Result<(NativeClip, bool)
         .optional().map_err(sql_err)?;
     let tx = conn.unchecked_transaction().map_err(sql_err)?;
     if let Some(id) = existing_id {
-        tx.execute("UPDATE clips SET last_seen_at = ?1, copy_count = copy_count + 1, deleted_at = NULL WHERE id = ?2", params![now, id]).map_err(sql_err)?;
+        tx.execute(
+            "UPDATE clips SET last_seen_at = ?1, copy_count = copy_count + 1, deleted_at = NULL, html = COALESCE(?2, html), rtf = COALESCE(?3, rtf), file_paths = CASE WHEN ?4 = '[]' THEN file_paths ELSE ?4 END WHERE id = ?5",
+            params![now, html, rtf, file_paths_json, id],
+        ).map_err(sql_err)?;
         let clip = get_clip(&tx, &id)?.ok_or_else(|| "clip vanished during upsert".to_string())?;
         fts_put(&tx, &clip)?; tx.commit().map_err(sql_err)?;
         return Ok((clip, false));
@@ -306,11 +323,11 @@ pub fn upsert_clip(db_path: &Path, req: UpsertClip) -> Result<(NativeClip, bool)
         id: format!("{}-{}", now, &hash[..12.min(hash.len())]), content, kind, title, app_name, tags,
         favorite: false, copy_count: 1, created_at: now, last_seen_at: now,
         url, note: req.note.unwrap_or_default(), is_sensitive: req.is_sensitive.unwrap_or(false), image_file,
-        group_id: None, in_priority_group: false,
+        group_id: None, in_priority_group: false, html, rtf, file_paths,
     };
     tx.execute(
-        "INSERT INTO clips (id, content, content_hash, kind, title, app_name, tags, favorite, copy_count, created_at, last_seen_at, url, note, is_sensitive, image_file) VALUES (?1,?2,?3,?4,?5,?6,?7,0,?8,?9,?10,?11,?12,?13,?14)",
-        params![clip.id, clip.content, hash, clip.kind, clip.title, clip.app_name, encode_tags(&clip.tags), clip.copy_count, clip.created_at, clip.last_seen_at, clip.url, clip.note, i64::from(clip.is_sensitive), clip.image_file],
+        "INSERT INTO clips (id, content, content_hash, kind, title, app_name, tags, favorite, copy_count, created_at, last_seen_at, url, note, is_sensitive, image_file, html, rtf, file_paths) VALUES (?1,?2,?3,?4,?5,?6,?7,0,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
+        params![clip.id, clip.content, hash, clip.kind, clip.title, clip.app_name, encode_tags(&clip.tags), clip.copy_count, clip.created_at, clip.last_seen_at, clip.url, clip.note, i64::from(clip.is_sensitive), clip.image_file, clip.html, clip.rtf, file_paths_json],
     ).map_err(sql_err)?;
     fts_put(&tx, &clip)?; tx.commit().map_err(sql_err)?;
     Ok((clip, true))

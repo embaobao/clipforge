@@ -7,6 +7,7 @@ enum ClipQuickAction: String, CaseIterable, Identifiable, Sendable {
     case formatJSON
     case redact
     case extractURL
+    case translate
     case favorite
 
     var id: String { rawValue }
@@ -19,6 +20,7 @@ enum ClipQuickAction: String, CaseIterable, Identifiable, Sendable {
         case .formatJSON: return "格式化 JSON"
         case .redact: return "脱敏"
         case .extractURL: return "提取链接"
+        case .translate: return "翻译"
         case .favorite: return "收藏"
         }
     }
@@ -31,6 +33,7 @@ enum ClipQuickAction: String, CaseIterable, Identifiable, Sendable {
         case .formatJSON: return "美化 JSON 并复制"
         case .redact: return "拦截 sk- / Bearer / AKIA / ghp_ 并复制"
         case .extractURL: return "提取第一条链接并复制"
+        case .translate: return "走统一翻译管线自动降级（本机小模型 / 网关 / 在线）"
         case .favorite: return "收藏 / 取消收藏 ⌘⇧F"
         }
     }
@@ -65,7 +68,48 @@ extension AppModel {
                 return
             }
             copyAndToast(link, message: "已复制链接")
+        case .translate:
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let outcome = await TranslateGateway.shared.translate(clip.content)
+                switch outcome.status {
+                case .ok, .cached:
+                    let tag = outcome.status == .cached ? "缓存命中" : "已翻译"
+                    let head = "翻译结果 · \(outcome.channel ?? "自动") · \(tag)"
+                    self.outputValidation = nil
+                    self.autoCopyStatus = nil
+                    self.editingResult = false
+                    self.editingResultDraft = outcome.text
+                    self.dispatchResult = DispatchResult(head: head, body: outcome.text)
+                    self.activeKey = "local-translate"
+                    self.companionOpen = true
+                    self.companionMode = .dispatch
+                    self.bump()
+                    self.showToast("翻译完成 · 可复制 / 替换 / 编辑")
+                case .skipped:
+                    self.showToast("已跳过翻译：\(outcome.error ?? "策略限制")")
+                case .failed:
+                    self.showToast("翻译失败：\(outcome.error ?? "未知错误")")
+                }
+            }
         }
+    }
+
+    /// 用当前翻译 / 派发结果替换来源剪贴条目正文（同步锚定快照），供预览快捷翻译「替换原文」使用。
+    func replaceClipWithDispatchResult() {
+        guard let clip = displayedCompanionClip ?? currentClip, let result = dispatchResult else {
+            showToast("没有可替换的结果")
+            return
+        }
+        let text = editingResult ? editingResultDraft : result.body
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            showToast("结果为空，无法替换")
+            return
+        }
+        editingResult = false
+        saveClipContent(clipID: clip.id, content: text)
+        bump()
+        showToast("已用结果替换原文")
     }
 
     /// 统一复制并 Toast；写回剪贴板时标记自身写回。

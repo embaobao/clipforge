@@ -342,10 +342,16 @@ struct NativeClip: Decodable, Equatable, Identifiable, Sendable {
     let imageFile: String?
     let groupId: String?
     let inPriorityGroup: Bool?
+    /// 富文本 HTML / RTF 原文（可选）。
+    let html: String?
+    let rtf: String?
+    /// 文件引用路径数组（`.fileURL` 采集）。
+    let filePaths: [String]
 
     enum CodingKeys: String, CodingKey {
         case id, content, kind, title, appName, tags, favorite, copyCount
         case createdAt, lastSeenAt, url, note, isSensitive, imageFile, groupId, inPriorityGroup
+        case html, rtf, filePaths
     }
 
     /// 宽容解码：核心缺省字段时回退安全默认值，避免单条脏数据阻断整批列表。
@@ -367,6 +373,9 @@ struct NativeClip: Decodable, Equatable, Identifiable, Sendable {
         imageFile = try c.decodeIfPresent(String.self, forKey: .imageFile)
         groupId = try c.decodeIfPresent(String.self, forKey: .groupId)
         inPriorityGroup = try c.decodeIfPresent(Bool.self, forKey: .inPriorityGroup)
+        html = try c.decodeIfPresent(String.self, forKey: .html)
+        rtf = try c.decodeIfPresent(String.self, forKey: .rtf)
+        filePaths = try c.decodeIfPresent([String].self, forKey: .filePaths) ?? []
     }
 }
 

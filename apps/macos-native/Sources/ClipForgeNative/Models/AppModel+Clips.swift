@@ -117,6 +117,7 @@ extension AppModel {
         if clipboardWatcher == nil {
             let watcher = ClipboardWatcher()
             watcher.onChange = { [weak self] capture in self?.handleClipboardCapture(capture) }
+            watcher.settingsProvider = { [weak self] in self?.currentWatcherSettings() ?? .defaults() }
             clipboardWatcher = watcher
         }
         clipboardWatcher?.start()
@@ -140,7 +141,11 @@ extension AppModel {
                 kind: capture.kind,
                 url: capture.url,
                 tags: nil,
-                isSensitive: capture.isSensitive
+                isSensitive: capture.isSensitive,
+                imageFile: capture.imageFile,
+                html: capture.html,
+                rtf: capture.rtf,
+                filePaths: capture.filePaths
             )
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -176,7 +181,11 @@ extension AppModel {
                         diffAfter: "",
                         tags: [],
                         isSensitive: capture.isSensitive,
-                        url: capture.url
+                        url: capture.url,
+                        imageFile: capture.imageFile,
+                        filePaths: capture.filePaths,
+                        html: capture.html,
+                        rtf: capture.rtf
                     )
                     store.insertClip(item)
                     self.bump()

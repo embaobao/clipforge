@@ -45,6 +45,10 @@ private struct ClipsUpsertInput: Encodable {
     let url: String?
     let tags: [String]?
     let isSensitive: Bool?
+    let imageFile: String?
+    let html: String?
+    let rtf: String?
+    let filePaths: [String]
 }
 
 private struct ClipsFavoriteInput: Encodable {
@@ -119,11 +123,16 @@ extension RustCoreClient {
         kind: String? = nil,
         url: String? = nil,
         tags: [String]? = nil,
-        isSensitive: Bool? = nil
+        isSensitive: Bool? = nil,
+        imageFile: String? = nil,
+        html: String? = nil,
+        rtf: String? = nil,
+        filePaths: [String] = []
     ) throws -> ClipsUpsertResult {
         let input = ClipsUpsertInput(
             dbPath: dbPath, content: content, appName: appName,
-            kind: kind, url: url, tags: tags, isSensitive: isSensitive
+            kind: kind, url: url, tags: tags, isSensitive: isSensitive,
+            imageFile: imageFile, html: html, rtf: rtf, filePaths: filePaths
         )
         return try invokeClips(input) { clipforge_core_clips_upsert($0) }
     }

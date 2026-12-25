@@ -27,6 +27,17 @@ struct GatewayConfigModel: Codable, Equatable, Identifiable, Sendable {
     var requiresKey: Bool = false
 }
 
+/// 翻译配置（对齐 Rust `TranslateConfig`，不含明文 Key；与 `app-config.json` 同源）。
+struct TranslateConfigModel: Codable, Equatable, Sendable {
+    var primaryGatewayId: String = "ollama"
+    var fallbackGatewayId: String = "lmstudio"
+    var freeFallbackEnabled: Bool = true
+    var targetLang: String = "zh-CN"
+    var translateCodeComments: Bool = false
+    var timeoutMs: UInt64 = 8000
+    var cacheTtlDays: UInt64 = 30
+}
+
 /// 已安装的本地 Skill 插件记录。
 struct SkillPluginModel: Codable, Equatable, Identifiable, Sendable {
     var id: String = ""
@@ -54,6 +65,31 @@ struct AppConfigModel: Codable, Equatable, Sendable {
     var onboarded: Bool = false
     var onboardedAt: String?
     var warning: String?
+    /// 是否允许采集敏感内容（默认 false：命中密钥特征直接跳过不入库）。
+    var captureSensitiveEnabled: Bool = false
+    /// 是否采集图片并生成缩略图。
+    var captureImagesEnabled: Bool = true
+    /// 是否采集文件路径引用。
+    var captureFilesEnabled: Bool = true
+    /// 是否保留 HTML / RTF 富文本。
+    var captureRichTextEnabled: Bool = true
+    /// 排除采集的 App bundle id 列表（密码管理器等）。
+    var excludedBundleIds: [String] = [
+        "com.1password.1password", "com.agilebits.onepassword7",
+        "com.apple.keychainaccess", "com.bitwarden.desktop", "org.keepassxc.keepassxc"
+    ]
+    /// 普通条目保留上限与回收站保留天数。
+    var maxStoredItems: Int = 5000
+    var trashRetentionDays: Int = 30
+    /// 每日自动备份 / 开机自启 / 敏感遮罩 / 暂停监听开关。
+    var autoBackupEnabled: Bool = true
+    var launchAtLogin: Bool = false
+    var privacyMaskSensitive: Bool = true
+    var listenPaused: Bool = false
+    /// 远端网关代理地址（本地回环始终直连）。
+    var proxyUrl: String?
+    /// 翻译配置（目标语言、代码注释开关、免费通道回退与缓存 TTL）。
+    var translate: TranslateConfigModel = TranslateConfigModel()
 }
 
 /// 统一配置响应：配置 + 合并后的预设列表；安装 Skill 时附带 `installed`。

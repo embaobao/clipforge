@@ -209,6 +209,9 @@ struct DispatchResultCard: View {
                     CFButton("复制 ⌘C", action: model.copyDispatchResult)
                     CFButton("存随记 ⌘S", action: model.saveDispatchResultAsNote)
                     CFButton("编辑", kind: .ghost, action: model.beginEditingResult)
+                    if model.activeKey == "local-translate" {
+                        CFButton("替换原文", kind: .ghost, action: model.replaceClipWithDispatchResult)
+                    }
                 }
                 Spacer(minLength: 0)
             }

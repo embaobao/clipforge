@@ -10,15 +10,9 @@ extension PanelManager {
         previousApp = front
     }
 
-    /// 延迟 1 tick 发出搜索框聚焦请求，确保窗口已成为 key。
+    /// 延迟发出搜索框聚焦请求，并由 AppKit helper 2-tick 直接寻焦，确保窗口成为 key 后可直接打字。
     func postFocusSearch(selectAll: Bool) {
-        DispatchQueue.main.async {
-            NotificationCenter.default.post(
-                name: .cfFocusSearchRequest,
-                object: nil,
-                userInfo: [FocusSearchRequest.selectAllKey: selectAll]
-            )
-        }
+        focusSearchField(selectAll: selectAll)
     }
 
     /// ⌘F / 非搜索输入时 F：聚焦并全选搜索框。
@@ -49,18 +43,73 @@ extension PanelManager {
     }
 
     /// Return：粘贴当前条并收起面板。
-    func pasteCurrentClipAndHide() {
+    func pasteCurrentClipAndHide(plainText: Bool = false) {
         guard let clip = model.currentClip else {
             model.showToast("没有可粘贴的条目")
             return
         }
-        pasteTextBack(clip.content, fallbackToast: "已复制（⌘V 粘贴）")
+        pasteClipBack(clip, plainText: plainText)
     }
 
     /// ⌘1–⌘9：瞬间粘贴第 N 条并收起面板。
-    func pasteClipAndHide(_ clip: ClipItem) {
+    func pasteClipAndHide(_ clip: ClipItem, plainText: Bool = false) {
         model.selectClip(clip.id, openCompanion: false)
-        pasteTextBack(clip.content, fallbackToast: "已复制（⌘V 粘贴）")
+        pasteClipBack(clip, plainText: plainText)
+    }
+
+    /// 原格式回贴：图片 / 文件 URL / HTML / RTF 按原类型写入剪贴板；`plainText=true` 仅写纯文本。
+    func pasteClipBack(_ clip: ClipItem, plainText: Bool) {
+        let wrote = writeClipToPasteboard(clip, plainText: plainText)
+        clipboardWatcherMarkSelfWrite()
+        guard wrote else {
+            model.showToast("写入剪贴板失败")
+            return
+        }
+        let fallback = plainText || clip.imageFile != nil || !clip.filePaths.isEmpty
+            || clip.html != nil || clip.rtf != nil
+            ? "已复制\(plainText ? "纯文本" : "原格式")（⌘V 粘贴）"
+            : "已复制（⌘V 粘贴）"
+        guard AXIsProcessTrusted(),
+              let target = previousApp,
+              !target.isTerminated,
+              target.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
+            model.showToast(fallback)
+            return
+        }
+        hideQuickPanels()
+        _ = target.activate(options: [])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            Self.postCommandV()
+        }
+    }
+
+    /// 按条目媒体类型写入系统剪贴板（调用方负责 markSelfWrite）。
+    private func writeClipToPasteboard(_ clip: ClipItem, plainText: Bool) -> Bool {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        if plainText { return pasteboard.setString(clip.content, forType: .string) }
+        if let imageFile = clip.imageFile, let image = NSImage(contentsOfFile: imageFile) {
+            return pasteboard.writeObjects([image])
+        }
+        if !clip.filePaths.isEmpty {
+            let urls = clip.filePaths.map { URL(fileURLWithPath: $0) as NSURL }
+            return pasteboard.writeObjects(urls)
+        }
+        if let html = clip.html, !html.isEmpty {
+            pasteboard.setString(html, forType: .html)
+            if !clip.content.isEmpty { pasteboard.setString(clip.content, forType: .string) }
+            return true
+        }
+        if let rtf = clip.rtf, !rtf.isEmpty {
+            pasteboard.setData(Data(rtf.utf8), forType: .rtf)
+            if !clip.content.isEmpty { pasteboard.setString(clip.content, forType: .string) }
+            return true
+        }
+        return pasteboard.setString(clip.content, forType: .string)
+    }
+
+    private func clipboardWatcherMarkSelfWrite() {
+        model.clipboardWatcher?.markSelfWrite()
     }
 
     /// ⇧↵：单独粘贴预览中高亮的字段。

@@ -28,6 +28,7 @@ let package = Package(
             name: "ClipForgeNative",
             dependencies: ["CClipForgeCore"],
             path: "Sources/ClipForgeNative",
+            resources: [.copy("Resources")],
             swiftSettings: [
                 .swiftLanguageMode(.v5)
             ],

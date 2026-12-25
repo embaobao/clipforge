@@ -152,7 +152,7 @@ final class OnboardAndGuardTests: XCTestCase {
         XCTAssertFalse(encodedText.contains(String(repeating: "A", count: 32)))
 
         let tools = try client.mcpListTools()
-        XCTAssertEqual(tools.count, 18)
+        XCTAssertEqual(tools.count, 31)
         XCTAssertEqual(tools.map(\.name), tools.map(\.name).sorted())
         XCTAssertTrue(tools.contains { $0.name == "clipforge.onboard.apply" })
         XCTAssertTrue(tools.contains { $0.name == "clipforge.output.validate" })
