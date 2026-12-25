@@ -109,7 +109,7 @@ struct DispatchVersionPager: View {
                 .buttonStyle(NoChromeButtonStyle())
                 .disabled(!model.canGoPreviousDraft || model.isDispatchRunning)
                 .opacity(model.canGoPreviousDraft && !model.isDispatchRunning ? 1 : 0.35)
-                .help("上一版")
+                .help("上一版 ⌃←")
 
                 Text("\(max(0, model.dispatchHistoryIndex) + 1)/\(model.dispatchHistory.count)")
                     .font(.cfMono(9.5, .semibold))
@@ -125,7 +125,7 @@ struct DispatchVersionPager: View {
                 .buttonStyle(NoChromeButtonStyle())
                 .disabled(!model.canGoNextDraft || model.isDispatchRunning)
                 .opacity(model.canGoNextDraft && !model.isDispatchRunning ? 1 : 0.35)
-                .help("下一版")
+                .help("下一版 ⌃→")
             }
             .padding(.horizontal, 4)
             .frame(height: 22)

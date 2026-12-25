@@ -37,16 +37,27 @@ final class AppModel: ObservableObject {
     @Published var selectedClipID: String? = "1"
     /// 默认关闭详情：热键唤起只开主列表，需要预览时再按 Space 或点预览。
     @Published var companionOpen: Bool = false {
-        didSet { if oldValue != companionOpen { onCompanionLayout?() } }
+        didSet {
+            guard oldValue != companionOpen else { return }
+            if !companionOpen { companionFocusIndex = -1 }
+            onCompanionLayout?()
+        }
     }
+    /// 详情三态；切换即复位预览态键盘焦点环（重新进入预览从无高亮开始）。
     @Published var companionMode: CompanionMode = .preview {
-        didSet { if oldValue != companionMode { onCompanionLayout?() } }
+        didSet {
+            guard oldValue != companionMode else { return }
+            companionFocusIndex = -1
+            onCompanionLayout?()
+        }
     }
     @Published var pinnedRef: Bool = false
     /// 锚定时刻的详情快照：切条后 Companion 仍展示该条内容，直到取消锚定。
     @Published var pinnedClipSnapshot: ClipItem?
     @Published var anchorFlipped: Bool = false
     @Published var fieldIndex: Int = 0
+    /// 详情预览态键盘焦点下标：-1 无高亮；0..<字段数 为提取字段；其后依次为底部快捷动作胶囊（见 companionFocusTarget）。
+    @Published var companionFocusIndex: Int = -1
     @Published var showInlineDiff: Bool = false
     @Published var diffSource: String = "结构化提示词"
     @Published var dispatchResult: DispatchResult?
@@ -100,6 +111,9 @@ final class AppModel: ObservableObject {
     /// 自定义标签筛选名（空标签也保留在筛选条中）。
     @Published var customTags: [String] = []
     @Published var toast: ToastState?
+    /// 吐司宿主：true 时仅在 Companion 渲染吐司，false 时仅在主面板渲染；由 PanelManager 按窗口 key 状态同步
+    /// （见 PanelToastHost.swift），保证任意时刻同一个吐司只出现在一个面板上。
+    @Published var toastOnCompanion: Bool = false
     @Published var revision: Int = 0
     @Published var detectedAgents: [DetectedAgentInfo] = []
     @Published var promptPresets: [PromptPresetModel] = []
@@ -327,6 +341,7 @@ final class AppModel: ObservableObject {
     func selectClip(_ id: String, openCompanion: Bool = true, anchor: Bool = false) {
         selectedClipID = id
         fieldIndex = 0
+        companionFocusIndex = -1
         showInlineDiff = false
         if activeRunID == nil {
             dispatchResult = nil
@@ -402,8 +417,9 @@ final class AppModel: ObservableObject {
         showToast("已复制 ⌘C")
     }
 
+    /// 复制详情窗当前展示条目的第 N 个提取字段（悬浮参考时以快照为准，与所见一致）。
     func copyField(at index: Int) {
-        guard let fields = currentClip?.fields, fields.indices.contains(index) else { return }
+        guard let fields = (displayedCompanionClip ?? currentClip)?.fields, fields.indices.contains(index) else { return }
         fieldIndex = index
         let field = fields[index]
         _ = copyToPasteboardMarked(field.v)
@@ -417,16 +433,18 @@ final class AppModel: ObservableObject {
 
     /// D 键：在预览态循环高亮字段卡片（不代贴，点击 / ↵ 才复制）。
     func cycleField() {
-        guard let clip = currentClip else { return }
+        guard let clip = displayedCompanionClip ?? currentClip else { return }
         let wasPreview = companionOpen && companionMode == .preview
         companionOpen = true
         if !wasPreview {
             companionMode = .preview
             fieldIndex = 0
-            return
+        } else {
+            guard !clip.fields.isEmpty else { return }
+            fieldIndex = (fieldIndex + 1) % clip.fields.count
         }
-        guard !clip.fields.isEmpty else { return }
-        fieldIndex = (fieldIndex + 1) % clip.fields.count
+        // 高亮同步详情页键盘焦点环（切换三态会先复位焦点下标，故最后写回）
+        companionFocusIndex = clip.fields.isEmpty ? -1 : fieldIndex
     }
 
     // MARK: - 随记编辑 / 行内 Diff

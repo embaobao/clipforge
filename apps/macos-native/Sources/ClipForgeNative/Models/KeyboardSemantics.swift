@@ -83,6 +83,39 @@ enum DispatchOption: Equatable, Sendable {
         ExternalAgent.allCases.map { .agent($0) }
 }
 
+/// 详情预览态键盘焦点落点：无 / 第 N 个提取字段 / 底部快捷动作胶囊。
+enum CompanionFocusTarget: Equatable {
+    case none
+    case field(Int)
+    case action(ClipQuickAction)
+}
+
+/// Companion 专有按键解析出的动作（纯语义，PanelManager 只负责执行，见 PanelKeyboard+Companion.swift）。
+enum CompanionKeyAction: Equatable {
+    /// 1 / 2 / 3 三态切换；E 进入编辑、A 进入优化。
+    case mode(CompanionMode)
+    /// ↑↓ / JK 在提取字段与快捷动作间循环移动。
+    case focusDelta(Int)
+    /// ↵ 执行高亮项（无高亮则回贴当前条）。
+    case activate
+    /// ⇧↵ 纯文本回贴。
+    case pastePlainText
+    /// T 翻译 / F 收藏。
+    case quickAction(ClipQuickAction)
+    /// O：图片条目 OCR。
+    case ocr
+    /// G：打标签 / 归组。
+    case group
+    /// ⌘C 复制详情展示的全文。
+    case copy
+    /// ⌥1–⌥4 直跑第 N 个模板胶囊（优化态）。
+    case template(Int)
+    /// ⌃← / ⌃→ 在生成草稿版本栈间撤回 / 前进（优化态）。
+    case draftDelta(Int)
+    /// Esc 逐级退回。
+    case escape
+}
+
 /// 纯键盘语义：焦点分类、Esc 状态机、循环索引与快捷键边界判定，便于单测覆盖。
 enum KeyboardSemantics {
     /// 根据窗口与焦点状态判定文本输入场景。
@@ -216,6 +249,75 @@ enum KeyboardSemantics {
         if text.contains("提示词") || text.contains("优化") { return .structure }
         return nil
     }
+
+    // MARK: - Companion（详情窗）
+
+    /// 吐司单面板路由：仅当 Companion 已打开且为 key 窗口时吐司落 Companion，否则一律落主面板。
+    static func toastHostsOnCompanion(companionOpen: Bool, companionIsKey: Bool) -> Bool {
+        companionOpen && companionIsKey
+    }
+
+    /// 物理数字键 1–9（主键盘区 / 小键盘）的 keyCode → 数字；非数字键返回 nil（避免 Option 修饰改变字符）。
+    static func digit(forKeyCode keyCode: UInt16) -> Int? {
+        switch keyCode {
+        case 18, 83: return 1
+        case 19, 84: return 2
+        case 20, 85: return 3
+        case 21, 86: return 4
+        case 23, 87: return 5
+        case 22, 88: return 6
+        case 26, 89: return 7
+        case 28, 91: return 8
+        case 25, 92: return 9
+        default: return nil
+        }
+    }
+
+    /// Companion 专有按键 → 动作。Esc 与优化态的 ⌥1–4 / ⌃←⌃→ 在任意焦点生效；
+    /// 其余按键仅在非文本输入态解析（不抢走打字），且只在预览态生效。
+    static func resolveCompanionKey(
+        keyCode: UInt16,
+        key: String,
+        command: Bool,
+        shift: Bool,
+        option: Bool,
+        control: Bool,
+        mode: CompanionMode,
+        isTextInput: Bool
+    ) -> CompanionKeyAction? {
+        if keyCode == 53 && !command && !option && !control { return .escape }
+        if mode == .dispatch {
+            if option && !command && !control && !shift,
+               let number = digit(forKeyCode: keyCode), (1...4).contains(number) {
+                return .template(number)
+            }
+            if control && !command && !option && !shift {
+                if keyCode == 123 { return .draftDelta(-1) }
+                if keyCode == 124 { return .draftDelta(1) }
+            }
+        }
+        guard !isTextInput else { return nil }
+        let plain = !command && !shift && !option && !control
+        if plain, let number = digit(forKeyCode: keyCode), (1...3).contains(number) {
+            return .mode(CompanionMode.allCases[number - 1])
+        }
+        guard mode == .preview else { return nil }
+        if command { return (!shift && !option && !control && key == "c") ? .copy : nil }
+        if option || control { return nil }
+        if keyCode == 125 || key == "j" { return .focusDelta(1) }
+        if keyCode == 126 || key == "k" { return .focusDelta(-1) }
+        if keyCode == 36 { return shift ? .pastePlainText : .activate }
+        guard !shift else { return nil }
+        switch key {
+        case "t": return .quickAction(.translate)
+        case "f": return .quickAction(.favorite)
+        case "o": return .ocr
+        case "g": return .group
+        case "e": return .mode(.edit)
+        case "a": return .mode(.dispatch)
+        default: return nil
+        }
+    }
 }
 
 /// 搜索框聚焦请求的通知 userInfo 键。
@@ -235,4 +337,6 @@ extension Notification.Name {
     static let cfFocusDispatchInput = Notification.Name("dev.clipforge.focusDispatchInput")
     static let cfOpenSettingsAgents = Notification.Name("dev.clipforge.openSettingsAgents")
     static let cfOpenSettings = Notification.Name("dev.clipforge.openSettings")
+    /// 预览态 O 键：请求详情预览面板对当前图片执行 OCR（与点击「识别文字」走同一路径）。
+    static let cfRunCompanionOCR = Notification.Name("dev.clipforge.runCompanionOCR")
 }

@@ -302,6 +302,7 @@ final class PanelManager: NSObject, NSWindowDelegate {
             dismissCompanion(companion, anchor: anchor, animated: animated)
         }
         companion.invalidateShadow()
+        syncToastHost()
 
         let changed = (wasVisible != shouldShow) || (wasVisible && previousWidth != width)
         if changed {
@@ -444,7 +445,9 @@ final class PanelManager: NSObject, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow, window === mainPanel else { return }
+        guard let window = notification.object as? NSWindow else { return }
+        syncToastHost()
+        guard window === mainPanel else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, let main = self.mainPanel, main.isVisible, !main.isKeyWindow else { return }
             if self.companionPanel?.isKeyWindow == true { return }

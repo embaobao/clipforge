@@ -39,6 +39,17 @@ enum ClipQuickAction: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+extension ClipQuickAction {
+    /// 详情预览态单键直达提示（T 翻译 / F 收藏）；无单键的动作为 nil，键帽提示保持克制。
+    var singleKeyHint: String? {
+        switch self {
+        case .translate: return "T"
+        case .favorite: return "F"
+        default: return nil
+        }
+    }
+}
+
 /// 预览态快捷操作实现：确定性变换后秒写剪贴板，并标记自身写回避免重复采集。
 extension AppModel {
     /// 执行单次原子动作（结构化 / 提炼 Todo / 压缩单行 / 脱敏），结果写入 Companion。

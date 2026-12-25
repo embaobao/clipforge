@@ -78,7 +78,7 @@ struct CompanionDispatchPane: View {
                 if model.promptPresets.isEmpty {
                     Text("暂无模板").font(.cfSans(10.5)).foregroundStyle(CFColor.ink3)
                 } else {
-                    ForEach(model.promptPresets) { preset in
+                    ForEach(Array(model.promptPresets.enumerated()), id: \.element.id) { index, preset in
                         let active = model.selectedPresetID == preset.id
                         Button {
                             let shift = NSEvent.modifierFlags.contains(.shift)
@@ -88,6 +88,12 @@ struct CompanionDispatchPane: View {
                                 if active {
                                     Image(systemName: "bolt.fill")
                                         .font(.system(size: 8.5, weight: .semibold))
+                                }
+                                if index < 4 {
+                                    // 极轻键位提示：⌥1–⌥4 直跑前 4 个模板
+                                    Text("⌥\(index + 1)")
+                                        .font(.cfMono(8.5, .semibold))
+                                        .foregroundStyle(CFColor.ink3)
                                 }
                                 Text(preset.label)
                                     .font(.cfSans(10.5, active ? .semibold : .medium))
@@ -99,7 +105,7 @@ struct CompanionDispatchPane: View {
                             .background(Capsule(style: .continuous).fill(active ? CFColor.blueSoft : CFColor.well))
                         }
                         .buttonStyle(PressScaleStyle(scale: 0.96))
-                        .help(templateHelp(preset))
+                        .help(templateHelp(preset) + (index < 4 ? "（⌥\(index + 1)）" : ""))
                     }
                 }
             }

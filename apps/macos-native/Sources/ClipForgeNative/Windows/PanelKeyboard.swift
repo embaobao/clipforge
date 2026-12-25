@@ -18,7 +18,7 @@ extension PanelManager {
     }
 
     /// 从 Companion 收起后把键盘焦点交还主面板搜索框。
-    private func restoreMainFocusAfterClosingCompanion(from window: NSWindow) {
+    func restoreMainFocusAfterClosingCompanion(from window: NSWindow) {
         guard window === companionPanel, mainPanel?.isVisible == true else { return }
         mainPanel?.makeKey()
         postFocusSearch(selectAll: false)
@@ -131,6 +131,13 @@ extension PanelManager {
             return nil
         }
 
+        // Companion 专有路由：三态 / 预览焦点环 / 单键直达 / 优化态模板与版本栈 / Esc 逐级退回（PanelKeyboard+Companion.swift）
+        switch routeCompanionKey(event, focus: focus) {
+        case .consumed: return nil
+        case .passThrough: return event
+        case .continueRouting: break
+        }
+
         // ⌥1–⌥4：触发顶部内容感知智能按钮（文本编辑态由 helper 自动让位）。
         if handleSmartActionShortcut(
             keyCode: keyCode, command: command, shift: shift,
@@ -144,58 +151,6 @@ extension PanelManager {
            model.companionOpen && model.companionMode == .dispatch, !model.editingResult {
             model.regenerateDispatch()
             return nil
-        }
-
-        // 派发输入框：Esc / ↵ / ⌘↵ / ⌘S / ⌘C 走纯语义路由；Space / F / D / 方向键等普通键交还文本框
-        if isDispatchInput {
-            if model.editingResult {
-                if keyCode == 53 { model.cancelEditingResult(); return nil }
-                if command && (keyCode == 36 || key == "s") { model.commitEditingResult(); return nil }
-                return event
-            }
-            let route = KeyboardSemantics.resolveDispatchInputKey(
-                keyCode: keyCode,
-                key: key,
-                command: command,
-                shift: shift,
-                hasSelectedText: selectedText,
-                isRunning: model.isDispatchRunning,
-                hasPrompt: !model.dispatchPrompt.isEmpty,
-                hasResult: model.dispatchResult != nil
-            )
-            switch route {
-            case .cancelRun:
-                model.cancelActiveDispatch()
-                return nil
-            case .clearPrompt:
-                model.dispatchPrompt = ""
-                return nil
-            case .closeCompanion:
-                model.companionOpen = false
-                if mainPanel?.isVisible == true {
-                    restoreMainFocusAfterClosingCompanion(from: window)
-                } else {
-                    showMain()
-                }
-                return nil
-            case .submit:
-                model.submitDispatchPrompt()
-                return nil
-            case .pasteResult:
-                pasteDispatchResultAndHide()
-                return nil
-            case .saveResult:
-                model.saveDispatchResultAsNote()
-                return nil
-            case .copyResult:
-                model.copyDispatchResult()
-                return nil
-            case .copyClip:
-                model.copyDisplayedClip()
-                return nil
-            case .passThrough:
-                if !command { return event }
-            }
         }
 
         // ⌘W：逐级收起（行内 Diff → 行内编辑 → 随记编辑 → Companion → 主面板）
@@ -464,30 +419,10 @@ extension PanelManager {
             }
         }
 
-        // ↵：预览高亮字段 ⇧↵ 单贴；Main 搜索/列表态回贴当前条
-        if keyCode == 36 && !command && !option && !control {
-            if shift {
-                let previewFields = model.companionOpen
-                    && model.companionMode == .preview
-                    && !(model.currentClip?.fields.isEmpty ?? true)
-                if previewFields {
-                    pasteActiveFieldAndHide()
-                    return nil
-                }
-                let mainListState = window === mainPanel
-                let previewState = model.companionOpen && model.companionMode == .preview
-                if mainListState || previewState {
-                    pasteCurrentClipAndHide(plainText: true)
-                    return nil
-                }
-                return event
-            }
-            let mainListState = window === mainPanel
-            let previewState = model.companionOpen && model.companionMode == .preview
-            if mainListState || previewState {
-                pasteCurrentClipAndHide()
-                return nil
-            }
+        // ↵ / ⇧↵：Main 搜索 / 列表态回贴当前条（⇧ 为纯文本）；详情预览态见 PanelKeyboard+Companion.swift
+        if keyCode == 36 && !command && !option && !control, window === mainPanel {
+            pasteCurrentClipAndHide(plainText: shift)
+            return nil
         }
         return event
     }

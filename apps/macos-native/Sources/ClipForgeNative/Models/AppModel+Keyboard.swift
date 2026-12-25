@@ -11,6 +11,7 @@ extension AppModel {
         if let selectedClipID, list.contains(where: { $0.id == selectedClipID }) { return }
         selectedClipID = list[0].id
         fieldIndex = 0
+        companionFocusIndex = -1
         showInlineDiff = false
         if activeRunID == nil {
             dispatchResult = nil
@@ -167,7 +168,48 @@ extension AppModel {
 
     /// 当前高亮字段值（⇧↵ 单贴字段使用）。
     var activeFieldValue: String? {
-        guard let clip = currentClip, clip.fields.indices.contains(fieldIndex) else { return nil }
+        guard let clip = displayedCompanionClip ?? currentClip, clip.fields.indices.contains(fieldIndex) else { return nil }
         return clip.fields[fieldIndex].v
+    }
+
+    // MARK: - 详情预览态键盘焦点（提取字段 + 快捷动作连续循环）
+
+    /// 预览态可循环高亮的项数：提取字段在前，底部快捷动作胶囊在后；无展示条目时为 0。
+    var companionFocusCount: Int {
+        guard let clip = displayedCompanionClip else { return 0 }
+        return clip.fields.count + ClipQuickAction.allCases.count
+    }
+
+    /// 当前键盘焦点落点；下标越界（切条后字段变少）按无焦点处理。
+    var companionFocusTarget: CompanionFocusTarget {
+        guard companionFocusIndex >= 0, companionFocusIndex < companionFocusCount else { return .none }
+        let fieldCount = displayedCompanionClip?.fields.count ?? 0
+        if companionFocusIndex < fieldCount { return .field(companionFocusIndex) }
+        return .action(ClipQuickAction.allCases[companionFocusIndex - fieldCount])
+    }
+
+    /// ↑↓ / JK：在提取字段与快捷动作之间连续循环高亮；落在字段上时同步 D / ⇧↵ 使用的 fieldIndex。
+    func moveCompanionFocus(_ delta: Int) {
+        let count = companionFocusCount
+        if count == 0 || companionFocusIndex < 0 || companionFocusIndex >= count {
+            // 尚未进入导航：向下从首项进入，向上从末项进入
+            companionFocusIndex = count > 0 ? (delta > 0 ? 0 : count - 1) : -1
+        } else {
+            companionFocusIndex = KeyboardSemantics.cycledIndex(companionFocusIndex, delta: delta, count: count)
+        }
+        if case .field(let index) = companionFocusTarget { fieldIndex = index }
+    }
+
+    /// ⌥1–⌥4：直跑第 N 个模板胶囊（与点击胶囊同语义：一键执行，或按配置填入输入框微调）；越界返回 false。
+    @discardableResult
+    func runTemplateShortcut(_ number: Int) -> Bool {
+        guard promptPresets.indices.contains(number - 1) else { return false }
+        handlePresetClick(promptPresets[number - 1], shiftHeld: false)
+        return true
+    }
+
+    /// ⌃← / ⌃→：在生成草稿版本栈间撤回 / 前进（生成中由版本栈自身拦截并提示）。
+    func stepDispatchDraft(_ delta: Int) {
+        if delta < 0 { previousDraft() } else { nextDraft() }
     }
 }

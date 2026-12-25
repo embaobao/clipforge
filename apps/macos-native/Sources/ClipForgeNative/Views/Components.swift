@@ -389,6 +389,8 @@ struct SidebarItemButton: View {
 
 // MARK: - 轻盈撤销吐司（主面板置于底栏上方 10pt）
 
+/// 同一时刻只在一个面板渲染：宿主由 `AppModel.toastOnCompanion` 路由（见 PanelToastHost.swift），
+/// MainPanelView 与 CompanionView 按该标记互斥门控。
 struct UndoToastBanner: View {
     @EnvironmentObject private var model: AppModel
 

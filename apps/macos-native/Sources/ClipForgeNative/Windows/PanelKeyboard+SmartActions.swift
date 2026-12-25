@@ -20,12 +20,7 @@ extension PanelManager {
 
     /// 物理数字键 1–4（含小键盘）的 keyCode 映射，避免 Option 修饰改变字符。
     static func smartActionNumber(forKeyCode keyCode: UInt16) -> Int? {
-        switch keyCode {
-        case 18, 83: return 1
-        case 19, 84: return 2
-        case 20, 85: return 3
-        case 21, 86: return 4
-        default: return nil
-        }
+        guard let number = KeyboardSemantics.digit(forKeyCode: keyCode), (1...4).contains(number) else { return nil }
+        return number
     }
 }

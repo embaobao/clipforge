@@ -47,6 +47,18 @@ struct ShortcutHelpOverlay: View {
             ShortcutHelpItem(keys: "⌘G", label: "打标签 / 归组"),
             ShortcutHelpItem(keys: "⌘⌫", label: "删除条目（跳过收藏）")
         ]),
+        ShortcutHelpGroup(title: "详情页", items: [
+            ShortcutHelpItem(keys: "1 / 2 / 3", label: "预览 · 编辑 · 优化"),
+            ShortcutHelpItem(keys: "↑↓ / J K", label: "在字段与快捷动作间移动"),
+            ShortcutHelpItem(keys: "↵", label: "执行高亮项（未高亮则粘贴）"),
+            ShortcutHelpItem(keys: "T / O / F", label: "翻译 / 图片 OCR / 收藏"),
+            ShortcutHelpItem(keys: "G / E / A", label: "归组 · 编辑 · AI 优化"),
+            ShortcutHelpItem(keys: "⌘C / ⇧↵", label: "复制全文 / 纯文本回贴"),
+            ShortcutHelpItem(keys: "⌥1–4", label: "直跑前 4 个模板（优化态）"),
+            ShortcutHelpItem(keys: "⌘↵ / ⌘C / ⌘R", label: "回贴 / 复制结果 / 撤回重来"),
+            ShortcutHelpItem(keys: "⌃← / ⌃→", label: "切换生成草稿版本"),
+            ShortcutHelpItem(keys: "Esc", label: "停止 → 清空 → 收起详情")
+        ]),
         ShortcutHelpGroup(title: "更多", items: [
             ShortcutHelpItem(keys: "⌘E", label: "编辑正文"),
             ShortcutHelpItem(keys: "⌘S", label: "保存到本地库"),

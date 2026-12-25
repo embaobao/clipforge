@@ -26,10 +26,14 @@ struct MainPanelView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            UndoToastBanner()
-                .padding(.horizontal, 16)
-                .padding(.bottom, DesignTokens.footHeight + 10)
+            // 吐司单面板路由：仅当 Companion 不是 key 窗口时在主面板渲染（与 Companion 互斥，绝不重复）
+            if !model.toastOnCompanion {
+                UndoToastBanner()
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, DesignTokens.footHeight + 10)
+            }
         }
+        .animation(reduceMotion ? nil : DesignTokens.ease, value: model.toastOnCompanion)
         .overlay {
             if model.showGroupPicker && !model.overlayHostOnCompanion {
                 GroupPickerOverlay()
