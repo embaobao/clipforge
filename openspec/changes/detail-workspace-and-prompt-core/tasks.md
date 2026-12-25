@@ -22,18 +22,18 @@
 - [x] S3.5 解除 `max-h-64`/`h-72` 双重滚动条；构建验证以上库零进入 `main` 入口 chunk
 
 ### S4：独立按需 `detail` 宽窗
-- [ ] S4.1 `vite.config.ts` 新增 `detail: detail.html` 入口，新建 `detail.html` 与 `src/detail-main.tsx`
-- [ ] S4.2 新增 `src-tauri/src/window/detail.rs`：按需创建 `820×620`（最小 `680×520`）宽窗、关闭销毁、代际号显隐与上下文同步事件
-- [ ] S4.3 实现可收起左栏（`⌘\`）展示当前筛选上下文前 20 条，顶栏常驻快捷操作与翻条
+- [x] S4.1 `vite.config.ts` 新增 `detail: detail.html` 入口，新建 `detail.html` 与 `src/detail-main.tsx`
+- [x] S4.2 新增 `src-tauri/src/window/detail.rs`：按需创建 `820×620`（最小 `680×520`）宽窗、关闭销毁、代际号显隐与上下文同步事件
+- [x] S4.3 实现可收起左栏（`⌘\`）展示当前筛选上下文前 20 条，顶栏常驻快捷操作与翻条
 - [ ] S4.4 跑通 `pnpm build:web`、`cargo check`、`cargo test --lib`、`pnpm test:unit`、`pnpm test:perf-panel`（`show/hide ≤ 180ms`）
 
 ## 阶段 2 — Rust 共享提示词优化内核与克制 Agent 赋能
-- [ ] P2.1 引入轻量 Rust 依赖 `similar`、`tokio-util`（`CancellationToken`）、`eventsource-stream`（复用 `reqwest 0.13` 开启 `stream`）
-- [ ] P2.2 新建 `src-tauri/src/prompt_optimizer/{mod,presets,guard,diff,stream,runner,commands}.rs`，实现 4+1 预设与单次剪贴板变换动作（摘要待办、报错解释、JSON/SQL/命令说明、中⇄英翻译）
-- [ ] P2.3 实现本地零 Token 占位符提取/丢失校验与疑似敏感凭据检测/脱敏提醒（含 Rust 单测）
-- [ ] P2.4 接入 `prompt_optimize_start` / `prompt_optimize_cancel` / `prompt_optimize_inspect` / `prompt_optimize_list_presets`（脱敏错误码、SSE 分片与取消竞态单测）
-- [ ] P2.5 详情页顶栏常驻「优化提示词」按钮 + 主面板 `⌘⇧O` 直达；Diff 视图落地三出口（直接复制 / 另存永久收藏带 provenance / 替换草稿）
-- [ ] P2.6 编写 `docs/PROMPT_OPTIMIZER_CONTRACT.md` 跨端契约文档，同步 `docs/BUSINESS_INDEX.md` 与 `docs/AGENT_MAP.md`
+- [x] P2.1 引入轻量 Rust 依赖 `similar`、`tokio-util`（`CancellationToken`）、`eventsource-stream`（复用 `reqwest 0.13` 开启 `stream`）
+- [x] P2.2 新建 `src-tauri/src/prompt_optimizer/{mod,presets,guard,diff,stream,runner,commands}.rs`，实现 4+1 预设与单次剪贴板变换动作（摘要待办、报错解释、JSON/SQL/命令说明、中⇄英翻译）
+- [x] P2.3 实现本地零 Token 占位符提取/丢失校验与疑似敏感凭据检测/脱敏提醒（含 Rust 单测）
+- [x] P2.4 接入 `prompt_optimize_start` / `prompt_optimize_cancel` / `prompt_optimize_inspect` / `prompt_optimize_list_presets`（脱敏错误码、SSE 分片与取消竞态单测）
+- [x] P2.5 详情页顶栏常驻「优化提示词」按钮 + 主面板 `⌘⇧O` 直达；Diff 视图落地三出口（直接复制 / 另存永久收藏带 provenance / 替换草稿）
+- [x] P2.6 编写 `docs/PROMPT_OPTIMIZER_CONTRACT.md` 跨端契约文档，同步 `docs/BUSINESS_INDEX.md` 与 `docs/AGENT_MAP.md`
 
 ## 阶段 3 — macOS 原生 App 迁移准备（按需启动）
 - [ ] P3.1 将 `prompt_optimizer` 抽离为无 Tauri 依赖的 `crates/clipforge-core`

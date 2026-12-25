@@ -9,20 +9,20 @@
 - CodeGraph 已索引文件: 322
 - CodeGraph 节点: 6324
 - CodeGraph 边: 13708
-- 受管源码 / 配置文件: 349
-- Tauri commands: 91
+- 受管源码 / 配置文件: 364
+- Tauri commands: 99
 - MCP tools: 41
 - 测试与门禁脚本: 13
-- Rust 测试文件: 29
-- 文档登记: 26
+- Rust 测试文件: 31
+- 文档登记: 27
 
 ## 路由表（来自 BUSINESS_INDEX.md）
 
-- 索引摘要: 7a2cf336ac5f
+- 索引摘要: 40d0451aac58
 
 | Surface | 窗口 label | HTML 入口 | 前端根 | 布局外壳 / 标题栏 | 主要目录 |
 | 快速面板（主交互） | `main` | `index.html` | `src/main.tsx` → `src/App.tsx` | `src/clipboard/components/TopToolbar.tsx`（自绘 chrome + 拖拽区） | `src/clipboard/` |
-| 详情工作区 | `main`（内部路由） | `index.html` | `src/routes/workspace-router.tsx` | `src/workspace/components/WorkspaceCrumb.tsx` | `src/workspace/` |
+| 详情工作区 | `main`（内部路由）/ `detail`（独立按需宽窗 `820×620`） | `index.html` / `detail.html` | `src/routes/workspace-router.tsx` / `src/detail-main.tsx` → `src/workspace/DetailWindowApp.tsx` | `src/workspace/components/WorkspaceCrumb.tsx`（独立宽窗用原生标题栏 + 可收起 `⌘\` 上下文左栏） | `src/workspace/` |
 | 设置 | `settings` | `settings.html` | `src/settings-main.tsx` → `src/settings.tsx` | `src/settings/components/SettingsShell.tsx`（系统原生标题栏，页面内不画红绿灯） | `src/settings/` |
 | 引导 | `onboarding` | `onboarding.html` | `src/onboarding-main.tsx` → `src/onboarding/OnboardingApp.tsx` | `src/onboarding/components/OnboardingWizard.tsx` | `src/onboarding/` |
 | 业务域 | 入口 / 核心文件 | 说明 |
@@ -45,7 +45,7 @@
 | 设置控件 | `src/settings/controls.tsx` | Switch / Slider / ToggleGroup / Input 语义控件 |
 | 设置 sections | `src/settings/sections/` | 各分类内容（ShortcutLanguage、DisplayPanel、CaptureStorage、AgentUpdateTag、AgentProviderManager：provider 增删改表单，key 只写不回显） |
 | 设置状态条 | `src/settings/components/SettingsStickyStatusBar.tsx` | 底部保存状态 |
-| 详情 / 聚合工作区 | `src/workspace/components/ClipDetailWorkspace.tsx`、`src/workspace/components/detail/` | 详情页三态（浏览/编辑/diff）编排壳 + 子组件：`detail-cache.ts` 独立 LRU（容量 32，按 clipId+updatedAt 版本化）、`use-detail-clip.ts` 局部水合与 prev/next 空闲预取（不写回主列表 `setClips`）、`detail-content-body.tsx` 内容三态分发、`detail-layout-shell.tsx` 布局外壳（窄窗自动隐藏左栏、主区唯一滚动容器）、`detail-top-bar.tsx` / `detail-context-bar.tsx` 顶栏与上下文栏、`use-detail-workspace-state.ts` 状态模型、`detail-state.ts` 状态机纯函数、`md-editor.tsx` + `md-editor-codemirror.tsx` CodeMirror 6 编辑器（React.lazy 分包）、`preview-markdown.tsx` / `preview-markdown-stream.tsx` Streamdown 异步渲染、`preview-json-smart.tsx` / `preview-media-file.tsx` / `preview-html-link.tsx` 类型预览拆分、`preview-code.tsx` + `shiki-highlighter.ts` 按需 Shiki 高亮（shiki/core + JS 正则引擎）、`draft-diff.tsx` + `draft-diff-view.tsx` 宽窗 Side-by-Side / 窄窗 Unified 自适应、`renderer-registry.ts` 类型渲染注册表（含 golden 测试）、`detail-meta-row.tsx` tags 四源 provenance（浏览态可直接增删）、`detail-plugin-zone.tsx` 插件区装配（AI 分析 + 提示词优化共用插件队列）；`clip-detail-workspace-props.ts` 收敛外壳 props 契约；聚合视图/PiAnalysisBar/PromptOptimizerBar 在 `src/workspace/components/` |
+| 详情 / 聚合工作区 | `src/workspace/components/ClipDetailWorkspace.tsx`、`src/workspace/DetailWindowApp.tsx`、`src/workspace/components/detail/` | 详情页三态（浏览/编辑/diff）编排壳 + 独立宽窗根组件 + 子组件：`detail-cache.ts` 独立 LRU（容量 32，按 clipId+updatedAt 版本化）、`use-detail-clip.ts` 局部水合与 prev/next 空闲预取（不写回主列表 `setClips`）、`detail-content-body.tsx` 内容三态分发、`detail-layout-shell.tsx` 布局外壳（窄窗自动隐藏左栏、主区唯一滚动容器）、`detail-top-bar.tsx` / `detail-context-bar.tsx` 顶栏与上下文栏、`use-detail-workspace-state.ts` 状态模型、`detail-state.ts` 状态机纯函数、`md-editor.tsx` + `md-editor-codemirror.tsx` CodeMirror 6 编辑器（React.lazy 分包）、`preview-markdown.tsx` / `preview-markdown-stream.tsx` Streamdown 异步渲染、`preview-json-smart.tsx` / `preview-media-file.tsx` / `preview-html-link.tsx` 类型预览拆分、`preview-code.tsx` + `shiki-highlighter.ts` 按需 Shiki 高亮（shiki/core + JS 正则引擎）、`draft-diff.tsx` + `draft-diff-view.tsx` 宽窗 Side-by-Side / 窄窗 Unified 自适应、`prompt-optimizer-{contract.ts,logic.ts,panel.tsx}` 提示词优化 UI（流式/取消/变量体检/敏感提醒/三出口，单测 `scripts/verify-prompt-optimizer-ui.mjs`）、`renderer-registry.ts` 类型渲染注册表（含 golden 测试）、`detail-meta-row.tsx` tags 四源 provenance（浏览态可直接增删）、`detail-plugin-zone.tsx` 插件区装配（AI 分析 + 提示词优化共用插件队列）；`clip-detail-workspace-props.ts` 收敛外壳 props 契约；聚合视图/PiAnalysisBar/PromptOptimizerBar 在 `src/workspace/components/` |
 | 标签独立写回（不重建正文/表示） | `src/workspace/components/detail/tag-only-save.ts`、`src/workspace/components/detail/use-browse-tag-edit.ts`、`src/workspace/components/detail/browse-tag-input.ts`、`src/clipboard/tag-only-writeback.ts`、`scripts/verify-tag-only-save.mjs`、`scripts/verify-browse-tag-input.mjs` | `clipboard-interaction-repair` 第 8 项 / 提案 §24：浏览态增删标签与编辑态仅改标签共用一条写回通道，入参只含 `id/tags/metadata`、显式不带 `content`，Rust `update_clip_record` 在 `content=None` 时跳过 `representations_json`/`plain_text`/`content_hash` 重建；`tag-only-save.ts` 纯函数负责标签规整、变更判定、provenance 增量合并（保留 heuristic/ai/plugin 来源，新增标 manual）与 forbidden 字段静态防护；`use-browse-tag-edit.ts` 管防重入、可关闭脱敏错误与添加输入框状态；`browse-tag-input.ts` 是零依赖输入状态机（失焦保留未提交文本、Escape 显式取消、切条目 reset），文本送入 `detail-leave-guard` 触发离开确认，见「详情离开保护」域；单测挂入 `pnpm test:unit`。实机写回与输入焦点行为未走查 |
 | 详情离开保护（统一草稿判定） | `src/workspace/components/detail/detail-leave-guard.ts`、`src/workspace/components/detail/use-detail-keyboard.ts`、`src/workspace/components/ClipDetailWorkspace.tsx`、`scripts/verify-detail-leave-guard.mjs` | `clipboard-interaction-repair` 第 1 项 / 提案 §13：`decideLeaveGuard` 把正文保存中、浏览标签写回中、编辑/diff 草稿、Agent 草稿、未提交标签输入收敛为 `allow/confirm/block`；保存或写回中硬拒绝（不弹窗、不导航）防并发写库，view 态忽略编辑态草稿比较避免误弹确认。返回按钮、上下条、view 态 Escape 共用 `resolveLeaveGuard`；详情键盘层 capture 阶段接管 view 态 Escape，堵住 `use-panel-keyboard` 详情路由下无条件 `navigateWorkspaceList()` 的绕过，输入与 Radix 菜单保留原生 Escape。单测挂入 `pnpm test:unit`。实机 Escape 时序与焦点行为未走查 |
 | 内置标签规则 / tag provenance | `src-tauri/src/lib.rs`（`builtin_tag_rules_enabled`、`default_tags`）、`src-tauri/src/clipboard/tag_cleanup.rs`、`src/workspace/components/detail/tag-provenance.ts`、设置页 tag-rules 分区 | 链接/Markdown/#话题 三开关（settings.builtinTagRules，缺省链接、Markdown 关，#话题 开且只收合法话题）；存量类型标签与垃圾标签在库升级到 v3 时一次性移除，记录在 `clips.metadata.tags_retired`；tags 四源色点存 `clips.metadata.tags_provenance` |
@@ -62,8 +62,9 @@
 | command 主体 | `src-tauri/src/lib.rs` | 剪贴板/采集命令 + 窗口注册/编排；设置命令下沉 `settings_service/`、Agent 命令下沉 `agent/`、MCP 命令下沉 `mcp/`、面板/窗口命令下沉 `window/`、日志命令壳调 `log_service.rs`、托盘下沉 `tray.rs`；超长豁免文件，用 `pnpm locate <命令名或中文>` 定位具体命令 |
 | 日志服务 | `src-tauri/src/log_service.rs` | 应用日志域（S3 切片）：`log_to_file` 非阻塞写线程、级别过滤、行解析、清理/统计/查询 impl 与 payload 结构；命令壳（append_app_log/query_app_logs/get_app_log_path/cleanup_app_logs/get_log_stats）留在 lib.rs；`log_environment_snapshot` 在 `diagnostics.rs` |
 | 托盘域 | `src-tauri/src/tray.rs` | TRAY_ID、`build_tray_menu`（open_quick/preferences/toggle_listen/quit）、`setup_tray` 注册托盘图标与菜单/图标事件、`log_runtime_identity`；lib.rs setup_app 只编排首启流程 |
-| 面板/窗口域 | `src-tauri/src/window/` | 快速面板显隐/固定/触发热路径：`mod.rs` 面板命令壳（open/hide/show/toggle_quick_panel、pin/聚焦/触发状态命令、panel_trigger_payload 诊断导出）、`position.rs` 原生行为层（NSPanel 淡出 PANEL_FADE_*、浮窗显示、幻影 blur 自愈、粘贴前隐藏）；lib.rs 只保留 `mod window` 与 generate_handler! 注册 |
+| 面板/窗口域 | `src-tauri/src/window/` | 快速面板显隐/固定/触发热路径与独立详情宽窗：`mod.rs` 命令壳（open/hide/show/toggle_quick_panel、pin/聚焦/触发状态命令、detail 命令 re-export）、`detail.rs` 按需 `detail` 宽窗（`820×620`、关闭销毁、代际号与上下文同步）、`position.rs` 原生行为层（NSPanel 淡出 PANEL_FADE_*、浮窗显示、幻影 blur 自愈、粘贴前隐藏）；lib.rs 只保留 `mod window` 与 generate_handler! 注册 |
 | Agent 域 | `src-tauri/src/agent/` | `agent_*` 命令与 provider 探测/健康检查/模型清单：`mod.rs` 门面（payload 结构体 + 命令薄壳）、`provider.rs` 探测/预览（redaction/keyRef）、`pi.rs` pi 运行时 provider 解析（key 只在调用时解出）、`check.rs` 健康检查、`context.rs` 上下文/prompt 组装、`events.rs` 事件/输出流、`run.rs` run 状态机、`runs.rs` run 存储 + 私有写锁 |
+| 提示词优化内核 | `src-tauri/src/prompt_optimizer/`、`docs/PROMPT_OPTIMIZER_CONTRACT.md` | 跨端共享内核（未来抽离 `crates/clipforge-core` + `uniffi`）：`presets.rs`（4+1 优化 + 4 原子变换预设）、`guard.rs`（占位符丢失校验 + 敏感凭据检测/脱敏）、`diff.rs`（`similar` 结构化行级 diff）、`stream.rs`（OpenAI 兼容 SSE 解析与 URL 归一化）、`runner.rs`（`CancellationToken` 秒级取消与脱敏事件）、`commands.rs`（`prompt_optimize_*` 4 命令） |
 | MCP 运行时 | `src-tauri/src/mcp/` | `--mcp` stdio JSON-RPC 与 41 工具：`mod.rs` 运行时门面（run_mcp_stdio + 状态命令）、`specs.rs` 工具规格表、`dispatch.rs` 路由壳、`dispatch_write.rs` 写库臂、`dispatch_merge.rs` clipboard.merge 只读拼接臂、`dispatch_agent_editor.rs` skill/plugin/agent/editor 臂、`context.rs` 上下文快照、`envelope.rs` 响应封装 |
 | 剪贴板引擎 | `src-tauri/src/clipboard/` | `watcher.rs` 采集监听（热路径走原生 `NSWorkspace`，零 `osascript`）、`capture_worker.rs` 采集队列与工作线程、`cleanup.rs` 保留策略清理（超限移入回收站）、`search_index.rs` 全文索引（v4 单列去冗余截断+汉字逐字切分+升级 VACUUM）、`tag_cleanup.rs` 话题标签校验与存量清理、`ingest.rs` 入库、`read.rs` 读取与 `NSPasteboard.changeCount` 判重、`write.rs` 写回、`storage.rs` 存储、`detect.rs` 检测、`payload.rs` 载荷 |
 | 采集去重语义 | `src-tauri/src/lib.rs`（capture 入库路径，`status=promoted`） | 同 content_hash 指纹命中走 promote：软删行复活回列表、刷 last_seen_at 与来源上下文，favorite/copy_count 保留。三类已知重复行为（clipboard-data-integrity 3.1）：① 富文本条目格式漂移（RTF/HTML 变体各自成条）；② HTML 与 plain 同源分条（哈希口径按 plain_text）；③ 文件复制按路径集合为键，同文件不同路径各成条。「同 plain_text 多格式合并」需哈希口径变更，单独立项评估，本期不做 |
@@ -91,7 +92,7 @@
 | 粘贴后出现重复条目 | `src/clipboard/use-clip-writeback.ts` 写回抑制窗口 |
 | 文案缺失 / 中英不对齐 | `src/i18n/locales/` + `pnpm check:i18n` |
 
-## 源码文件清单（349）
+## 源码文件清单（364）
 
 | 文件 | 语言 | CodeGraph 节点 | 代表符号 |
 | --- | --- | ---: | --- |
@@ -102,6 +103,7 @@
 | `.trae-icon-gen.py` | Python | 20 | `SIZE` `CORNER_RADIUS_RATIO` `BOARD_RATIO` `BG_GRADIENT_TOP` `BG_GRADIENT_BOTTOM` |
 | `.vscode/extensions.json` | JSON | 0 | — |
 | `components.json` | JSON | 0 | — |
+| `detail.html` | HTML | 0 | — |
 | `dev-paste-target.html` | HTML | 0 | — |
 | `examples/context-collectors/chrome/collector.json` | JSON | 0 | — |
 | `index.html` | HTML | 0 | — |
@@ -127,7 +129,6 @@
 | `scripts/run-unit-checks.mjs` | JavaScript | 68 | `root` `outDir` `search` `snippetsModule` `smart` |
 | `scripts/scan-hardcoded-copy.mjs` | JavaScript | 14 | `root` `strict` `includeDirs` `skipPathParts` `skipLinePatterns` |
 | `scripts/sign-release-artifacts.mjs` | JavaScript | 18 | `root` `releaseDir` `packageJson` `version` `productName` |
-| `scripts/tmp-detail-smoke.tsx` | TSX | 0 | — |
 | `scripts/verify-browse-tag-input.mjs` | JavaScript | 24 | `root` `outDir` `read` `mod` `guard` |
 | `scripts/verify-detail-cache.mjs` | JavaScript | 17 | `root` `outDir` `mod` `lru` `lru2` |
 | `scripts/verify-detail-leave-guard.mjs` | JavaScript | 19 | `root` `outDir` `read` `mod` `base` |
@@ -146,6 +147,7 @@
 | `scripts/verify-ocr-error-guidance.mjs` | JavaScript | 25 | `root` `outDir` `mod` `rustDir` `rustSources` |
 | `scripts/verify-onboarding-surface.mjs` | JavaScript | 7 | `root` `read` `assert` `app` |
 | `scripts/verify-panel-dismiss.mjs` | JavaScript | 27 | `root` `read` `failed` `assert` `settingsModel` |
+| `scripts/verify-prompt-optimizer-ui.mjs` | JavaScript | 0 | — |
 | `scripts/verify-runtime-boundaries.mjs` | JavaScript | 43 | `root` `appPath` `overflowMenuPath` `panelBoundaryPath` `shortcutSectionPath` |
 | `scripts/verify-search-clear-list.mjs` | JavaScript | 15 | `root` `outDir` `read` `head` `decide` |
 | `scripts/verify-settings-surface.mjs` | JavaScript | 28 | `root` `files` `read` `compact` `assert` |
@@ -215,6 +217,14 @@
 | `src-tauri/src/plugin_runtime/spike.rs` | Rust | 20 | `run_bridge_spike` `spike_on_local_set` `run_fiber_bridge` `BridgePlugin` `prepare` |
 | `src-tauri/src/plugin_runtime/spike_bridge.rs` | Rust | 8 | `BridgeProbes` `SPIKE_JS` `bridge_and_call` `dispatch_probe_event` `burn_memory` |
 | `src-tauri/src/plugin_runtime/spike_tests.rs` | Rust | 3 | `bridge_spike_gate` |
+| `src-tauri/src/prompt_optimizer/commands.rs` | Rust | 0 | — |
+| `src-tauri/src/prompt_optimizer/diff.rs` | Rust | 0 | — |
+| `src-tauri/src/prompt_optimizer/guard.rs` | Rust | 0 | — |
+| `src-tauri/src/prompt_optimizer/mod.rs` | Rust | 0 | — |
+| `src-tauri/src/prompt_optimizer/presets.rs` | Rust | 0 | — |
+| `src-tauri/src/prompt_optimizer/runner.rs` | Rust | 0 | — |
+| `src-tauri/src/prompt_optimizer/stream.rs` | Rust | 0 | — |
+| `src-tauri/src/prompt_optimizer/tests.rs` | Rust | 0 | — |
 | `src-tauri/src/settings_service/cache.rs` | Rust | 11 | `CachedSettingsEntry` `SETTINGS_CACHE` `settings_cache` `file_stamp` `get_cached_settings` |
 | `src-tauri/src/settings_service/commands.rs` | Rust | 31 | `DEFAULT_GLOBAL_SHORTCUT` `LEGACY_DEFAULT_GLOBAL_SHORTCUT` `FALLBACK_GLOBAL_SHORTCUT` `normalize_global_shortcut_value` `current_global_shortcut_value` |
 | `src-tauri/src/settings_service/mcp.rs` | Rust | 13 | `mcp_settings_error` `mcp_settings_patch` `mcp_settings_replace` `mcp_settings_reset` `call_settings_agent_tool` |
@@ -222,6 +232,7 @@
 | `src-tauri/src/settings_service/schema_tests.rs` | Rust | 7 | `builtin_tag_rules_valid_patch_passes_schema` `builtin_tag_rules_rejects_unknown_key_and_non_bool` `reset_tags_scope_clears_builtin_tag_rules_and_tag_rules` |
 | `src-tauri/src/settings_service/write.rs` | Rust | 27 | `revision_conflict_message_is_stable` `patch_merge_and_changed_paths_are_stable` `redacted_provider_api_key_placeholder_is_restored_on_write` `read_path_redacts_agent_provider_api_keys_both_shapes` `SETTINGS_WRITE_LOCK` |
 | `src-tauri/src/tray.rs` | Rust | 11 | `TRAY_ID` `log_runtime_identity` `build_tray_menu` `setup_tray` |
+| `src-tauri/src/window/detail.rs` | Rust | 0 | — |
 | `src-tauri/src/window/mod.rs` | Rust | 32 | `set_panel_mode` `open_settings_window` `open_settings_window_with_section` `open_onboarding_window` `focused_input_bounds` |
 | `src-tauri/src/window/position.rs` | Rust | 36 | `hide_panel_before_paste` `PANEL_LAST_SHOWN_MS` `PANEL_LAST_RECLAIM_MS` `LAST_OUTSIDE_MOUSE_MS` `is_panel_shown_active` |
 | `src-tauri/src/window/tests.rs` | Rust | 5 | `panel_strategy_matches_trigger_source` `panel_pin_defaults_to_false` `cleared_shown_timestamp_disables_active_and_phantom_blur` `recent_outside_click_overrides_phantom_blur` |
@@ -317,6 +328,7 @@
 | `src/components/ui/toggle-group.tsx` | TSX | 9 | `ToggleGroupContext` `ToggleGroup` `ToggleGroupItem` |
 | `src/components/ui/toggle.tsx` | TSX | 7 | `toggleVariants` `Toggle` |
 | `src/components/ui/tooltip.tsx` | TSX | 8 | `TooltipProvider` `Tooltip` `TooltipTrigger` `TooltipContent` |
+| `src/detail-main.tsx` | TSX | 0 | — |
 | `src/editor/actions.ts` | TypeScript | 5 | `EditorActionPreview` `previewEditorPluginAction` |
 | `src/editor/contracts.ts` | TypeScript | 1 | — |
 | `src/editor/sensitive.ts` | TypeScript | 3 | `SensitiveEditorFinding` `detectSensitiveEditorFields` |
@@ -385,6 +397,7 @@
 | `src/smart-format.ts` | TypeScript | 8 | `SmartFormatAnalysis` `decodeBase64` `decodeBase64Url` `decodeHtmlEntities` `tryParseJson` |
 | `src/stores/workspace-store.ts` | TypeScript | 12 | `WorkspaceRouteState` `WorkspaceStore` `setListRoute` `setDetailRoute` `setAggregateRoute` |
 | `src/vite-env.d.ts` | TypeScript | 1 | — |
+| `src/workspace/DetailWindowApp.tsx` | TSX | 0 | — |
 | `src/workspace/components/AggregateFormatMenu.tsx` | TSX | 15 | `menuTriggerClass` `menuItemClass` `menuLabelClass` `AggregateFormatMenuProps` `SEPARATORS` |
 | `src/workspace/components/AggregateItem.tsx` | TSX | 13 | `AggregateItemProps` `onOpenItem` `onCopyItem` `AggregateItem` |
 | `src/workspace/components/ClipDetailWorkspace.tsx` | TSX | 39 | `ClipDetailWorkspace` `translateTagError` `goPrevious` `goNext` `handlePromptOptimizerDraft` |
@@ -420,6 +433,9 @@
 | `src/workspace/components/detail/preview-markdown-stream.tsx` | TSX | 14 | `MarkdownStreamProps` `onCopyCode` `onPasteCode` `flattenText` `readCodeChildren` |
 | `src/workspace/components/detail/preview-markdown.tsx` | TSX | 5 | `MarkdownStreamView` `MarkdownPreview` |
 | `src/workspace/components/detail/preview-media-file.tsx` | TSX | 9 | `AvailableFormatsRow` `ImageFilePreview` `FileListPreview` |
+| `src/workspace/components/detail/prompt-optimizer-contract.ts` | TypeScript | 0 | — |
+| `src/workspace/components/detail/prompt-optimizer-logic.ts` | TypeScript | 0 | — |
+| `src/workspace/components/detail/prompt-optimizer-panel.tsx` | TSX | 0 | — |
 | `src/workspace/components/detail/renderer-registry.ts` | TypeScript | 21 | `DetailRendererComponent` `DetailRendererMatch` `heuristic` `DetailRendererEntry` `builtinRenderers` |
 | `src/workspace/components/detail/shiki-highlighter.ts` | TypeScript | 27 | `SupportedHighlightLanguage` `HighlightTheme` `ShikiHighlightResult` `MAX_HIGHLIGHT_CHARS` `LANGUAGE_ALIASES` |
 | `src/workspace/components/detail/tag-only-save.ts` | TypeScript | 22 | `TagOnlyUpdateInput` `TAG_ONLY_FORBIDDEN_KEYS` `BrowseTagSource` `BrowseTagProvenance` `TagOnlyClip` |
@@ -445,7 +461,7 @@
 | `workbenches/remotion/src/styles.css` | CSS | 0 | — |
 | `workbenches/remotion/tsconfig.json` | JSON | 0 | — |
 
-## Tauri commands（91）
+## Tauri commands（99）
 
 - `ocr::ocr_detect_endpoints` — `src-tauri/src/lib.rs`
 - `ocr::ocr_extract` — `src-tauri/src/lib.rs`
@@ -519,6 +535,14 @@
 - `window::open_settings_window` — `src-tauri/src/lib.rs`
 - `window::open_settings_window_with_section` — `src-tauri/src/lib.rs`
 - `window::open_onboarding_window` — `src-tauri/src/lib.rs`
+- `window::detail::open_detail_window` — `src-tauri/src/lib.rs`
+- `window::detail::get_detail_window_payload` — `src-tauri/src/lib.rs`
+- `window::detail::close_detail_window` — `src-tauri/src/lib.rs`
+- `window::detail::update_detail_context` — `src-tauri/src/lib.rs`
+- `prompt_optimizer::commands::prompt_optimize_list_presets` — `src-tauri/src/lib.rs`
+- `prompt_optimizer::commands::prompt_optimize_inspect` — `src-tauri/src/lib.rs`
+- `prompt_optimizer::commands::prompt_optimize_start` — `src-tauri/src/lib.rs`
+- `prompt_optimizer::commands::prompt_optimize_cancel` — `src-tauri/src/lib.rs`
 - `get_launch_at_login` — `src-tauri/src/lib.rs`
 - `set_launch_at_login` — `src-tauri/src/lib.rs`
 - `window::show_quick_panel_command` — `src-tauri/src/lib.rs`
@@ -599,7 +623,7 @@
 - `build:mac-release` — `package.json`
 - `test:perf-panel` — `package.json`
 
-## Rust 测试文件（29）
+## Rust 测试文件（31）
 
 - `src-tauri/src/agent/check.rs` — 2 个 test
 - `src-tauri/src/agent/pi.rs` — 2 个 test
@@ -626,12 +650,14 @@
 - `src-tauri/src/ocr/mod.rs` — 0 个 test
 - `src-tauri/src/plugin_runtime/budget.rs` — 1 个 test
 - `src-tauri/src/plugin_runtime/spike.rs` — 0 个 test
+- `src-tauri/src/prompt_optimizer/mod.rs` — 0 个 test
 - `src-tauri/src/settings_service/mcp.rs` — 1 个 test
 - `src-tauri/src/settings_service/mod.rs` — 0 个 test
 - `src-tauri/src/settings_service/write.rs` — 4 个 test
+- `src-tauri/src/window/detail.rs` — 2 个 test
 - `src-tauri/src/window/mod.rs` — 0 个 test
 
-## 文档登记（26）
+## 文档登记（27）
 
 | 文档 | 状态 | 用途 |
 | --- | --- | --- |
@@ -654,6 +680,7 @@
 | `docs/INTERACTION_SPEC.md` | 交互契约 | 列表、详情与键盘交互约定 |
 | `docs/INTRODUCTION.md` | 产品介绍 | 面向新用户的产品定位说明 |
 | `docs/MCP_QUICK_START.md` | 使用文档 | MCP 接入与工具调用示例 |
+| `docs/PROMPT_OPTIMIZER_CONTRACT.md` | 契约 | 提示词优化 Rust 内核命令、流式事件 Schema 与 SwiftUI 迁移映射 |
 | `docs/PROPOSAL_ROADMAP.md` | 提案索引 | 提案状态与历史滚动记录；含已失效历史节 |
 | `docs/RELEASE.md` | 发布文档 | 发布流程与产物说明 |
 | `docs/SERVICE_CONTRACTS.md` | 契约 | 跨进程 / 外部服务接口约定 |

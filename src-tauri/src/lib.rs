@@ -23,6 +23,7 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt as AutostartManagerExt};
 use tauri_plugin_updater::UpdaterExt;
 
 mod agent;
+mod prompt_optimizer;
 mod application_context;
 pub(crate) mod clipboard;
 mod context_collector_runtime;
@@ -7504,6 +7505,14 @@ pub fn run() {
             window::open_settings_window,
             window::open_settings_window_with_section,
             window::open_onboarding_window,
+            window::detail::open_detail_window,
+            window::detail::get_detail_window_payload,
+            window::detail::close_detail_window,
+            window::detail::update_detail_context,
+            prompt_optimizer::commands::prompt_optimize_list_presets,
+            prompt_optimizer::commands::prompt_optimize_inspect,
+            prompt_optimizer::commands::prompt_optimize_start,
+            prompt_optimizer::commands::prompt_optimize_cancel,
             get_launch_at_login,
             set_launch_at_login,
             window::show_quick_panel_command,

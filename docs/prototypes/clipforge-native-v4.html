@@ -1,0 +1,905 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ClipForge v4 — 极致克制 · 闭环分组 · Agent 派发</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --r-win: 22px;
+    --r-card: 14px;
+    --r-row: 11px;
+  }
+
+  body.light {
+    --desk: radial-gradient(80% 70% at 18% 12%, #ffffff 0%, #f3f5f8 58%, #eaeff5 100%);
+    --menubar: rgba(255, 255, 255, 0.56);
+    --glass: rgba(255, 255, 255, 0.80);
+    --elev: rgba(255, 255, 255, 0.96);
+    --well: rgba(15, 23, 42, 0.036);
+    --well-2: rgba(15, 23, 42, 0.068);
+    --hover: rgba(15, 23, 42, 0.034);
+    --line: rgba(15, 23, 42, 0.06);
+    --ink: #12141a;
+    --ink-2: #626977;
+    --ink-3: #99a0ae;
+    --blue: #0071e3;
+    --blue-soft: rgba(0, 113, 227, 0.10);
+    --green: #16a34a;
+    --green-soft: rgba(22, 163, 74, 0.10);
+    --amber: #b45309;
+    --amber-soft: rgba(217, 119, 6, 0.11);
+    --shadow-win:
+      0 2px 10px rgba(15, 23, 42, 0.04),
+      0 24px 64px rgba(15, 23, 42, 0.095),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    --shadow-pop:
+      0 2px 8px rgba(15, 23, 42, 0.06),
+      0 18px 40px rgba(15, 23, 42, 0.14);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; font-family: var(--font-sans); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  .desktop { position: relative; width: 100vw; height: 100vh; background: var(--desk); }
+
+  /* 顶部极简菜单栏 */
+  .menubar {
+    position: fixed; inset: 0 0 auto 0; height: 28px; padding: 0 16px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; background: var(--menubar); backdrop-filter: blur(24px) saturate(180%);
+    z-index: 40; user-select: none;
+  }
+  .mb-l, .mb-r { display: flex; align-items: center; gap: 16px; }
+  .mb-brand { font-weight: 600; letter-spacing: -0.015em; display: inline-flex; align-items: center; gap: 6px; }
+  .mb-btn {
+    border: 0; background: transparent; color: var(--ink-2); font: 400 12px/1 var(--font-sans);
+    padding: 4px 8px; border-radius: 6px; cursor: pointer; transition: background 140ms var(--ease), color 140ms;
+  }
+  .mb-btn:hover { background: var(--hover); color: var(--ink); }
+  .mb-btn.active { color: var(--ink); font-weight: 500; }
+  .mb-meta { color: var(--ink-3); font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.03em; }
+
+  /* 舞台 */
+  .stage {
+    position: absolute; inset: 40px 24px 72px 24px;
+    display: flex; align-items: flex-start; justify-content: center; padding-top: 28px;
+  }
+  .view {
+    display: none; opacity: 0; transform: translateY(8px) scale(0.985);
+    transition: opacity 220ms var(--ease), transform 300ms var(--ease);
+  }
+  .view.active { display: flex; opacity: 1; transform: translateY(0) scale(1); }
+
+  /* 无框圆润玻璃 */
+  .glass {
+    background: var(--glass);
+    backdrop-filter: blur(44px) saturate(190%);
+    -webkit-backdrop-filter: blur(44px) saturate(190%);
+    border-radius: var(--r-win);
+    box-shadow: var(--shadow-win);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+
+  /* ============ 1. 主面板（极致留白、零按钮噪音） ============ */
+  .pair { display: flex; align-items: flex-start; gap: 10px; }
+  .main-panel { width: 384px; height: 520px; flex-shrink: 0; }
+
+  .top-search {
+    padding: 14px 14px 10px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .search-box {
+    height: 40px; padding: 0 13px; border-radius: 13px; background: var(--well);
+    display: flex; align-items: center; gap: 9px;
+    transition: background 180ms var(--ease), box-shadow 180ms var(--ease);
+  }
+  .search-box:focus-within { background: var(--elev); box-shadow: 0 0 0 3px var(--blue-soft); }
+  .search-box input {
+    flex: 1; border: 0; outline: 0; background: transparent; color: var(--ink);
+    font: 400 14px/1 var(--font-sans); letter-spacing: -0.012em;
+  }
+  .search-box input::placeholder { color: var(--ink-3); }
+
+  /* 分组条：可直接拖放归组 / 双击改名 / + 新建 */
+  .group-strip {
+    display: flex; align-items: center; gap: 4px;
+    overflow-x: auto; scrollbar-width: none; padding: 2px 0;
+  }
+  .group-strip::-webkit-scrollbar { display: none; }
+  .g-pill {
+    border: 0; background: transparent; color: var(--ink-2);
+    font: 500 11.5px/1 var(--font-sans); padding: 6px 10px; border-radius: 999px;
+    cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;
+    transition: background 160ms var(--ease), color 160ms, transform 140ms var(--ease), box-shadow 160ms;
+  }
+  .g-pill:hover { background: var(--hover); color: var(--ink); }
+  .g-pill.active { background: var(--elev); color: var(--ink); box-shadow: 0 1px 4px rgba(15,23,42,0.08); }
+  .g-pill.drop-ready { background: var(--blue-soft); color: var(--blue); transform: scale(1.06); }
+  .g-count { font: 500 10px/1 var(--font-mono); color: var(--ink-3); transition: transform 180ms var(--ease); }
+  .g-pill.bump .g-count { transform: scale(1.35); color: var(--blue); }
+  .g-input {
+    width: 78px; height: 24px; border: 0; outline: 0; border-radius: 999px;
+    padding: 0 9px; background: var(--elev); box-shadow: 0 0 0 2px var(--blue-soft);
+    font: 500 11.5px/1 var(--font-sans); color: var(--ink);
+  }
+  .g-add {
+    border: 0; background: transparent; color: var(--ink-3);
+    width: 24px; height: 24px; border-radius: 999px; cursor: pointer; font-size: 15px; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    transition: background 140ms, color 140ms;
+  }
+  .g-add:hover { background: var(--hover); color: var(--ink); }
+
+  /* 列表：平时零按钮，仅滑块指示 + 可直接拖拽 */
+  .list-area { position: relative; flex: 1; overflow-y: auto; padding: 2px 8px 8px; }
+  .slider {
+    position: absolute; left: 8px; right: 8px; top: 2px; height: 54px;
+    border-radius: var(--r-row); background: var(--well-2);
+    transition: transform 220ms var(--ease), opacity 160ms;
+    pointer-events: none; z-index: 0;
+  }
+  .row {
+    position: relative; z-index: 1; height: 54px; padding: 0 12px; border-radius: var(--r-row);
+    display: flex; align-items: center; gap: 11px; cursor: grab;
+    transition: background 120ms, transform 110ms var(--ease), opacity 140ms;
+    user-select: none;
+  }
+  .row:active { cursor: grabbing; transform: scale(0.99); }
+  .row.dragging { opacity: 0.45; }
+  .row-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); opacity: 0.4; flex-shrink: 0; }
+  .row.fav .row-dot { background: #d97706; opacity: 1; }
+  .row-body { min-width: 0; flex: 1; }
+  .row-title {
+    font: 500 13px/1.3 var(--font-sans); letter-spacing: -0.012em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .row-meta {
+    margin-top: 3px; font: 400 11px/1.1 var(--font-sans); color: var(--ink-3);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .row-more {
+    opacity: 0; border: 0; background: var(--elev); color: var(--ink-2);
+    width: 24px; height: 24px; border-radius: 7px; cursor: pointer; font-size: 13px;
+    box-shadow: 0 1px 3px rgba(15,23,42,0.08);
+    transition: opacity 120ms, transform 90ms;
+  }
+  .row:hover .row-more { opacity: 1; }
+  .row-more:active { transform: scale(0.92); }
+
+  .foot-tip {
+    height: 34px; padding: 0 16px;
+    display: flex; align-items: center; justify-content: space-between;
+    font: 400 11px/1 var(--font-sans); color: var(--ink-3);
+    background: linear-gradient(to top, var(--well), transparent);
+    flex-shrink: 0;
+  }
+
+  /* ============ 2. 侧边 Companion（无 tab 堆砌，点内容即编辑） ============ */
+  .companion {
+    position: relative;
+    width: 0; height: 520px; opacity: 0; transform: translateX(-8px) scale(0.988);
+    pointer-events: none;
+    transition: width 280ms var(--ease), opacity 200ms var(--ease), transform 280ms var(--ease);
+  }
+  .companion.open { width: 416px; opacity: 1; transform: translateX(0) scale(1); pointer-events: auto; }
+
+  .comp-top {
+    padding: 14px 16px 6px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .comp-group-btn {
+    border: 0; background: var(--well); color: var(--ink-2);
+    padding: 5px 10px; border-radius: 999px; font: 500 11px/1 var(--font-sans);
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    transition: background 140ms var(--ease), color 140ms;
+  }
+  .comp-group-btn:hover { background: var(--well-2); color: var(--ink); }
+  .x-btn {
+    border: 0; background: transparent; color: var(--ink-3); width: 26px; height: 26px;
+    border-radius: 8px; cursor: pointer; font-size: 13px;
+    transition: background 130ms, color 130ms;
+  }
+  .x-btn:hover { background: var(--hover); color: var(--ink); }
+
+  .comp-surface {
+    flex: 1; min-height: 0; padding: 8px 18px 12px; display: flex; flex-direction: column; gap: 10px;
+    overflow-y: auto;
+  }
+  /* 无框沉浸编辑面：像 Apple Notes 一样直接点进去改 */
+  .seamless-editor {
+    flex: 1; width: 100%; border: 0; outline: 0; resize: none; background: transparent;
+    font: 400 13.5px/1.75 var(--font-sans); color: var(--ink); letter-spacing: -0.008em;
+  }
+  .seamless-editor.mono { font-family: var(--font-mono); font-size: 12.2px; line-height: 1.7; }
+
+  /* 轻柔结果卡（触发式原子动作/外部 Agent 回传，不是聊天气泡！） */
+  .result-sheet {
+    padding: 12px 14px; border-radius: 13px; background: var(--blue-soft);
+    display: flex; flex-direction: column; gap: 8px;
+    animation: riseIn 240ms var(--ease);
+  }
+  .result-sheet.warn { background: var(--amber-soft); }
+  @keyframes riseIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+  .result-head { display: flex; align-items: center; justify-content: space-between; font: 600 10.5px/1 var(--font-mono); letter-spacing: 0.06em; color: var(--blue); }
+  .result-sheet.warn .result-head { color: var(--amber); }
+  .result-text { font: 400 12.5px/1.62 var(--font-sans); white-space: pre-wrap; color: var(--ink); }
+
+  /* 底部只有 2 个克制动作 */
+  .comp-bar {
+    height: 48px; padding: 0 14px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: linear-gradient(to top, var(--well), transparent);
+    flex-shrink: 0;
+  }
+  .btn {
+    border: 0; height: 30px; padding: 0 13px; border-radius: 9px;
+    background: var(--well); color: var(--ink); font: 500 12px/1 var(--font-sans);
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    transition: background 130ms var(--ease), transform 90ms var(--ease);
+  }
+  .btn:hover { background: var(--well-2); }
+  .btn:active { transform: scale(0.96); }
+  .btn.primary { background: var(--ink); color: var(--elev); }
+  .btn.soft { background: transparent; color: var(--ink-2); }
+  .btn.soft:hover { background: var(--hover); color: var(--ink); }
+
+  /* ============ 收起式 ⌘K 动作 / 外部 Agent 派发浮层（零对话！） ============ */
+  .popover {
+    position: absolute; bottom: 52px; left: 12px; width: 256px; padding: 6px;
+    border-radius: 14px; background: var(--elev); box-shadow: var(--shadow-pop);
+    display: none; flex-direction: column; gap: 2px; z-index: 30;
+    transform-origin: bottom left;
+    animation: popIn 180ms var(--ease);
+  }
+  .popover.open { display: flex; }
+  .popover.group-pop { bottom: auto; top: 44px; left: 14px; width: 210px; transform-origin: top left; }
+  @keyframes popIn { from { opacity: 0; transform: scale(0.95) translateY(4px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+  .pop-sec { font: 600 9.5px/1 var(--font-mono); letter-spacing: 0.1em; color: var(--ink-3); padding: 7px 10px 4px; text-transform: uppercase; }
+  .pop-item {
+    border: 0; background: transparent; width: 100%; text-align: left;
+    padding: 8px 10px; border-radius: 9px; cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font: 500 12.5px/1 var(--font-sans); color: var(--ink);
+    transition: background 110ms var(--ease);
+  }
+  .pop-item:hover { background: var(--well); }
+  .pop-sub { font: 400 10.5px/1 var(--font-mono); color: var(--ink-3); }
+  .dot-ok { width: 6px; height: 6px; border-radius: 50%; background: var(--green); display: inline-block; margin-right: 6px; }
+
+  /* ============ 3. 随记与分组维护中心 / 4. 极简连接与设置 ============ */
+  .sheet-win { width: min(880px, calc(100vw - 56px)); height: 520px; flex-direction: row; }
+  .side-nav {
+    width: 190px; padding: 16px 10px; background: var(--well);
+    display: flex; flex-direction: column; gap: 3px; flex-shrink: 0;
+  }
+  .nav-lbl { font: 600 9.5px/1 var(--font-mono); letter-spacing: 0.1em; color: var(--ink-3); padding: 8px 10px 5px; }
+  .nav-it {
+    border: 0; background: transparent; color: var(--ink-2); height: 32px; padding: 0 10px; border-radius: 9px;
+    display: flex; align-items: center; justify-content: space-between; font: 500 12.5px/1 var(--font-sans);
+    cursor: pointer; transition: background 120ms, color 120ms;
+  }
+  .nav-it:hover { background: var(--hover); color: var(--ink); }
+  .nav-it.active { background: var(--elev); color: var(--ink); box-shadow: 0 1px 4px rgba(15,23,42,0.06); }
+  .sheet-body { flex: 1; padding: 24px 28px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+  .h-title { font: 600 19px/1.2 var(--font-sans); letter-spacing: -0.025em; }
+  .h-sub { font: 400 12.5px/1.5 var(--font-sans); color: var(--ink-2); margin-top: 4px; }
+  .card { border-radius: var(--r-card); background: var(--elev); box-shadow: 0 1px 6px rgba(15,23,42,0.05); padding: 4px 16px; }
+  .c-row { min-height: 50px; padding: 11px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .c-row + .c-row { border-top: 0.5px solid var(--line); }
+  .c-t { font: 500 13px/1.3 var(--font-sans); }
+  .c-d { font: 400 11.5px/1.35 var(--font-sans); color: var(--ink-2); margin-top: 2px; }
+  .toggle {
+    position: relative; width: 34px; height: 20px; border-radius: 999px; background: var(--well-2);
+    border: 0; cursor: pointer; flex-shrink: 0; transition: background 180ms var(--ease);
+  }
+  .toggle::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.18);
+    transition: transform 220ms var(--ease);
+  }
+  .toggle.on { background: var(--green); }
+  .toggle.on::after { transform: translateX(14px); }
+
+  /* 底部极简原型切换条 */
+  .dock {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    padding: 5px; border-radius: 999px; background: var(--elev); box-shadow: var(--shadow-win);
+    display: flex; align-items: center; gap: 2px; z-index: 60;
+  }
+  .dock-btn {
+    border: 0; background: transparent; color: var(--ink-2);
+    font: 500 11.5px/1 var(--font-sans); padding: 8px 13px; border-radius: 999px;
+    cursor: pointer; white-space: nowrap; transition: background 140ms, color 140ms;
+  }
+  .dock-btn:hover { background: var(--hover); color: var(--ink); }
+  .dock-btn.active { background: var(--ink); color: var(--elev); }
+
+  /* 可撤销轻吐司 */
+  .toast {
+    position: fixed; top: 40px; left: 50%; transform: translateX(-50%) translateY(-8px);
+    padding: 8px 14px; border-radius: 999px; background: var(--elev); box-shadow: var(--shadow-pop);
+    font: 500 12px/1 var(--font-sans); display: flex; align-items: center; gap: 10px;
+    opacity: 0; pointer-events: none; transition: opacity 180ms var(--ease), transform 220ms var(--ease); z-index: 80;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); pointer-events: auto; }
+  .toast-undo { border: 0; background: transparent; color: var(--blue); font: 600 12px/1 var(--font-sans); cursor: pointer; }
+</style>
+</head>
+<body class="light">
+<div class="desktop">
+  <header class="menubar">
+    <div class="mb-l">
+      <span class="mb-brand">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="2" width="12" height="12" rx="3.5"/><rect x="5" y="5" width="6" height="6" rx="1.4" fill="var(--menubar)"/></svg>
+        ClipForge
+      </span>
+      <button class="mb-btn active" data-nav="main">剪贴板</button>
+      <button class="mb-btn" data-nav="groups">分组管理</button>
+      <button class="mb-btn" data-nav="connect">偏好设置</button>
+    </div>
+    <div class="mb-r"><span class="mb-meta">拖拽归组 · 双击改名 · ⌘K 派发</span></div>
+  </header>
+
+  <div class="toast" id="toast"><span id="toastMsg"></span><button class="toast-undo" id="toastUndo" style="display:none">撤销</button></div>
+
+  <main class="stage">
+    <!-- 视图 1：极简主面板 + 无框 Companion（点击即编辑，无满屏按钮） -->
+    <div class="view active" id="view-main">
+      <div class="pair">
+        <section class="glass main-panel">
+          <div class="top-search">
+            <div class="search-box">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--ink-3)" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L13.5 13.5"/></svg>
+              <input id="search" placeholder="搜索…" />
+            </div>
+            <div class="group-strip" id="groupStrip"></div>
+          </div>
+          <div class="list-area" id="listArea">
+            <div class="slider" id="slider"></div>
+            <div id="clipList"></div>
+          </div>
+          <footer class="foot-tip">
+            <span id="footCount">6 条</span>
+            <span>拖到分组归类 · ⌘K 派发</span>
+          </footer>
+        </section>
+
+        <aside class="glass companion open" id="companion">
+          <div class="comp-top">
+            <button class="comp-group-btn" id="compGroupBtn" title="点击切换所属分组"></button>
+            <button class="x-btn" id="compClose" title="收起">✕</button>
+          </div>
+
+          <div class="comp-surface">
+            <textarea class="seamless-editor" id="editor" placeholder="点击即可直接编辑…"></textarea>
+            <div id="resultMount"></div>
+          </div>
+
+          <div class="comp-bar">
+            <button class="btn soft" id="actionTrigger">动作 / 派发 ⌘K</button>
+            <button class="btn primary" id="copyBtn">复制</button>
+          </div>
+
+          <!-- 所属分组选择器 -->
+          <div class="popover group-pop" id="groupPopover"></div>
+
+          <!-- ⌘K 收起式工具 / 外部 Agent 派发菜单（零对话！） -->
+          <div class="popover" id="actionPopover">
+            <div class="pop-sec">触发式原子动作</div>
+            <button class="pop-item" data-act="todo"><span>提炼为 Todo</span><span class="pop-sub">归入 Todo</span></button>
+            <button class="pop-item" data-act="optimize"><span>结构化提示词</span><span class="pop-sub">保留变量</span></button>
+            <button class="pop-item" data-act="fields"><span>提取关键字段</span><span class="pop-sub">D</span></button>
+            <button class="pop-item" data-act="compact"><span>压成单行</span><span class="pop-sub">X</span></button>
+            <div class="pop-sec">派发给外部 Agent（直连）</div>
+            <button class="pop-item" data-dispatch="Claude Code"><span><span class="dot-ok"></span>Claude Code</span><span class="pop-sub">MCP</span></button>
+            <button class="pop-item" data-dispatch="Cursor"><span><span class="dot-ok"></span>Cursor</span><span class="pop-sub">DeepLink</span></button>
+            <button class="pop-item" data-dispatch="Codex CLI"><span><span class="dot-ok"></span>Codex CLI</span><span class="pop-sub">stdin</span></button>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- 视图 2：分组与自动归类规则闭环 -->
+    <div class="view" id="view-groups">
+      <section class="glass sheet-win">
+        <aside class="side-nav">
+          <div class="nav-lbl">分组闭环</div>
+          <button class="nav-it active">所有分组</button>
+          <button class="nav-it" id="goBackMain">← 返回剪贴板</button>
+        </aside>
+        <div class="sheet-body" id="groupsManager"></div>
+      </section>
+    </div>
+
+    <!-- 视图 3：外部 Agent 连接 & 网关维护（极简克制） -->
+    <div class="view" id="view-connect">
+      <section class="glass sheet-win">
+        <aside class="side-nav">
+          <div class="nav-lbl">偏好设置</div>
+          <button class="nav-it active" data-ctab="general">常规与热键</button>
+          <button class="nav-it" data-ctab="groups">分组与规则</button>
+          <button class="nav-it" data-ctab="agents">外部 Agent</button>
+          <button class="nav-it" data-ctab="gateway">模型网关</button>
+          <button class="nav-it" data-ctab="appearance">外观与材质</button>
+          <button class="nav-it" data-ctab="privacy">隐私与备份</button>
+        </aside>
+        <div class="sheet-body" id="connectBody"></div>
+      </section>
+    </div>
+  </main>
+
+  <nav class="dock">
+    <button class="dock-btn active" data-nav="main">主界面（试试拖拽归组 / ⌘K）</button>
+    <button class="dock-btn" data-nav="groups">分组闭环管理</button>
+    <button class="dock-btn" data-nav="connect">偏好设置（含网关/Agent）</button>
+  </nav>
+</div>
+
+<script>
+let GROUPS = [
+  { id: "work", name: "工作", rule: "来源含 Cursor / Slack" },
+  { id: "prompt", name: "提示词", rule: "含 {{变量}} 或指令句式" },
+  { id: "todo", name: "Todo", rule: "含行动项或 - [ ]" }
+];
+
+const CLIPS = [
+  {
+    id: "1", groupId: "prompt", fav: true, app: "Cursor", time: "刚刚",
+    title: "帮我写个周报，突出 {{project}} 的量化结果",
+    content: "帮我写个周报，要简洁专业，突出 {{project}} 的量化结果，面向 $TEAM_LEAD，不要废话。",
+    mono: false
+  },
+  {
+    id: "2", groupId: "todo", fav: false, app: "Slack", time: "4 分钟前",
+    title: "发布前确认：Keychain 托管、分组拖拽、网关测速",
+    content: "下周发布前麻烦确认三件事：\n1) 无框浅色原型与分组拖拽闭环\n2) API Key 迁入 macOS Keychain\n3) 外部 Agent MCP 派发联调",
+    mono: false
+  },
+  {
+    id: "3", groupId: "work", fav: false, app: "Mail", time: "15 分钟前",
+    title: "Invoice INV-2291 · $1,240.00 · Due Sep 14",
+    content: "Invoice: INV-2291\nTotal: $1,240.00\nDue Date: Sep 14, 2026\nBilling: billing@acme.dev",
+    mono: true
+  },
+  {
+    id: "4", groupId: "work", fav: true, app: "Terminal", time: "32 分钟前",
+    title: "SIGTRAP: AXUIElementCreateSystemWide off main thread",
+    content: "Exception Type: EXC_BREAKPOINT (SIGTRAP)\nCalled AXUIElementCreateSystemWide() off main thread.\nFix: use frontmostApplication() + AXUIElementCreateApplication(pid).",
+    mono: true
+  },
+  {
+    id: "5", groupId: "", fav: false, app: "iTerm2", time: "1 小时前",
+    title: "OPENAI_API_KEY=sk-proj-9a8f7e6d5c4b3a210987",
+    content: "export OPENAI_API_KEY=sk-proj-9a8f7e6d5c4b3a210987\n请帮我写一段部署脚本。",
+    mono: true
+  }
+];
+
+let state = {
+  view: "main",
+  groupFilter: "all", // all | <groupId>
+  selectedId: "1",
+  query: "",
+  addingGroup: false,
+  renamingGroupId: null,
+  compOpen: true,
+  result: null, // { head, text, warn, targetGroup }
+  connectTab: "gateway",
+  undoFn: null,
+  gateways: [
+    { id: "ds", name: "DeepSeek · Flash", model: "deepseek-v4.1-flash", url: "https://api.deepseek.com/v1", isDefault: true, keyStored: true, ms: "190 ms" },
+    { id: "ol", name: "Ollama · 本地", model: "qwen3:8b", url: "http://127.0.0.1:11434/v1", isDefault: false, keyStored: false, ms: "38 ms" },
+    { id: "oa", name: "OpenAI 兼容", model: "gpt-4.1-mini", url: "https://api.openai.com/v1", isDefault: false, keyStored: true, ms: "412 ms" }
+  ],
+  blurPx: 44
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function toast(msg, undoFn = null) {
+  $("toastMsg").textContent = msg;
+  state.undoFn = undoFn;
+  $("toastUndo").style.display = undoFn ? "inline-block" : "none";
+  $("toast").classList.add("show");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => $("toast").classList.remove("show"), undoFn ? 4200 : 1700);
+}
+$("toastUndo").onclick = () => { if (state.undoFn) { state.undoFn(); state.undoFn = null; } $("toast").classList.remove("show"); };
+
+function groupName(id) { return GROUPS.find((g) => g.id === id)?.name || "未分组"; }
+function curClip() { return CLIPS.find((c) => c.id === state.selectedId) || CLIPS[0]; }
+function visibleClips() {
+  const q = state.query.trim().toLowerCase();
+  return CLIPS.filter((c) => {
+    if (state.groupFilter !== "all" && c.groupId !== state.groupFilter) return false;
+    return !q || (c.title + c.content + c.app).toLowerCase().includes(q);
+  });
+}
+
+function assignGroup(clipId, newGroupId, silent = false) {
+  const clip = CLIPS.find((c) => c.id === clipId);
+  if (!clip || clip.groupId === newGroupId) return;
+  const old = clip.groupId;
+  clip.groupId = newGroupId;
+  renderGroups(); renderList(); renderCompanion();
+  if (!silent) {
+    const pill = document.querySelector(`.g-pill[data-gid="${newGroupId}"]`);
+    if (pill) { pill.classList.add("bump"); setTimeout(() => pill.classList.remove("bump"), 280); }
+    toast(`已移入「${groupName(newGroupId)}」`, () => { clip.groupId = old; renderGroups(); renderList(); renderCompanion(); });
+  }
+}
+
+/* 顶部可拖拽、双击改名、原地新建的分组条 */
+function renderGroups() {
+  const strip = $("groupStrip");
+  const allBtn = `<button class="g-pill ${state.groupFilter === "all" ? "active" : ""}" data-gid="all">全部</button>`;
+  const pills = GROUPS.map((g) => {
+    if (state.renamingGroupId === g.id) {
+      return `<input class="g-input" id="renameInput" value="${esc(g.name)}" />`;
+    }
+    const cnt = CLIPS.filter((c) => c.groupId === g.id).length;
+    return `<button class="g-pill ${state.groupFilter === g.id ? "active" : ""}" data-gid="${g.id}" title="双击改名 · 拖入条目归组">${esc(g.name)}<span class="g-count">${cnt}</span></button>`;
+  }).join("");
+  const add = state.addingGroup
+    ? `<input class="g-input" id="newGroupInput" placeholder="分组名…" />`
+    : `<button class="g-add" id="addGroupBtn" title="新建分组">+</button>`;
+  strip.innerHTML = allBtn + pills + add;
+
+  strip.querySelectorAll(".g-pill").forEach((el) => {
+    const gid = el.dataset.gid;
+    el.onclick = () => { state.groupFilter = gid; renderGroups(); renderList(); };
+    if (gid !== "all") {
+      el.ondblclick = (e) => { e.stopPropagation(); state.renamingGroupId = gid; renderGroups(); setTimeout(() => { const i = $("renameInput"); i && (i.focus(), i.select()); }, 10); };
+      el.ondragover = (e) => { e.preventDefault(); el.classList.add("drop-ready"); };
+      el.ondragleave = () => el.classList.remove("drop-ready");
+      el.ondrop = (e) => {
+        e.preventDefault(); el.classList.remove("drop-ready");
+        const clipId = e.dataTransfer.getData("text/clip-id");
+        if (clipId) assignGroup(clipId, gid);
+      };
+    }
+  });
+  if ($("addGroupBtn")) $("addGroupBtn").onclick = () => {
+    state.addingGroup = true; renderGroups();
+    setTimeout(() => $("newGroupInput")?.focus(), 10);
+  };
+  if ($("newGroupInput")) {
+    const inp = $("newGroupInput");
+    const commit = () => {
+      const name = inp.value.trim();
+      state.addingGroup = false;
+      if (name) {
+        const id = "g_" + Date.now();
+        GROUPS.push({ id, name, rule: "手动归组" });
+        state.groupFilter = id;
+        toast(`已新建分组「${name}」`);
+      }
+      renderGroups(); renderList();
+    };
+    inp.onkeydown = (e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") { state.addingGroup = false; renderGroups(); } };
+    inp.onblur = commit;
+  }
+  if ($("renameInput")) {
+    const inp = $("renameInput");
+    const commit = () => {
+      const g = GROUPS.find((x) => x.id === state.renamingGroupId);
+      if (g && inp.value.trim()) g.name = inp.value.trim();
+      state.renamingGroupId = null; renderGroups(); renderCompanion();
+    };
+    inp.onkeydown = (e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") { state.renamingGroupId = null; renderGroups(); } };
+    inp.onblur = commit;
+  }
+}
+
+function renderList() {
+  const list = visibleClips();
+  $("clipList").innerHTML = list.length ? list.map((c) => `
+    <div class="row ${c.fav ? "fav" : ""}" draggable="true" data-id="${c.id}">
+      <span class="row-dot"></span>
+      <div class="row-body">
+        <div class="row-title">${esc(c.title)}</div>
+        <div class="row-meta">${c.app} · ${c.time}${c.groupId ? ` · ${groupName(c.groupId)}` : ""}</div>
+      </div>
+      <button class="row-more" data-more="${c.id}" title="动作 / 派发">⋯</button>
+    </div>
+  `).join("") : `<div style="padding:48px 20px;text-align:center;color:var(--ink-3);font-size:12.5px">这个分组还没有条目<br/>直接拖一条进来即可</div>`;
+  $("footCount").textContent = `${list.length} 条`;
+
+  const idx = list.findIndex((c) => c.id === state.selectedId);
+  const slider = $("slider");
+  if (idx >= 0) { slider.style.opacity = "1"; slider.style.transform = `translateY(${idx * 54}px)`; }
+  else slider.style.opacity = "0";
+
+  $("clipList").querySelectorAll(".row").forEach((el) => {
+    el.onclick = () => { state.selectedId = el.dataset.id; state.result = null; state.compOpen = true; closePops(); renderList(); renderCompanion(); };
+    el.ondragstart = (e) => { e.dataTransfer.setData("text/clip-id", el.dataset.id); el.classList.add("dragging"); };
+    el.ondragend = () => el.classList.remove("dragging");
+  });
+  $("clipList").querySelectorAll("[data-more]").forEach((btn) => btn.onclick = (e) => {
+    e.stopPropagation(); state.selectedId = btn.dataset.more; state.compOpen = true; renderList(); renderCompanion();
+    $("actionPopover").classList.add("open");
+  });
+}
+
+function renderCompanion() {
+  const c = curClip();
+  $("companion").classList.toggle("open", state.compOpen);
+  $("compGroupBtn").innerHTML = `${esc(groupName(c.groupId))} <span style="opacity:.5">▾</span>`;
+  const ed = $("editor");
+  ed.value = c.content;
+  ed.classList.toggle("mono", c.mono);
+
+  const hasSecret = /sk-/.test(c.content);
+  const rm = $("resultMount");
+  if (state.result) {
+    rm.innerHTML = `
+      <div class="result-sheet ${state.result.warn ? "warn" : ""}">
+        <div class="result-head"><span>${state.result.head}</span><button class="x-btn" id="clearRes" style="width:20px;height:20px">✕</button></div>
+        <div class="result-text">${esc(state.result.text)}</div>
+        <div style="display:flex;gap:6px;margin-top:2px">
+          <button class="btn primary" id="applyRes" style="height:26px;font-size:11.5px">${state.result.applyLabel || "替换正文"}</button>
+          ${state.result.targetGroup ? `<button class="btn" id="moveRes" style="height:26px;font-size:11.5px">移入「${groupName(state.result.targetGroup)}」</button>` : ""}
+        </div>
+      </div>`;
+    $("clearRes").onclick = () => { state.result = null; renderCompanion(); };
+    $("applyRes").onclick = () => { c.content = state.result.text; c.title = c.content.split("\n")[0]; state.result = null; renderList(); renderCompanion(); toast("已更新正文"); };
+    if ($("moveRes")) $("moveRes").onclick = () => assignGroup(c.id, state.result.targetGroup);
+  } else if (hasSecret) {
+    rm.innerHTML = `
+      <div class="result-sheet warn">
+        <div class="result-head"><span>检测到疑似密钥</span></div>
+        <div class="result-text">发送外部 Agent 前建议自动替换为 [REDACTED:sk]</div>
+        <div><button class="btn" id="redactNow" style="height:26px;font-size:11.5px">立即脱敏</button></div>
+      </div>`;
+    $("redactNow").onclick = () => { c.content = c.content.replace(/sk-[A-Za-z0-9-]+/, "[REDACTED:sk]"); renderList(); renderCompanion(); toast("已脱敏"); };
+  } else {
+    rm.innerHTML = "";
+  }
+
+  // 分组弹出选择器
+  $("groupPopover").innerHTML = `<div class="pop-sec">移动到分组</div>` +
+    GROUPS.map((g) => `<button class="pop-item" data-move="${g.id}"><span>${esc(g.name)}</span><span class="pop-sub">${c.groupId === g.id ? "当前" : ""}</span></button>`).join("") +
+    `<button class="pop-item" data-move=""><span>未分组</span></button>`;
+  $("groupPopover").querySelectorAll("[data-move]").forEach((b) => b.onclick = () => {
+    assignGroup(c.id, b.dataset.move);
+    closePops();
+  });
+}
+
+function closePops() {
+  $("actionPopover").classList.remove("open");
+  $("groupPopover").classList.remove("open");
+}
+
+function runAction(act) {
+  const c = curClip();
+  closePops();
+  if (act === "todo") {
+    state.result = { head: "已提炼 TODO", text: "- [ ] 核对无框原型与拖拽归组闭环\n- [ ] API Key 迁入 Keychain\n- [ ] 完成外部 Agent 派发联调", targetGroup: "todo" };
+  } else if (act === "optimize") {
+    state.result = { head: "结构化提示词 · 变量完整", text: "角色：资深技术写作助手\n任务：突出 {{project}} 量化结果，面向 $TEAM_LEAD\n约束：只用事实，不编造\n输出：本周完成 / 风险 / 下周计划", targetGroup: "prompt" };
+  } else if (act === "fields") {
+    state.result = { head: "已提取关键字段", text: "INV-2291  |  $1,240.00  |  Sep 14, 2026  |  billing@acme.dev", applyLabel: "复制字段" };
+  } else {
+    state.result = { head: "已压成单行", text: c.content.replace(/\s+/g, " ").trim() };
+  }
+  renderCompanion();
+}
+
+function dispatchTo(agent) {
+  const c = curClip();
+  closePops();
+  state.result = {
+    head: `已派发 → ${agent}`,
+    text: `已通过本地通道发送 ${c.content.length} 字符上下文（无对话、单次执行），结果已就绪，点击下方直接应用或回贴。`,
+    applyLabel: "回贴原应用"
+  };
+  renderCompanion();
+  toast(`已连接并派发至 ${agent}`);
+}
+
+/* 分组管理闭环视图 */
+function renderGroupsManager() {
+  $("groupsManager").innerHTML = `
+    <div>
+      <div class="h-title">分组闭环管理</div>
+      <div class="h-sub">支持拖拽归组、双击胶囊改名、删除仅解散不删条目；还可绑定自动归类规则。</div>
+    </div>
+    <div class="card">
+      ${GROUPS.map((g) => {
+        const cnt = CLIPS.filter((c) => c.groupId === g.id).length;
+        return `<div class="c-row">
+          <div><div class="c-t">${esc(g.name)} <span style="color:var(--ink-3);font-weight:400">· ${cnt} 条</span></div><div class="c-d">自动规则：${esc(g.rule)}</div></div>
+          <div style="display:flex;gap:6px">
+            <button class="btn" data-ren="${g.id}">重命名</button>
+            <button class="btn soft" data-del="${g.id}">解散</button>
+          </div>
+        </div>`;
+      }).join("")}
+    </div>
+    <div><button class="btn primary" id="gmAdd">+ 新建分组</button></div>
+  `;
+  $("gmAdd").onclick = () => {
+    const name = prompt("新分组名称");
+    if (name?.trim()) { GROUPS.push({ id: "g_" + Date.now(), name: name.trim(), rule: "手动归组" }); renderGroupsManager(); renderGroups(); toast(`已新建「${name.trim()}」`); }
+  };
+  $("groupsManager").querySelectorAll("[data-ren]").forEach((b) => b.onclick = () => {
+    const g = GROUPS.find((x) => x.id === b.dataset.ren);
+    const next = g && prompt("重命名分组", g.name);
+    if (g && next?.trim()) { g.name = next.trim(); renderGroupsManager(); renderGroups(); renderList(); }
+  });
+  $("groupsManager").querySelectorAll("[data-del]").forEach((b) => b.onclick = () => {
+    const id = b.dataset.del;
+    const g = GROUPS.find((x) => x.id === id);
+    if (!g) return;
+    const affected = CLIPS.filter((c) => c.groupId === id);
+    affected.forEach((c) => c.groupId = "");
+    GROUPS = GROUPS.filter((x) => x.id !== id);
+    if (state.groupFilter === id) state.groupFilter = "all";
+    renderGroupsManager(); renderGroups(); renderList();
+    toast(`已解散「${g.name}」，条目已保留在未分组`);
+  });
+}
+
+/* 完整偏好设置 & 外部 Agent / 网关维护（苹果 Form.grouped 无边框卡片） */
+function renderConnect() {
+  const b = $("connectBody");
+  document.querySelectorAll("[data-ctab]").forEach((x) => x.classList.toggle("active", x.dataset.ctab === state.connectTab));
+  if (state.connectTab === "general") {
+    b.innerHTML = `
+      <div><div class="h-title">常规与热键</div><div class="h-sub">唤起、粘贴与采集的基础节奏，支持双击修饰键直呼。</div></div>
+      <div class="card">
+        <div class="c-row"><div><div class="c-t">全局唤起</div><div class="c-d">点击可录制新组合键或双击 Right ⌥</div></div><button class="btn" onclick="toast('已进入按键录制…')">Right ⌥ ×2</button></div>
+        <div class="c-row"><div><div class="c-t">自动粘贴回原应用</div><div class="c-d">回车或松手后直接写回原光标处</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+        <div class="c-row"><div><div class="c-t">开机自动启动</div><div class="c-d">菜单栏常驻，零 WebKit，内存约 32 MB</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+        <div class="c-row"><div><div class="c-t">历史保留上限</div><div class="c-d">永久收藏与随记始终豁免清理</div></div><span class="pop-sub">1,000 条 / 90 天</span></div>
+      </div>`;
+  } else if (state.connectTab === "groups") {
+    b.innerHTML = `
+      <div><div class="h-title">分组与自动规则</div><div class="h-sub">新建剪贴板自动归入匹配分组；解散分组只保留条目到未分组。</div></div>
+      <div class="card">
+        ${GROUPS.map((g) => `<div class="c-row">
+          <div><div class="c-t">${esc(g.name)}</div><div class="c-d">${esc(g.rule)}</div></div>
+          <button class="btn soft" data-gr-edit="${g.id}">编辑规则</button>
+        </div>`).join("")}
+      </div>
+      <div><button class="btn primary" id="cfgAddGroup">+ 新建分组与规则</button></div>`;
+    b.querySelectorAll("[data-gr-edit]").forEach((btn) => btn.onclick = () => {
+      const g = GROUPS.find((x) => x.id === btn.dataset.grEdit);
+      const next = g && prompt(`编辑「${g.name}」自动归类规则`, g.rule);
+      if (g && next?.trim()) { g.rule = next.trim(); renderConnect(); toast("规则已更新"); }
+    });
+    $("cfgAddGroup").onclick = () => {
+      const n = prompt("新分组名称");
+      if (n?.trim()) { GROUPS.push({ id: "g_" + Date.now(), name: n.trim(), rule: "手动归组" }); renderGroups(); renderConnect(); toast(`已新建「${n.trim()}」`); }
+    };
+  } else if (state.connectTab === "agents") {
+    b.innerHTML = `
+      <div><div class="h-title">外部 Agent 直连</div><div class="h-sub">工具只做感知、整理与派发，不塞冗长对话框；⌘K 一键直通外部 Agent。</div></div>
+      <div class="card">
+        <div class="c-row"><div><div class="c-t"><span class="dot-ok"></span>Claude Code</div><div class="c-d">本地 MCP stdio 读取条目与上下文（41 工具）</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+        <div class="c-row"><div><div class="c-t"><span class="dot-ok"></span>Cursor</div><div class="c-d">DeepLink 直传当前选中条目与预设</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+        <div class="c-row"><div><div class="c-t"><span class="dot-ok"></span>Codex CLI</div><div class="c-d">stdin 单次非交互派发，自动接收结果</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+        <div class="c-row"><div><div class="c-t">自定义 CLI / Webhook</div><div class="c-d">支持任意本地脚本或内部端点接收剪贴板载荷</div></div><button class="btn" onclick="toast('打开新建外部目标表单')">+ 添加</button></div>
+      </div>`;
+  } else if (state.connectTab === "gateway") {
+    b.innerHTML = `
+      <div><div class="h-title">模型网关</div><div class="h-sub">API Key 直存 macOS Keychain，磁盘零明文；支持一键测速与超时自动降级。</div></div>
+      <div class="card">
+        ${state.gateways.map((gw) => `<div class="c-row">
+          <div>
+            <div class="c-t">${gw.isDefault ? '<span class="dot-ok"></span>' : ""}${esc(gw.name)} ${gw.isDefault ? '<span class="pop-sub" style="margin-left:6px;color:var(--blue)">默认</span>' : ""}</div>
+            <div class="c-d">${esc(gw.model)} · ${esc(gw.url)} · ${gw.keyStored ? "Keychain 已托管" : "本地免 Key"}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <span class="pop-sub">${gw.ms}</span>
+            <button class="btn" data-gw-ping="${gw.id}">测速</button>
+            ${gw.isDefault ? "" : `<button class="btn soft" data-gw-def="${gw.id}">设为默认</button>`}
+          </div>
+        </div>`).join("")}
+      </div>
+      <div class="card">
+        <div class="c-row"><div><div class="c-t">简单动作优先本地模型</div><div class="c-d">字段提取、压缩、轻量润色零成本优先走 Ollama</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+        <div class="c-row"><div><div class="c-t">超时自动降级</div><div class="c-d">主力端点 >5s 或 429 自动切换下一可用网关</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+      </div>
+      <div><button class="btn primary" id="addGwBtn">+ 添加兼容网关</button></div>`;
+    b.querySelectorAll("[data-gw-ping]").forEach((btn) => btn.onclick = () => {
+      const gw = state.gateways.find((x) => x.id === btn.dataset.gwPing);
+      if (!gw) return;
+      gw.ms = "测速中…"; renderConnect();
+      setTimeout(() => { gw.ms = (gw.id === "ol" ? 29 + Math.floor(Math.random() * 14) : 150 + Math.floor(Math.random() * 180)) + " ms"; renderConnect(); toast(`${gw.name} 测速完成`); }, 380);
+    });
+    b.querySelectorAll("[data-gw-def]").forEach((btn) => btn.onclick = () => {
+      state.gateways.forEach((x) => x.isDefault = x.id === btn.dataset.gwDef);
+      renderConnect(); toast("已切换默认网关");
+    });
+    $("addGwBtn").onclick = () => {
+      const name = prompt("网关名称（如 SiliconFlow / Gemini）");
+      if (!name?.trim()) return;
+      state.gateways.push({ id: "gw_" + Date.now(), name: name.trim(), model: "custom-model", url: "https://api.example.com/v1", isDefault: false, keyStored: true, ms: "未测速" });
+      renderConnect(); toast("已添加网关（Key 存 Keychain）");
+    };
+  } else if (state.connectTab === "appearance") {
+    b.innerHTML = `
+      <div><div class="h-title">外观与材质</div><div class="h-sub">克制留白、圆润玻璃，实时预览柔和模糊强度。</div></div>
+      <div class="card">
+        <div class="c-row"><div><div class="c-t">玻璃模糊强度</div><div class="c-d">当前 ${state.blurPx}px（原生 NSVisualEffectView 对应材质）</div></div><input type="range" min="16" max="64" value="${state.blurPx}" id="blurRange" /></div>
+        <div class="c-row"><div><div class="c-t">贴边不遮挡</div><div class="c-d">Companion 始终停靠主面板旁 +10pt，靠右自动左翻</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+        <div class="c-row"><div><div class="c-t">减少动效</div><div class="c-d">默认自动跟随系统 prefers-reduced-motion</div></div><button class="toggle" onclick="this.classList.toggle('on')"></button></div>
+      </div>`;
+    $("blurRange").oninput = (e) => {
+      state.blurPx = +e.target.value;
+      document.querySelectorAll(".glass").forEach((g) => g.style.backdropFilter = `blur(${state.blurPx}px) saturate(190%)`);
+      renderConnect();
+    };
+  } else {
+    b.innerHTML = `
+      <div><div class="h-title">隐私、备份与排除</div><div class="h-sub">敏感数据默认本地留存，不未经确认发送到云端。</div></div>
+      <div class="card">
+        <div class="c-row"><div><div class="c-t">敏感 Key 自动拦截脱敏</div><div class="c-d">自动识别 sk- / Bearer / PEM 私钥，派发前提示</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+        <div class="c-row"><div><div class="c-t">永久收藏保护</div><div class="c-d">清理、过期、解散分组永不删收藏条目</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+        <div class="c-row"><div><div class="c-t">排除的应用</div><div class="c-d">1Password、Keychain Access、Bitwarden</div></div><button class="btn soft" onclick="toast('打开应用排除选择器')">管理</button></div>
+        <div class="c-row"><div><div class="c-t">本地自动备份</div><div class="c-d">每日增量快照，可一键导出 / 恢复</div></div><button class="btn" onclick="toast('已生成本地备份快照 ✓')">立即备份</button></div>
+      </div>`;
+  }
+}
+
+function go(view) {
+  state.view = view; closePops();
+  ["main", "groups", "connect"].forEach((k) => $("view-" + k).classList.toggle("active", k === view));
+  document.querySelectorAll("[data-nav]").forEach((b) => b.classList.toggle("active", b.dataset.nav === view));
+  if (view === "groups") renderGroupsManager();
+  if (view === "connect") renderConnect();
+}
+
+/* 交互事件 */
+$("search").oninput = (e) => { state.query = e.target.value; renderList(); };
+$("editor").oninput = (e) => { const c = curClip(); c.content = e.target.value; c.title = e.target.value.split("\n")[0] || "空白条目"; renderList(); };
+$("compGroupBtn").onclick = (e) => { e.stopPropagation(); $("actionPopover").classList.remove("open"); $("groupPopover").classList.toggle("open"); };
+$("actionTrigger").onclick = (e) => { e.stopPropagation(); $("groupPopover").classList.remove("open"); $("actionPopover").classList.toggle("open"); };
+$("actionPopover").querySelectorAll("[data-act]").forEach((b) => b.onclick = () => runAction(b.dataset.act));
+$("actionPopover").querySelectorAll("[data-dispatch]").forEach((b) => b.onclick = () => dispatchTo(b.dataset.dispatch));
+$("compClose").onclick = () => { state.compOpen = false; closePops(); renderCompanion(); };
+$("copyBtn").onclick = () => toast("已复制");
+$("goBackMain").onclick = () => go("main");
+document.querySelectorAll("[data-nav]").forEach((b) => b.onclick = () => go(b.dataset.nav));
+document.querySelectorAll("[data-ctab]").forEach((b) => b.onclick = () => {
+  state.connectTab = b.dataset.ctab;
+  document.querySelectorAll("[data-ctab]").forEach((x) => x.classList.toggle("active", x === b));
+  renderConnect();
+});
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".popover") && !e.target.closest("#actionTrigger") && !e.target.closest("#compGroupBtn") && !e.target.closest("[data-more]")) closePops();
+});
+
+window.addEventListener("keydown", (e) => {
+  const inInput = ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault(); go("main"); state.compOpen = true; renderCompanion(); $("actionPopover").classList.toggle("open"); return;
+  }
+  if ((e.metaKey || e.ctrlKey) && e.key === ",") { e.preventDefault(); go("connect"); return; }
+  if (state.view === "main" && !inInput && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    e.preventDefault();
+    const list = visibleClips(); const i = list.findIndex((c) => c.id === state.selectedId);
+    const n = list[(i + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length];
+    if (n) { state.selectedId = n.id; state.result = null; renderList(); renderCompanion(); }
+    return;
+  }
+  if (state.view === "main" && !inInput && e.key.toLowerCase() === "g") {
+    e.preventDefault(); state.compOpen = true; renderCompanion(); $("groupPopover").classList.add("open"); return;
+  }
+  if (e.key === "Escape") {
+    if ($("actionPopover").classList.contains("open") || $("groupPopover").classList.contains("open")) { closePops(); return; }
+    if (state.view !== "main") { go("main"); return; }
+    if (state.compOpen) { state.compOpen = false; renderCompanion(); return; }
+  }
+});
+
+renderGroups(); renderList(); renderCompanion();
+</script>
+</body>
+</html>

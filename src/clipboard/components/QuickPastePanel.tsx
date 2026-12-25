@@ -7,7 +7,7 @@ import type { PasteMode } from "../../clipboard/clip-model";
 import type { FilePathStatus } from "../../services/clipboard";
 import type { TranslationKey } from "../../i18n";
 import { logAppError } from "../panel-shared";
-import { navigateWorkspaceDetail } from "../../routes/workspace-router";
+import { navigateWorkspaceDetail, openDetailWindowOrFallback } from "../../routes/workspace-router";
 import { ClipContextMenu } from "./ClipContextMenu";
 import { ClipboardEmptyState } from "./ClipboardEmptyState";
 import { ClipboardRow } from "./ClipboardRow";
@@ -161,7 +161,12 @@ export function QuickPastePanel({
               multiSelectMode={multiSelectMode}
               onFavorite={onFavorite}
               onOpenDetail={(item) => {
-                void navigateWorkspaceDetail(item.id);
+                const contextItems = clips.slice(0, 20).map((c) => ({
+                  id: c.id,
+                  title: c.analysis?.title || c.plainText || c.content.slice(0, 60) || c.id,
+                  payloadKind: c.payloadKind,
+                }));
+                void openDetailWindowOrFallback(item.id, contextItems, false);
               }}
               onOpenContextMenu={openContextMenu}
               onPaste={onPaste}

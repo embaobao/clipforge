@@ -1,0 +1,1013 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ClipForge — 原生 macOS 浅色原型</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
+    --spring: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-fast: cubic-bezier(0.25, 1, 0.5, 1);
+    --radius-win: 14px;
+    --radius-row: 8px;
+  }
+
+  /* 浅色默认：Apple Porcelain / Liquid Glass 克制高级感 */
+  body.light {
+    --desk-a: #f2f3f5;
+    --desk-b: #e9ecf1;
+    --desk-glow: rgba(255, 255, 255, 0.85);
+    --menubar-bg: rgba(250, 250, 252, 0.62);
+    --surface: rgba(255, 255, 255, 0.82);
+    --surface-elevated: rgba(255, 255, 255, 0.96);
+    --surface-subtle: rgba(15, 23, 42, 0.032);
+    --surface-hover: rgba(15, 23, 42, 0.048);
+    --surface-active: rgba(15, 23, 42, 0.072);
+    --line: rgba(15, 23, 42, 0.085);
+    --line-strong: rgba(15, 23, 42, 0.14);
+    --ink: #111318;
+    --ink-2: #5b6270;
+    --ink-3: #8c93a0;
+    --accent: #111318;
+    --accent-fg: #ffffff;
+    --blue: #0071e3;
+    --blue-soft: rgba(0, 113, 227, 0.09);
+    --green: #15803d;
+    --green-soft: rgba(21, 128, 61, 0.085);
+    --red: #b91c1c;
+    --red-soft: rgba(185, 28, 28, 0.075);
+    --amber: #a16207;
+    --amber-soft: rgba(217, 119, 6, 0.09);
+    --amber-line: rgba(217, 119, 6, 0.24);
+    --shadow-win:
+      0 0 0 0.5px rgba(15, 23, 42, 0.10),
+      0 2px 6px rgba(15, 23, 42, 0.04),
+      0 18px 46px rgba(15, 23, 42, 0.10),
+      inset 0 0.5px 0 rgba(255, 255, 255, 0.95);
+    --shadow-dock:
+      0 0 0 0.5px rgba(15, 23, 42, 0.09),
+      0 8px 28px rgba(15, 23, 42, 0.08);
+    --code-kw: #9b2393;
+    --code-ph: #9a5b00;
+  }
+
+  /* 深色可选对比 */
+  body.dark {
+    --desk-a: #101216;
+    --desk-b: #161920;
+    --desk-glow: rgba(255, 255, 255, 0.03);
+    --menubar-bg: rgba(22, 24, 29, 0.65);
+    --surface: rgba(30, 32, 38, 0.80);
+    --surface-elevated: rgba(40, 42, 50, 0.96);
+    --surface-subtle: rgba(255, 255, 255, 0.04);
+    --surface-hover: rgba(255, 255, 255, 0.07);
+    --surface-active: rgba(255, 255, 255, 0.11);
+    --line: rgba(255, 255, 255, 0.095);
+    --line-strong: rgba(255, 255, 255, 0.16);
+    --ink: #f3f4f6;
+    --ink-2: #9ca3af;
+    --ink-3: #6b7280;
+    --accent: #f3f4f6;
+    --accent-fg: #111318;
+    --blue: #2997ff;
+    --blue-soft: rgba(41, 151, 255, 0.15);
+    --green: #4ade80;
+    --green-soft: rgba(74, 222, 128, 0.12);
+    --red: #f87171;
+    --red-soft: rgba(248, 113, 113, 0.12);
+    --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, 0.12);
+    --amber-line: rgba(251, 191, 36, 0.28);
+    --shadow-win:
+      0 0 0 0.5px rgba(255, 255, 255, 0.13),
+      0 22px 60px rgba(0, 0, 0, 0.55),
+      inset 0 0.5px 0 rgba(255, 255, 255, 0.10);
+    --shadow-dock:
+      0 0 0 0.5px rgba(255, 255, 255, 0.12),
+      0 10px 30px rgba(0, 0, 0, 0.45);
+    --code-kw: #f472b6;
+    --code-ph: #fbbf24;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    font-family: var(--font-sans);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  .desktop {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    background:
+      radial-gradient(65% 55% at 22% 14%, var(--desk-glow), transparent 70%),
+      radial-gradient(60% 60% at 80% 86%, var(--desk-glow), transparent 72%),
+      linear-gradient(160deg, var(--desk-a), var(--desk-b));
+  }
+
+  /* 顶部原生菜单栏（克制单行） */
+  .menubar {
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: 26px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    background: var(--menubar-bg);
+    backdrop-filter: saturate(180%) blur(24px);
+    -webkit-backdrop-filter: saturate(180%) blur(24px);
+    border-bottom: 0.5px solid var(--line);
+    z-index: 40;
+    user-select: none;
+  }
+  .menubar-l, .menubar-r { display: flex; align-items: center; gap: 16px; }
+  .menubar-brand { font-weight: 600; letter-spacing: -0.01em; display: inline-flex; align-items: center; gap: 6px; }
+  .menubar-item { color: var(--ink-2); }
+  .menubar-meta { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+  /* 舞台 */
+  .stage {
+    position: absolute;
+    inset: 42px 28px 68px 28px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 28px;
+  }
+  .stage.align-right { justify-content: flex-end; padding-right: 10px; }
+
+  .anchor-group {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px; /* 严格 8px 空间呼吸，永不遮挡 */
+    transition: transform 280ms var(--spring);
+  }
+  .stage.flipped .anchor-group { flex-direction: row-reverse; }
+
+  /* 原生 NSPanel */
+  .panel {
+    background: var(--surface);
+    backdrop-filter: saturate(180%) blur(40px);
+    -webkit-backdrop-filter: saturate(180%) blur(40px);
+    border-radius: var(--radius-win);
+    box-shadow: var(--shadow-win);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* 主面板：400×520 */
+  .main-panel {
+    width: 392px;
+    height: 512px;
+    flex-shrink: 0;
+  }
+
+  /* 搜索栏 */
+  .search-bar {
+    height: 46px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 0.5px solid var(--line);
+    flex-shrink: 0;
+  }
+  .search-input {
+    flex: 1;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ink);
+    font: 400 13.5px/1.2 var(--font-sans);
+    letter-spacing: -0.012em;
+  }
+  .search-input::placeholder { color: var(--ink-3); }
+  .icon-svg { width: 14px; height: 14px; color: var(--ink-3); flex-shrink: 0; }
+  .kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 5px;
+    font: 500 10px/1 var(--font-sans);
+    color: var(--ink-2);
+    background: var(--surface-subtle);
+    border: 0.5px solid var(--line);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 筛选胶囊（单行极简） */
+  .filters {
+    height: 36px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    border-bottom: 0.5px solid var(--line);
+    flex-shrink: 0;
+  }
+  .pill {
+    border: 0;
+    background: transparent;
+    color: var(--ink-2);
+    font: 500 11.5px/1 var(--font-sans);
+    padding: 5px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 120ms var(--ease-fast), color 120ms;
+  }
+  .pill:hover { background: var(--surface-hover); color: var(--ink); }
+  .pill.active { background: var(--surface-active); color: var(--ink); }
+
+  /* 列表 */
+  .list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 9px;
+    border-radius: var(--radius-row);
+    cursor: pointer;
+    transition: background 100ms var(--ease-fast), transform 80ms;
+  }
+  .row:hover { background: var(--surface-hover); }
+  .row:active { transform: scale(0.992); }
+  .row.active { background: var(--surface-active); }
+
+  .row-glyph {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    background: var(--surface-subtle);
+    border: 0.5px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink-2);
+    flex-shrink: 0;
+  }
+  .row.active .row-glyph { background: var(--surface-elevated); color: var(--ink); }
+  .row-main { min-width: 0; flex: 1; }
+  .row-title {
+    font: 500 12.5px/1.3 var(--font-sans);
+    letter-spacing: -0.012em;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-sub {
+    margin-top: 2px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font: 400 10.5px/1.2 var(--font-sans);
+    color: var(--ink-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-sub .dot { width: 2px; height: 2px; border-radius: 50%; background: var(--ink-3); opacity: 0.6; }
+  .row-end { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .star-svg { width: 11px; height: 11px; color: #d97706; }
+
+  /* 底栏 */
+  .footer {
+    height: 30px;
+    padding: 0 12px;
+    border-top: 0.5px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10.5px;
+    color: var(--ink-3);
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .hints { display: flex; align-items: center; gap: 10px; }
+  .hint { display: inline-flex; align-items: center; gap: 4px; }
+
+  /* Companion 侧面板：同一块预热 NSPanel，三态无闪烁伸缩 */
+  .companion {
+    height: 512px;
+    width: 0;
+    opacity: 0;
+    transform: translateX(-6px) scale(0.988);
+    pointer-events: none;
+    transition:
+      width 260ms var(--spring),
+      opacity 170ms var(--ease-fast),
+      transform 260ms var(--spring);
+  }
+  .stage.flipped .companion { transform: translateX(6px) scale(0.988); }
+  .companion.open {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    pointer-events: auto;
+  }
+  .companion.size-preview { width: 372px; }
+  .companion.size-detail { width: 620px; }
+  .companion.size-optimizer { width: 420px; }
+
+  .comp-head {
+    height: 46px;
+    padding: 0 12px 0 14px;
+    border-bottom: 0.5px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .comp-meta-title {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font: 600 12.5px/1 var(--font-sans);
+    letter-spacing: -0.012em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .kind-label {
+    font: 500 9.5px/1 var(--font-mono);
+    letter-spacing: 0.03em;
+    color: var(--ink-2);
+    background: var(--surface-subtle);
+    border: 0.5px solid var(--line);
+    padding: 3px 5px;
+    border-radius: 4px;
+  }
+
+  /* macOS 原生分段控件 */
+  .segmented {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--surface-subtle);
+    border: 0.5px solid var(--line);
+    flex-shrink: 0;
+  }
+  .seg {
+    border: 0;
+    background: transparent;
+    color: var(--ink-2);
+    font: 500 11px/1 var(--font-sans);
+    padding: 5px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 120ms, color 120ms, box-shadow 120ms;
+  }
+  .seg:hover { color: var(--ink); }
+  .seg.active {
+    background: var(--surface-elevated);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 0 0 0.5px rgba(15, 23, 42, 0.05);
+  }
+
+  .btn {
+    border: 0.5px solid var(--line);
+    background: var(--surface-elevated);
+    color: var(--ink);
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font: 500 11.5px/1 var(--font-sans);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    transition: background 100ms, transform 80ms, opacity 100ms;
+  }
+  .btn:hover { background: var(--surface-hover); }
+  .btn:active { transform: scale(0.97); }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--ink-2); padding: 0 7px; }
+  .btn.ghost:hover { background: var(--surface-hover); color: var(--ink); }
+  .btn.primary {
+    border-color: transparent;
+    background: var(--accent);
+    color: var(--accent-fg);
+  }
+  .btn.primary:hover { opacity: 0.88; }
+
+  .comp-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .sub-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: 400 11px/1 var(--font-sans);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+    flex-wrap: wrap;
+  }
+  .sub-chip {
+    padding: 3px 7px;
+    border-radius: 5px;
+    background: var(--surface-subtle);
+    border: 0.5px solid var(--line);
+    color: var(--ink-2);
+  }
+
+  .content-card {
+    flex: 1;
+    min-height: 0;
+    border-radius: 10px;
+    background: var(--surface-subtle);
+    border: 0.5px solid var(--line);
+    padding: 14px;
+    font: 400 12.5px/1.68 var(--font-mono);
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-y: auto;
+    color: var(--ink);
+  }
+  .content-card.prose { font-family: var(--font-sans); font-size: 13px; line-height: 1.7; }
+  .kw { color: var(--code-kw); font-weight: 500; }
+  .ph { color: var(--code-ph); background: var(--amber-soft); padding: 0 4px; border-radius: 4px; }
+
+  .editor {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    resize: none;
+    border-radius: 10px;
+    border: 0.5px solid var(--line-strong);
+    background: var(--surface-elevated);
+    color: var(--ink);
+    padding: 14px;
+    font: 400 12.5px/1.68 var(--font-mono);
+    outline: none;
+    transition: box-shadow 140ms, border-color 140ms;
+  }
+  .editor:focus {
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px var(--blue-soft);
+  }
+
+  /* 双栏 Diff */
+  .diff-grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .diff-pane {
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    border: 0.5px solid var(--line);
+    background: var(--surface-elevated);
+    overflow: hidden;
+  }
+  .diff-head {
+    padding: 7px 11px;
+    border-bottom: 0.5px solid var(--line);
+    font: 500 10.5px/1 var(--font-sans);
+    color: var(--ink-2);
+    display: flex;
+    justify-content: space-between;
+    background: var(--surface-subtle);
+  }
+  .diff-rows { flex: 1; overflow-y: auto; padding: 6px 0; font: 400 11.5px/1.62 var(--font-mono); }
+  .d-line { padding: 1px 11px; white-space: pre-wrap; word-break: break-word; }
+  .d-del { background: var(--red-soft); color: var(--red); }
+  .d-add { background: var(--green-soft); color: var(--green); }
+
+  /* 提示词优化（Apple Writing Tools 克制风格） */
+  .preset-row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .preset {
+    border: 0.5px solid var(--line);
+    background: var(--surface-elevated);
+    color: var(--ink-2);
+    font: 500 11.5px/1 var(--font-sans);
+    padding: 6px 11px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: all 110ms var(--ease-fast);
+  }
+  .preset:hover { color: var(--ink); background: var(--surface-hover); }
+  .preset.active {
+    background: var(--accent);
+    color: var(--accent-fg);
+    border-color: transparent;
+  }
+  .warn-strip {
+    padding: 8px 11px;
+    border-radius: 8px;
+    background: var(--amber-soft);
+    border: 0.5px solid var(--amber-line);
+    color: var(--amber);
+    font: 500 11.5px/1.4 var(--font-sans);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .stream-box {
+    flex: 1;
+    min-height: 160px;
+    border-radius: 10px;
+    border: 0.5px solid var(--line);
+    background: var(--surface-elevated);
+    padding: 13px 14px;
+    font: 400 12.5px/1.7 var(--font-sans);
+    white-space: pre-wrap;
+    overflow-y: auto;
+    color: var(--ink);
+  }
+  .caret {
+    display: inline-block;
+    width: 2px;
+    height: 14px;
+    background: var(--blue);
+    vertical-align: -2px;
+    margin-left: 2px;
+    animation: blink 850ms steps(2) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .action-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .btn-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  /* 底部极简场景切换胶囊（仅评审用） */
+  .dock {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 999px;
+    background: var(--surface-elevated);
+    backdrop-filter: blur(28px);
+    box-shadow: var(--shadow-dock);
+    z-index: 50;
+    max-width: calc(100vw - 24px);
+    overflow-x: auto;
+  }
+  .dock-btn {
+    border: 0;
+    background: transparent;
+    color: var(--ink-2);
+    font: 500 11.5px/1 var(--font-sans);
+    padding: 7px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 120ms, color 120ms;
+  }
+  .dock-btn:hover { color: var(--ink); background: var(--surface-hover); }
+  .dock-btn.active { background: var(--accent); color: var(--accent-fg); }
+  .dock-sep { width: 1px; height: 14px; background: var(--line); margin: 0 4px; flex-shrink: 0; }
+
+  .toast {
+    position: fixed;
+    top: 38px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-8px);
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: var(--surface-elevated);
+    box-shadow: var(--shadow-dock);
+    font: 500 12px/1 var(--font-sans);
+    color: var(--ink);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 160ms, transform 220ms var(--spring);
+    z-index: 70;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .companion, .anchor-group, .row, .toast { transition: none !important; }
+  }
+</style>
+</head>
+<body class="light">
+<div class="desktop">
+  <header class="menubar">
+    <div class="menubar-l">
+      <span class="menubar-brand">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="3.2" opacity="0.9"/><rect x="5" y="5" width="6" height="6" rx="1.2" fill="var(--menubar-bg)"/></svg>
+        ClipForge
+      </span>
+      <span class="menubar-item">历史</span>
+      <span class="menubar-item">收藏</span>
+      <span class="menubar-item">偏好设置</span>
+    </div>
+    <div class="menubar-r">
+      <span class="menubar-meta">Native · ≤8ms · 32MB</span>
+      <span class="menubar-meta">14:48</span>
+    </div>
+  </header>
+
+  <div class="toast" id="toast"></div>
+
+  <main class="stage" id="stage">
+    <div class="anchor-group">
+      <!-- 主面板（392×512，永远保持可见与键盘焦点） -->
+      <section class="panel main-panel" aria-label="主面板">
+        <div class="search-bar">
+          <svg class="icon-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L13.5 13.5"/></svg>
+          <input class="search-input" id="searchInput" placeholder="搜索剪贴板历史…" />
+          <span class="kbd">ESC</span>
+        </div>
+        <div class="filters" id="filters">
+          <button class="pill active" data-filter="all">全部</button>
+          <button class="pill" data-filter="fav">已收藏</button>
+          <button class="pill" data-filter="prompt">提示词</button>
+          <button class="pill" data-filter="code">代码</button>
+          <button class="pill" data-filter="error">报错</button>
+        </div>
+        <div class="list" id="clipList"></div>
+        <footer class="footer">
+          <span id="statusText">6 条</span>
+          <div class="hints">
+            <span class="hint"><span class="kbd">↵</span>粘贴</span>
+            <span class="hint"><span class="kbd">Space</span>预览</span>
+            <span class="hint"><span class="kbd">⌘E</span>编辑</span>
+            <span class="hint"><span class="kbd">⌘⇧O</span>优化</span>
+          </div>
+        </footer>
+      </section>
+
+      <!-- Companion 侧面板（严格右 +8px，靠右自动左翻 -8px，同一预热 NSPanel 三态伸缩） -->
+      <aside class="panel companion" id="companion" aria-label="侧边预览与详情面板">
+        <div class="comp-head">
+          <div class="comp-meta-title">
+            <span id="compTitle">预览</span>
+            <span class="kind-label" id="compKind">TEXT</span>
+          </div>
+          <div class="segmented" id="modeTabs">
+            <button class="seg" data-mode="preview">预览</button>
+            <button class="seg" data-mode="detail">编辑</button>
+            <button class="seg" data-mode="diff">Diff</button>
+            <button class="seg" data-mode="optimizer">优化</button>
+          </div>
+          <button class="btn ghost" id="closeComp" aria-label="收起">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+          </button>
+        </div>
+        <div class="comp-body" id="compBody"></div>
+        <footer class="footer">
+          <span id="compAnchor">停靠右侧 +8px</span>
+          <button class="btn primary" id="copyBtn">复制 ⌘C</button>
+        </footer>
+      </aside>
+    </div>
+  </main>
+
+  <nav class="dock" aria-label="原型视图切换">
+    <button class="dock-btn" data-scene="main">主面板</button>
+    <button class="dock-btn active" data-scene="preview">侧边预览</button>
+    <button class="dock-btn" data-scene="detail">原生编辑</button>
+    <button class="dock-btn" data-scene="diff">双栏 Diff</button>
+    <button class="dock-btn" data-scene="optimizer">提示词优化</button>
+    <span class="dock-sep"></span>
+    <button class="dock-btn" id="flipBtn">右边缘翻转</button>
+    <button class="dock-btn" id="themeBtn">深色</button>
+  </nav>
+</div>
+
+<script>
+const ICONS = {
+  prompt: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2l1.4 3.6L13 7l-3.6 1.4L8 12l-1.4-3.6L3 7l3.6-1.4L8 2z"/></svg>`,
+  code: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5"/></svg>`,
+  error: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M8 5.2v3.3M8 10.8h.01"/></svg>`,
+  secret: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.6"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/></svg>`,
+  link: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.8 9.2l2.4-2.4M7.2 5.4l1.1-1.1a2.4 2.4 0 013.4 3.4l-1.1 1.1M8.8 10.6l-1.1 1.1a2.4 2.4 0 01-3.4-3.4l1.1-1.1"/></svg>`,
+  star: `<svg class="star-svg" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.8l1.9 3.85 4.25.62-3.08 3 .73 4.23L8 11.5l-3.8 2 .73-4.23-3.08-3 4.25-.62L8 1.8z"/></svg>`
+};
+
+const CLIPS = [
+  {
+    id: "1", kind: "prompt", badge: "PROMPT",
+    title: "帮我写个周报，简洁专业，突出 {{project}} 量化结果",
+    app: "Cursor", time: "刚刚", fav: true, tags: ["周报"],
+    content: "帮我写个周报，要简洁专业，突出 {{project}} 的量化结果，面向 $TEAM_LEAD，不要废话。",
+    optimized: "角色：你是研发团队的技术周报助手。\n任务：基于本周记录撰写面向 $TEAM_LEAD 的简洁周报，突出 {{project}} 的量化结果。\n约束：\n- 仅使用事实，不夸大、不编造\n- 每项工作一句话，优先给出量化指标\n输出格式：分为「本周完成」「风险阻塞」「下周计划」三节。"
+  },
+  {
+    id: "2", kind: "code", badge: "RUST",
+    title: "pub fn anchor_companion_frame(main, visible, width)",
+    app: "Xcode", time: "3 分钟前", fav: true, tags: ["window"],
+    content: "pub fn anchor_companion_frame(\n    main: NSRect,\n    visible: NSRect,\n    width: f64,\n    gap: f64,\n) -> NSRect {\n    let right_x = main.max_x() + gap;\n    let x = if right_x + width <= visible.max_x() {\n        right_x\n    } else {\n        (main.min_x() - gap - width).max(visible.min_x() + 8.0)\n    };\n    NSRect::new(x, main.min_y(), width, main.height())\n}",
+    optimized: ""
+  },
+  {
+    id: "3", kind: "error", badge: "CRASH",
+    title: "SIGTRAP: Swift main-thread isolation in AXUIElement",
+    app: "Terminal", time: "12 分钟前", fav: false, tags: ["macOS"],
+    content: "Exception Type: EXC_BREAKPOINT (SIGTRAP)\nCalled AXUIElementCreateSystemWide() off main thread.\nFix: Query frontmostApplication() first and call AXUIElementCreateApplication(pid).",
+    optimized: "原因：后台线程调用 AXUIElementCreateSystemWide() 触发主线程隔离断言。\n修复：先校验 frontmostApplication 非自身，再调用 AXUIElementCreateApplication(pid)。"
+  },
+  {
+    id: "4", kind: "secret", badge: "ENV",
+    title: "OPENAI_API_KEY=sk-proj-9a8f7e6d5c4b3a2109876543",
+    app: "iTerm2", time: "28 分钟前", fav: false, tags: ["敏感"],
+    content: "export OPENAI_API_KEY=sk-proj-9a8f7e6d5c4b3a2109876543\n请基于这段配置写一个 {{env}} 启动脚本。",
+    optimized: "角色：你是 DevOps 工程师。\n任务：为 {{env}} 环境编写安全启动脚本。\n约束：从环境变量读取密钥，绝不硬编码 [REDACTED:sk]。"
+  },
+  {
+    id: "5", kind: "link", badge: "URL",
+    title: "developer.apple.com/design/human-interface-guidelines/panels",
+    app: "Safari", time: "1 小时前", fav: false, tags: ["HIG"],
+    content: "https://developer.apple.com/design/human-interface-guidelines/panels\n\nApple macOS NSPanel 规范：轻盈、悬浮、不抢焦点、随时收起。",
+    optimized: ""
+  },
+  {
+    id: "6", kind: "code", badge: "JSON",
+    title: "{ \"presetId\": \"structured\", \"redactBeforeSend\": true }",
+    app: "Warp", time: "2 小时前", fav: false, tags: ["契约"],
+    content: "{\n  \"requestId\": \"po_104\",\n  \"presetId\": \"structured\",\n  \"redactBeforeSend\": true,\n  \"maxChars\": 12000\n}",
+    optimized: ""
+  }
+];
+
+const state = {
+  filter: "all",
+  query: "",
+  selectedId: "1",
+  compOpen: true,
+  compMode: "preview",
+  flipped: false,
+  dark: false,
+  preset: "structured",
+  redact: true,
+  streaming: false,
+  streamText: ""
+};
+let timer = null;
+const $ = (id) => document.getElementById(id);
+
+function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+function toast(msg) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove("show"), 1500);
+}
+function filtered() {
+  const q = state.query.trim().toLowerCase();
+  return CLIPS.filter((c) => {
+    if (state.filter === "fav" && !c.fav) return false;
+    if (["prompt", "code", "error"].includes(state.filter) && c.kind !== state.filter) return false;
+    return !q || (c.title + c.content + c.app + c.tags.join(" ")).toLowerCase().includes(q);
+  });
+}
+function activeClip() { return CLIPS.find((c) => c.id === state.selectedId) || CLIPS[0]; }
+function stopStream() { if (timer) { clearInterval(timer); timer = null; } state.streaming = false; }
+function startStream() {
+  stopStream();
+  const target = activeClip().optimized || "角色：你是资深技术写作助手。\n任务：把输入整理为清晰、克制、可直接执行的表述。\n约束：保留全部变量占位符与技术名词。";
+  state.streamText = "";
+  state.streaming = true;
+  renderCompanion();
+  let i = 0;
+  timer = setInterval(() => {
+    i += 4;
+    state.streamText = target.slice(0, i);
+    const box = document.querySelector(".stream-box");
+    if (box) box.innerHTML = esc(state.streamText) + '<span class="caret"></span>';
+    if (i >= target.length) { stopStream(); renderCompanion(); }
+  }, 22);
+}
+
+function renderList() {
+  const rows = filtered();
+  $("clipList").innerHTML = rows.map((c, idx) => `
+    <div class="row ${c.id === state.selectedId ? "active" : ""}" data-id="${c.id}">
+      <div class="row-glyph">${ICONS[c.kind] || ICONS.code}</div>
+      <div class="row-main">
+        <div class="row-title">${esc(c.title)}</div>
+        <div class="row-sub">
+          <span>${c.app}</span><span class="dot"></span><span>${c.time}</span>
+          ${c.tags[0] ? `<span class="dot"></span><span>#${c.tags[0]}</span>` : ""}
+        </div>
+      </div>
+      <div class="row-end">
+        ${c.fav ? ICONS.star : ""}
+        ${idx < 9 ? `<span class="kbd">${idx + 1}</span>` : ""}
+      </div>
+    </div>
+  `).join("");
+  $("statusText").textContent = `${rows.length} 条`;
+  $("clipList").querySelectorAll(".row").forEach((el) => {
+    el.onclick = () => { state.selectedId = el.dataset.id; stopStream(); state.streamText = ""; render(); };
+    el.ondblclick = () => { state.selectedId = el.dataset.id; state.compOpen = true; state.compMode = "detail"; render(); };
+  });
+}
+
+function highlight(s) {
+  return esc(s)
+    .replace(/\b(pub|fn|let|if|else|return|export)\b/g, '<span class="kw">$1</span>')
+    .replace(/(\{\{[^}]+\}\}|\$[A-Z_]+)/g, '<span class="ph">$1</span>');
+}
+
+function renderCompanion() {
+  const stage = $("stage"), comp = $("companion"), c = activeClip();
+  stage.classList.toggle("flipped", state.flipped);
+  stage.classList.toggle("align-right", state.flipped);
+  comp.classList.toggle("open", state.compOpen);
+  comp.classList.remove("size-preview", "size-detail", "size-optimizer");
+  comp.classList.add(state.compMode === "preview" ? "size-preview" : state.compMode === "optimizer" ? "size-optimizer" : "size-detail");
+
+  $("compTitle").textContent = `${c.app} · ${c.time}`;
+  $("compKind").textContent = c.badge;
+  $("compAnchor").textContent = state.flipped ? "右边缘自动翻转 · 左 -8px" : "锚定主面板 · 右 +8px";
+  document.querySelectorAll("#modeTabs .seg").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.compMode));
+
+  const body = $("compBody");
+  if (state.compMode === "preview") {
+    const isProse = c.kind === "prompt" || c.kind === "link";
+    body.innerHTML = `
+      <div class="sub-meta">
+        <span class="sub-chip">${c.content.length} 字符</span>
+        ${c.tags.map((t) => `<span class="sub-chip">#${t}</span>`).join("")}
+        ${c.fav ? `<span class="sub-chip">永久收藏</span>` : ""}
+      </div>
+      <div class="content-card ${isProse ? "prose" : ""}">${highlight(c.content)}</div>
+      <div class="action-row">
+        <div class="btn-group">
+          <button class="btn" id="toEdit">编辑 ⌘E</button>
+          <button class="btn" id="toOpt">优化提示词 ⌘⇧O</button>
+        </div>
+      </div>
+    `;
+    $("toEdit").onclick = () => { state.compMode = "detail"; render(); };
+    $("toOpt").onclick = () => { state.compMode = "optimizer"; render(); };
+  } else if (state.compMode === "detail") {
+    body.innerHTML = `
+      <div class="sub-meta">
+        <span class="sub-chip">NSTextView 原生编辑</span>
+        <span class="sub-chip">⌘S 保存</span>
+      </div>
+      <textarea class="editor" id="editor">${esc(c.content)}</textarea>
+      <div class="action-row">
+        <span style="font-size:11px;color:var(--ink-3)">未保存退出前自动提醒</span>
+        <div class="btn-group">
+          <button class="btn" id="toDiff">对比 Diff</button>
+          <button class="btn primary" id="save">保存</button>
+        </div>
+      </div>
+    `;
+    $("toDiff").onclick = () => { state.compMode = "diff"; render(); };
+    $("save").onclick = () => { c.content = $("editor").value; toast("已保存"); renderList(); };
+  } else if (state.compMode === "diff") {
+    const oldL = c.content.split("\n");
+    const newL = (c.optimized || c.content + "\n// Rust similar 结构化行级 Diff").split("\n");
+    body.innerHTML = `
+      <div class="sub-meta">
+        <span class="sub-chip">similar 双栏对比</span>
+        <span class="sub-chip" style="color:var(--green)">+${Math.max(newL.length - oldL.length, 1)} 行</span>
+        <span class="sub-chip">占位符完整</span>
+      </div>
+      <div class="diff-grid">
+        <div class="diff-pane">
+          <div class="diff-head"><span>原文</span><span>${oldL.length} 行</span></div>
+          <div class="diff-rows">${oldL.map((l) => `<div class="d-line d-del">- ${esc(l)}</div>`).join("")}</div>
+        </div>
+        <div class="diff-pane">
+          <div class="diff-head"><span>改写草稿</span><span>${newL.length} 行</span></div>
+          <div class="diff-rows">${newL.map((l) => `<div class="d-line d-add">+ ${esc(l)}</div>`).join("")}</div>
+        </div>
+      </div>
+      <div class="action-row">
+        <div class="btn-group">
+          <button class="btn" id="dCopy">直接复制</button>
+          <button class="btn" id="dFav">另存永久收藏</button>
+        </div>
+        <button class="btn primary" id="dApply">替换草稿</button>
+      </div>
+    `;
+    $("dCopy").onclick = () => toast("已复制改写结果");
+    $("dFav").onclick = () => toast("已另存为永久收藏");
+    $("dApply").onclick = () => { c.content = newL.join("\n"); toast("已应用到草稿"); state.compMode = "detail"; render(); };
+  } else {
+    const hasSecret = /sk-|Bearer /.test(c.content);
+    const hasVar = /\{\{|\$[A-Z_]+/.test(c.content);
+    const text = state.streamText || c.optimized || "点击「开始优化」体验原生流式改写。";
+    body.innerHTML = `
+      <div class="preset-row">
+        ${[["structured","结构化"],["concise","精简"],["en_rewrite","英文改写"],["code_debug","代码排障"],["custom","自定义"]].map(([k, v]) =>
+          `<button class="preset ${state.preset === k ? "active" : ""}" data-preset="${k}">${v}</button>`
+        ).join("")}
+      </div>
+      ${hasSecret ? `<div class="warn-strip"><span>检测到疑似 API Key（sk-proj…）</span><label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="redact" ${state.redact ? "checked" : ""}/>自动脱敏</label></div>` : ""}
+      ${hasVar ? `<div class="sub-meta"><span class="sub-chip">已识别变量占位符，完成后自动校验是否丢失</span></div>` : ""}
+      <div class="stream-box">${esc(text)}${state.streaming ? '<span class="caret"></span>' : ""}</div>
+      <div class="action-row">
+        <span style="font-size:11px;color:var(--ink-3)">${c.content.length} 字符 · SSE 流式</span>
+        <button class="btn primary" id="runOpt">${state.streaming ? "停止生成" : "开始优化"}</button>
+      </div>
+      <div class="action-row" style="padding-top:10px;border-top:0.5px solid var(--line)">
+        <div class="btn-group">
+          <button class="btn" id="oCopy">直接复制</button>
+          <button class="btn" id="oFav">另存永久收藏</button>
+        </div>
+        <button class="btn" id="oDiff">对比 Diff</button>
+      </div>
+    `;
+    body.querySelectorAll("[data-preset]").forEach((b) => b.onclick = () => { state.preset = b.dataset.preset; renderCompanion(); });
+    if ($("redact")) $("redact").onchange = (e) => { state.redact = e.target.checked; };
+    $("runOpt").onclick = () => state.streaming ? (stopStream(), renderCompanion()) : startStream();
+    $("oCopy").onclick = () => toast("已复制优化结果");
+    $("oFav").onclick = () => toast("已另存为永久收藏");
+    $("oDiff").onclick = () => { state.compMode = "diff"; render(); };
+  }
+}
+
+function syncDock() {
+  const cur = !state.compOpen ? "main" : state.compMode;
+  document.querySelectorAll(".dock-btn[data-scene]").forEach((b) => b.classList.toggle("active", b.dataset.scene === cur));
+  $("flipBtn").classList.toggle("active", state.flipped);
+  $("themeBtn").textContent = state.dark ? "浅色" : "深色";
+}
+function render() { renderList(); renderCompanion(); syncDock(); }
+
+$("searchInput").oninput = (e) => { state.query = e.target.value; renderList(); };
+document.querySelectorAll("#filters .pill").forEach((b) => b.onclick = () => {
+  state.filter = b.dataset.filter;
+  document.querySelectorAll("#filters .pill").forEach((x) => x.classList.toggle("active", x === b));
+  renderList();
+});
+document.querySelectorAll("#modeTabs .seg").forEach((b) => b.onclick = () => { stopStream(); state.compMode = b.dataset.mode; render(); });
+$("closeComp").onclick = () => { stopStream(); state.compOpen = false; render(); };
+$("copyBtn").onclick = () => toast("已复制 ⌘C");
+document.querySelectorAll(".dock-btn[data-scene]").forEach((b) => b.onclick = () => {
+  stopStream();
+  const s = b.dataset.scene;
+  state.compOpen = s !== "main";
+  if (s !== "main") state.compMode = s;
+  render();
+  if (s === "optimizer") startStream();
+});
+$("flipBtn").onclick = () => { state.flipped = !state.flipped; render(); };
+$("themeBtn").onclick = () => { state.dark = !state.dark; document.body.className = state.dark ? "dark" : "light"; syncDock(); };
+
+window.addEventListener("keydown", (e) => {
+  const inInput = ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const list = filtered();
+    const idx = list.findIndex((c) => c.id === state.selectedId);
+    const next = list[(idx + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length];
+    if (next) { state.selectedId = next.id; stopStream(); state.streamText = ""; render(); }
+    return;
+  }
+  if (!inInput && e.key === " ") { e.preventDefault(); state.compOpen = !(state.compOpen && state.compMode === "preview"); state.compMode = "preview"; render(); return; }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "e") { e.preventDefault(); state.compOpen = true; state.compMode = "detail"; render(); return; }
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); state.compOpen = true; state.compMode = "optimizer"; render(); startStream(); return; }
+  if (e.key === "Escape") {
+    if (state.streaming) { stopStream(); renderCompanion(); return; }
+    if (state.compOpen && state.compMode !== "preview") { state.compMode = "preview"; render(); return; }
+    if (state.compOpen) { state.compOpen = false; render(); return; }
+    toast("Esc · 收起主面板");
+  }
+});
+
+render();
+</script>
+</body>
+</html>

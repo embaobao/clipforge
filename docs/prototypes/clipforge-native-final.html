@@ -1,0 +1,1044 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ClipForge Native — 终稿交互原型（基于 v3 质感精修）</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-snappy: cubic-bezier(0.25, 1, 0.5, 1);
+    --r-window: 20px;
+    --r-card: 14px;
+    --r-row: 11px;
+    --r-pill: 999px;
+  }
+
+  /* 浅色默认：保留 v3 高级雾白玻璃 + 层次感 + 无满屏硬边框 */
+  body.light {
+    --desk: radial-gradient(75% 65% at 15% 10%, #ffffff 0%, #f1f4f9 55%, #e8edf5 100%);
+    --menubar: rgba(255, 255, 255, 0.58);
+    --glass: rgba(255, 255, 255, 0.80);
+    --glass-elevated: rgba(255, 255, 255, 0.96);
+    --well: rgba(15, 23, 42, 0.036);
+    --well-strong: rgba(15, 23, 42, 0.065);
+    --hover: rgba(15, 23, 42, 0.038);
+    --hairline: rgba(15, 23, 42, 0.055);
+    --ink: #111318;
+    --ink-2: #5a6170;
+    --ink-3: #8f96a6;
+    --blue: #0071e3;
+    --blue-soft: rgba(0, 113, 227, 0.09);
+    --blue-ink: #005ec2;
+    --green: #16a34a;
+    --green-soft: rgba(22, 163, 74, 0.09);
+    --red: #dc2626;
+    --red-soft: rgba(220, 38, 38, 0.08);
+    --amber: #b45309;
+    --amber-soft: rgba(217, 119, 6, 0.10);
+    --shadow-win:
+      0 2px 10px rgba(15, 23, 42, 0.045),
+      0 24px 62px rgba(15, 23, 42, 0.10),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    --shadow-soft: 0 2px 8px rgba(15, 23, 42, 0.05);
+    --shadow-key: 0 1px 0 rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --code-kw: #9b2393;
+    --code-ph: #9a5b00;
+  }
+
+  body.dark {
+    --desk: radial-gradient(75% 65% at 15% 10%, #1d222c 0%, #11141a 60%, #0b0d11 100%);
+    --menubar: rgba(18, 20, 26, 0.62);
+    --glass: rgba(30, 33, 40, 0.80);
+    --glass-elevated: rgba(42, 45, 54, 0.96);
+    --well: rgba(255, 255, 255, 0.048);
+    --well-strong: rgba(255, 255, 255, 0.095);
+    --hover: rgba(255, 255, 255, 0.055);
+    --hairline: rgba(255, 255, 255, 0.07);
+    --ink: #f3f5f8;
+    --ink-2: #9ba3b2;
+    --ink-3: #667085;
+    --blue: #4f8ef7;
+    --blue-soft: rgba(79, 142, 247, 0.15);
+    --blue-ink: #8ab4ff;
+    --green: #4ade80;
+    --green-soft: rgba(74, 222, 128, 0.12);
+    --red: #f87171;
+    --red-soft: rgba(248, 113, 113, 0.12);
+    --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, 0.14);
+    --shadow-win:
+      0 2px 10px rgba(0, 0, 0, 0.25),
+      0 28px 72px rgba(0, 0, 0, 0.56),
+      inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    --shadow-soft: 0 2px 10px rgba(0, 0, 0, 0.30);
+    --shadow-key: 0 1px 0 rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --code-kw: #f472b6;
+    --code-ph: #fbbf24;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%; overflow: hidden; font-family: var(--font-sans); color: var(--ink);
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+  .desktop { position: relative; width: 100vw; height: 100vh; background: var(--desk); }
+
+  /* 顶部极简原生菜单栏 */
+  .menubar {
+    position: fixed; inset: 0 0 auto 0; height: 28px; padding: 0 16px;
+    display: flex; align-items: center; justify-content: space-between; font-size: 12px;
+    background: var(--menubar); backdrop-filter: saturate(180%) blur(24px); -webkit-backdrop-filter: saturate(180%) blur(24px);
+    z-index: 40; user-select: none;
+  }
+  .mb-l, .mb-r { display: flex; align-items: center; gap: 16px; }
+  .mb-brand { font-weight: 600; letter-spacing: -0.015em; display: inline-flex; align-items: center; gap: 6px; }
+  .mb-btn {
+    border: 0; background: transparent; color: var(--ink-2); font: 400 12px/1 var(--font-sans);
+    cursor: pointer; padding: 4px 8px; border-radius: 6px; transition: background 140ms var(--ease), color 140ms;
+  }
+  .mb-btn:hover { background: var(--hover); color: var(--ink); }
+  .mb-btn.active { color: var(--ink); font-weight: 500; }
+  .mb-meta { color: var(--ink-3); font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+
+  .stage {
+    position: absolute; inset: 40px 24px 72px 24px;
+    display: flex; align-items: flex-start; justify-content: center; padding-top: 22px;
+  }
+  .stage.align-right { justify-content: flex-end; padding-right: 10px; }
+
+  .view-shell {
+    display: none; opacity: 0; transform: translateY(8px) scale(0.985);
+    transition: opacity 240ms var(--ease), transform 320ms var(--ease);
+  }
+  .view-shell.active { display: flex; opacity: 1; transform: translateY(0) scale(1); }
+
+  .glass {
+    background: var(--glass);
+    backdrop-filter: saturate(190%) blur(var(--glass-blur, 42px));
+    -webkit-backdrop-filter: saturate(190%) blur(var(--glass-blur, 42px));
+    border-radius: var(--r-window);
+    box-shadow: var(--shadow-win);
+    overflow: hidden; display: flex; flex-direction: column;
+  }
+
+  .key {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 19px; height: 19px; padding: 0 5px;
+    border-radius: 6px; font: 500 10px/1 var(--font-mono); color: var(--ink-2);
+    background: var(--glass-elevated); box-shadow: var(--shadow-key);
+  }
+
+  /* ============ 场景 1：双面板锚定（v3 精致感 + v4 闭环分组 + 零对话外部派发） ============ */
+  .pair-wrap { display: flex; align-items: flex-start; gap: 10px; transition: transform 320ms var(--ease); }
+  .stage.flipped .pair-wrap { flex-direction: row-reverse; }
+
+  .main-panel { width: 396px; height: 530px; flex-shrink: 0; }
+  .search-area { padding: 12px 14px 8px; display: flex; flex-direction: column; gap: 8px; }
+  .search-pill {
+    height: 38px; padding: 0 12px; border-radius: 12px; background: var(--well);
+    display: flex; align-items: center; gap: 9px;
+    transition: background 180ms var(--ease), box-shadow 180ms var(--ease);
+  }
+  .search-pill:focus-within { background: var(--glass-elevated); box-shadow: 0 0 0 3px var(--blue-soft), var(--shadow-soft); }
+  .search-input {
+    flex: 1; border: 0; outline: 0; background: transparent; color: var(--ink);
+    font: 400 13.5px/1 var(--font-sans); letter-spacing: -0.01em;
+  }
+  .search-input::placeholder { color: var(--ink-3); }
+
+  /* 滑动胶囊分组条：既保持 v3 丝滑滑块，又支持拖拽归组 / 双击改名 / + 新建 */
+  .group-row { display: flex; align-items: center; gap: 6px; }
+  .seg-track {
+    position: relative; display: flex; align-items: center; padding: 3px; border-radius: var(--r-pill);
+    background: var(--well); flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none;
+  }
+  .seg-track::-webkit-scrollbar { display: none; }
+  .seg-thumb {
+    position: absolute; top: 3px; left: 3px; height: calc(100% - 6px); border-radius: var(--r-pill);
+    background: var(--glass-elevated); box-shadow: var(--shadow-soft);
+    transition: transform 260ms var(--ease), width 260ms var(--ease); pointer-events: none;
+  }
+  .seg-btn {
+    position: relative; z-index: 1; flex: 1; border: 0; background: transparent; color: var(--ink-2);
+    font: 500 11.5px/1 var(--font-sans); padding: 6px 9px; border-radius: var(--r-pill);
+    cursor: pointer; white-space: nowrap; transition: color 180ms var(--ease), transform 140ms var(--ease), background 160ms;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  }
+  .seg-btn.active { color: var(--ink); }
+  .seg-btn.drop-over { background: var(--blue-soft) !important; color: var(--blue-ink) !important; transform: scale(1.06); }
+  .seg-cnt { font: 500 9.5px/1 var(--font-mono); color: var(--ink-3); transition: transform 200ms var(--ease); }
+  .seg-btn.bump .seg-cnt { transform: scale(1.38); color: var(--blue); }
+  .add-g-btn {
+    border: 0; width: 28px; height: 28px; border-radius: 999px; background: var(--well);
+    color: var(--ink-2); font-size: 15px; cursor: pointer; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: background 140ms, color 140ms, transform 90ms;
+  }
+  .add-g-btn:hover { background: var(--well-strong); color: var(--ink); }
+  .add-g-btn:active { transform: scale(0.92); }
+  .g-inline-input {
+    width: 82px; height: 26px; border: 0; outline: 0; border-radius: 999px; padding: 0 10px;
+    background: var(--glass-elevated); box-shadow: 0 0 0 2px var(--blue-soft);
+    font: 500 11.5px/1 var(--font-sans); color: var(--ink); flex-shrink: 0;
+  }
+
+  /* 智能感知轻提示条（v3 保留：克制单行） */
+  .sense-bar {
+    margin: 0 12px 4px; padding: 7px 10px; border-radius: 11px; background: var(--blue-soft);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 11.5px; color: var(--blue-ink);
+    transition: opacity 200ms var(--ease), max-height 240ms var(--ease); overflow: hidden;
+  }
+  .sense-bar.hidden { opacity: 0; max-height: 0; margin: 0 12px; padding: 0 10px; pointer-events: none; }
+  .sense-bar.warn { background: var(--amber-soft); color: var(--amber); }
+  .sense-cta {
+    border: 0; border-radius: 8px; padding: 4px 9px; background: var(--glass-elevated);
+    color: inherit; font: 600 11px/1 var(--font-sans); box-shadow: var(--shadow-soft);
+    cursor: pointer; white-space: nowrap; transition: transform 90ms var(--ease);
+  }
+  .sense-cta:active { transform: scale(0.95); }
+
+  /* 列表（保留 v3 精密三要素 + 可直接拖拽归组） */
+  .list-wrap { position: relative; flex: 1; overflow-y: auto; padding: 4px 8px 8px; }
+  .row-slider {
+    position: absolute; left: 8px; right: 8px; top: 4px; height: 50px; border-radius: var(--r-row);
+    background: var(--well-strong); transition: transform 220ms var(--ease), opacity 160ms; pointer-events: none; z-index: 0;
+  }
+  .clip-row {
+    position: relative; z-index: 1; height: 50px; padding: 0 10px; border-radius: var(--r-row);
+    display: flex; align-items: center; gap: 10px; cursor: grab; user-select: none;
+    transition: background 120ms, transform 90ms var(--ease), opacity 140ms;
+  }
+  .clip-row:hover { background: var(--hover); }
+  .clip-row:active { cursor: grabbing; transform: scale(0.992); }
+  .clip-row.dragging { opacity: 0.42; }
+  .row-idx { font: 500 10px/1 var(--font-mono); color: var(--ink-3); width: 16px; text-align: center; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+  .clip-row.active .row-idx { color: var(--blue); }
+  .row-kind {
+    font: 600 9px/1 var(--font-mono); letter-spacing: 0.08em; color: var(--ink-2);
+    background: var(--well); padding: 4px 6px; border-radius: 6px; min-width: 50px; text-align: center; flex-shrink: 0;
+  }
+  .clip-row.active .row-kind { background: var(--blue-soft); color: var(--blue-ink); }
+  .row-text { min-width: 0; flex: 1; }
+  .row-title { font: 500 12.5px/1.3 var(--font-sans); letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row-sub { margin-top: 2px; font: 400 10.5px/1.2 var(--font-sans); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row-star { color: #d97706; font-size: 11px; flex-shrink: 0; }
+
+  .panel-foot {
+    height: 34px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between;
+    font: 400 10.5px/1 var(--font-sans); color: var(--ink-3);
+    background: linear-gradient(to top, var(--well), transparent); flex-shrink: 0;
+  }
+  .hint-list { display: flex; align-items: center; gap: 9px; }
+  .hint-item { display: inline-flex; align-items: center; gap: 3px; }
+
+  /* Companion 同一块预热容器：精简到 3 清晰态（预览 · 随记编辑 · 派发/动作） */
+  .companion {
+    height: 530px; width: 0; opacity: 0; transform: translateX(-10px) scale(0.985); pointer-events: none;
+    transition: width 300ms var(--ease), opacity 200ms var(--ease), transform 300ms var(--ease);
+  }
+  .stage.flipped .companion { transform: translateX(10px) scale(0.985); }
+  .companion.open { opacity: 1; transform: translateX(0) scale(1); pointer-events: auto; }
+  .companion.w-preview { width: 392px; }
+  .companion.w-edit { width: 512px; }
+  .companion.w-dispatch { width: 416px; }
+
+  .comp-head { padding: 12px 14px 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
+  .comp-tabs { display: flex; align-items: center; gap: 2px; padding: 0 12px 8px; }
+  .soft-tab {
+    border: 0; background: transparent; color: var(--ink-2); font: 500 11.5px/1 var(--font-sans);
+    padding: 6px 11px; border-radius: 9px; cursor: pointer; transition: background 140ms var(--ease), color 140ms;
+  }
+  .soft-tab:hover { background: var(--hover); color: var(--ink); }
+  .soft-tab.active { background: var(--well-strong); color: var(--ink); }
+  .comp-eyebrow { font: 600 10px/1 var(--font-mono); letter-spacing: 0.1em; color: var(--ink-3); text-transform: uppercase; }
+  .ref-badge {
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: var(--r-pill);
+    background: var(--blue-soft); color: var(--blue-ink); font: 600 9.5px/1 var(--font-mono); letter-spacing: 0.06em;
+  }
+  .g-chip-btn {
+    border: 0; background: var(--well); color: var(--ink-2); padding: 4px 9px; border-radius: 999px;
+    font: 500 11px/1 var(--font-sans); cursor: pointer; transition: background 130ms;
+  }
+  .g-chip-btn:hover { background: var(--well-strong); color: var(--ink); }
+
+  .comp-body { flex: 1; min-height: 0; padding: 4px 14px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+  .soft-card {
+    padding: 14px; border-radius: var(--r-card); background: var(--well);
+    font: 400 12.8px/1.7 var(--font-sans); white-space: pre-wrap; word-break: break-word; color: var(--ink);
+  }
+  .soft-card.mono { font-family: var(--font-mono); font-size: 12px; line-height: 1.65; }
+  .kw { color: var(--code-kw); font-weight: 500; }
+  .ph { color: var(--code-ph); background: var(--amber-soft); padding: 1px 5px; border-radius: 6px; }
+
+  /* Bear 式沉浸 Markdown 渲染卡片（含行内 Diff 与原生复选框） */
+  .md-sheet {
+    flex: 1; border-radius: var(--r-card); background: var(--glass-elevated); box-shadow: var(--shadow-soft);
+    padding: 16px 18px; display: flex; flex-direction: column; gap: 9px; overflow-y: auto;
+  }
+  .md-h { font: 600 16px/1.35 var(--font-sans); letter-spacing: -0.02em; }
+  .md-h span.hash { color: var(--ink-3); font-weight: 400; margin-right: 4px; }
+  .md-p { font: 400 13px/1.7 var(--font-sans); color: var(--ink); }
+  .md-inline-diff {
+    border-radius: 11px; padding: 10px 12px; background: var(--green-soft);
+    display: flex; flex-direction: column; gap: 6px; animation: rise 220ms var(--ease);
+  }
+  .md-diff-del { font: 400 12px/1.55 var(--font-mono); color: var(--red); background: var(--red-soft); padding: 4px 8px; border-radius: 7px; }
+  .md-diff-add { font: 400 12px/1.55 var(--font-mono); color: var(--green); }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* 派发卡片（零对话！单次原子动作 + 外部 Agent 直通） */
+  .dispatch-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .d-card {
+    border: 0; text-align: left; padding: 11px 12px; border-radius: 12px; background: var(--well);
+    cursor: pointer; display: flex; flex-direction: column; gap: 3px;
+    transition: background 140ms var(--ease), transform 90ms var(--ease);
+  }
+  .d-card:hover { background: var(--well-strong); }
+  .d-card:active { transform: scale(0.97); }
+  .d-card.active { background: var(--blue-soft); }
+  .d-name { font: 600 12.2px/1.2 var(--font-sans); color: var(--ink); display: flex; align-items: center; gap: 6px; }
+  .d-sub { font: 400 10.5px/1.2 var(--font-mono); color: var(--ink-3); }
+  .dot-ok { width: 6px; height: 6px; border-radius: 50%; background: var(--green); display: inline-block; }
+
+  .field-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border-radius: 11px; background: var(--well); cursor: pointer;
+    transition: background 130ms var(--ease);
+  }
+  .field-item:hover { background: var(--well-strong); }
+  .field-item.active { background: var(--blue-soft); }
+  .field-key { font: 600 9.5px/1 var(--font-mono); letter-spacing: 0.08em; color: var(--ink-3); }
+  .field-val { font: 500 12.5px/1.3 var(--font-mono); margin-top: 3px; }
+
+  .btn {
+    border: 0; height: 29px; padding: 0 11px; border-radius: 9px; background: var(--well); color: var(--ink);
+    font: 500 11.5px/1 var(--font-sans); cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    white-space: nowrap; transition: background 130ms var(--ease), transform 90ms var(--ease);
+  }
+  .btn:hover { background: var(--well-strong); }
+  .btn:active { transform: scale(0.96); }
+  .btn.primary { background: var(--ink); color: var(--glass-elevated); }
+  .btn.blue { background: var(--blue); color: #fff; }
+  .btn.ghost { background: transparent; color: var(--ink-2); padding: 0 7px; }
+  .btn.ghost:hover { background: var(--hover); color: var(--ink); }
+
+  /* ============ 场景 2：随记 / Todo / Apple 提醒事项 & 备忘录打通 ============ */
+  .notes-win { width: min(1040px, calc(100vw - 56px)); height: 540px; flex-direction: row; }
+  .notes-side { width: 196px; padding: 14px 10px; background: var(--well); display: flex; flex-direction: column; gap: 3px; flex-shrink: 0; }
+  .side-label { font: 600 9.5px/1 var(--font-mono); letter-spacing: 0.12em; color: var(--ink-3); padding: 10px 10px 6px; text-transform: uppercase; }
+  .side-item {
+    border: 0; background: transparent; color: var(--ink-2); height: 32px; padding: 0 10px; border-radius: 9px;
+    display: flex; align-items: center; justify-content: space-between; font: 500 12.5px/1 var(--font-sans);
+    cursor: pointer; transition: background 130ms var(--ease), color 130ms;
+  }
+  .side-item:hover { background: var(--hover); color: var(--ink); }
+  .side-item.active { background: var(--glass-elevated); color: var(--ink); box-shadow: var(--shadow-soft); }
+  .side-count { font: 500 10.5px/1 var(--font-mono); color: var(--ink-3); }
+
+  .notes-mid { width: 256px; padding: 14px 10px; display: flex; flex-direction: column; gap: 6px; border-right: 0.5px solid var(--hairline); overflow-y: auto; flex-shrink: 0; }
+  .note-card { padding: 11px 12px; border-radius: 12px; cursor: pointer; transition: background 140ms var(--ease); }
+  .note-card:hover { background: var(--hover); }
+  .note-card.active { background: var(--well-strong); }
+  .note-title { font: 600 12.5px/1.3 var(--font-sans); }
+  .note-preview { margin-top: 4px; font: 400 11px/1.4 var(--font-sans); color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .note-meta { margin-top: 6px; font: 400 10px/1 var(--font-mono); color: var(--ink-3); }
+
+  .notes-editor { flex: 1; min-width: 0; padding: 22px 26px; display: flex; flex-direction: column; gap: 13px; background: var(--glass-elevated); overflow-y: auto; }
+  .note-h1 { font: 600 19px/1.3 var(--font-sans); letter-spacing: -0.025em; }
+  .todo-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 11px;
+    border-radius: 10px; background: var(--well); cursor: pointer; font: 400 13px/1.4 var(--font-sans);
+    transition: background 130ms var(--ease), opacity 160ms;
+  }
+  .todo-row:hover { background: var(--well-strong); }
+  .todo-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .todo-check {
+    width: 17px; height: 17px; border-radius: 6px; background: var(--glass-elevated); box-shadow: var(--shadow-soft);
+    display: flex; align-items: center; justify-content: center; color: transparent; font-size: 11px; flex-shrink: 0;
+    transition: background 140ms var(--ease), color 120ms;
+  }
+  .todo-row.done { opacity: 0.55; text-decoration: line-through; }
+  .todo-row.done .todo-check { background: var(--blue); color: #fff; }
+  .sync-pill { font: 500 9.5px/1 var(--font-mono); padding: 4px 7px; border-radius: 999px; background: var(--green-soft); color: var(--green); flex-shrink: 0; }
+
+  /* ============ 场景 3：偏好设置 & 网关中心（v3 完整质感 + 提醒事项/备忘录授权） ============ */
+  .prefs-win { width: min(940px, calc(100vw - 56px)); height: 540px; flex-direction: row; }
+  .prefs-body { flex: 1; padding: 22px 26px; overflow-y: auto; display: flex; flex-direction: column; gap: 15px; }
+  .prefs-title { font: 600 18px/1.2 var(--font-sans); letter-spacing: -0.022em; }
+  .prefs-sub { font: 400 12.5px/1.5 var(--font-sans); color: var(--ink-2); margin-top: 4px; }
+  .group-card { border-radius: var(--r-card); background: var(--glass-elevated); box-shadow: var(--shadow-soft); padding: 4px 16px; }
+  .group-row { min-height: 48px; padding: 10px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .group-row + .group-row { border-top: 0.5px solid var(--hairline); }
+  .g-title { font: 500 13px/1.3 var(--font-sans); }
+  .g-desc { font: 400 11.2px/1.35 var(--font-sans); color: var(--ink-2); margin-top: 2px; }
+  .gw-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .gw-card { padding: 14px; border-radius: var(--r-card); background: var(--glass-elevated); box-shadow: var(--shadow-soft); display: flex; flex-direction: column; gap: 8px; }
+  .gw-top { display: flex; align-items: center; justify-content: space-between; }
+  .metric-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .metric-box { padding: 12px; border-radius: 12px; background: var(--well); }
+  .metric-val { font: 600 18px/1.1 var(--font-mono); letter-spacing: -0.02em; }
+  .metric-lbl { font: 400 10.5px/1 var(--font-sans); color: var(--ink-2); margin-top: 5px; }
+
+  .toggle {
+    position: relative; width: 34px; height: 20px; border-radius: 999px; background: var(--well-strong);
+    border: 0; cursor: pointer; flex-shrink: 0; transition: background 180ms var(--ease);
+  }
+  .toggle::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.18);
+    transition: transform 220ms var(--ease);
+  }
+  .toggle.on { background: var(--green); }
+  .toggle.on::after { transform: translateX(14px); }
+
+  /* 底部极简切换胶囊 */
+  .dock {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 999px;
+    background: var(--glass-elevated); backdrop-filter: blur(28px); box-shadow: var(--shadow-win);
+    z-index: 60; max-width: calc(100vw - 24px); overflow-x: auto;
+  }
+  .dock-btn {
+    border: 0; background: transparent; color: var(--ink-2); font: 500 11.5px/1 var(--font-sans);
+    padding: 7px 12px; border-radius: 999px; cursor: pointer; white-space: nowrap; transition: background 140ms, color 140ms;
+  }
+  .dock-btn:hover { background: var(--hover); color: var(--ink); }
+  .dock-btn.active { background: var(--ink); color: var(--glass-elevated); }
+  .dock-sep { width: 1px; height: 14px; background: var(--hairline); margin: 0 4px; flex-shrink: 0; }
+
+  .toast {
+    position: fixed; top: 38px; left: 50%; transform: translateX(-50%) translateY(-8px);
+    padding: 8px 15px; border-radius: 999px; background: var(--glass-elevated); box-shadow: var(--shadow-win);
+    font: 500 12px/1 var(--font-sans); display: flex; align-items: center; gap: 10px;
+    opacity: 0; pointer-events: none; transition: opacity 180ms var(--ease), transform 220ms var(--ease); z-index: 80;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); pointer-events: auto; }
+  .toast-undo { border: 0; background: transparent; color: var(--blue); font: 600 12px/1 var(--font-sans); cursor: pointer; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body class="light">
+<div class="desktop">
+  <header class="menubar">
+    <div class="mb-l">
+      <span class="mb-brand">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="2" width="12" height="12" rx="3.5"/><rect x="5" y="5" width="6" height="6" rx="1.4" fill="var(--menubar)"/></svg>
+        ClipForge
+      </span>
+      <button class="mb-btn active" data-top="quick">瞬贴面板</button>
+      <button class="mb-btn" data-top="notes">随记与 Todo</button>
+      <button class="mb-btn" data-top="prefs">偏好与网关</button>
+    </div>
+    <div class="mb-r"><span class="mb-meta">NATIVE · ≤8MS · ~32MB</span></div>
+  </header>
+
+  <div class="toast" id="toast"><span id="toastMsg"></span><button class="toast-undo" id="toastUndo" style="display:none">撤销</button></div>
+
+  <main class="stage" id="stage">
+    <!-- 场景 1：主面板 + Companion -->
+    <div class="view-shell active" id="view-quick">
+      <div class="pair-wrap">
+        <section class="glass main-panel">
+          <div class="search-area">
+            <div class="search-pill">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--ink-3)" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L13.5 13.5"/></svg>
+              <input class="search-input" id="searchInput" placeholder="搜索剪贴板、随记、#标签…" />
+              <span class="key">F</span>
+            </div>
+            <div class="group-row">
+              <div class="seg-track" id="filterTrack">
+                <div class="seg-thumb" id="filterThumb"></div>
+                <!-- 动态渲染分组胶囊（可拖入归组 / 双击改名） -->
+              </div>
+              <span id="addGroupMount"></span>
+            </div>
+          </div>
+
+          <div class="sense-bar" id="senseBar">
+            <span id="senseText"></span>
+            <button class="sense-cta" id="senseBtn"></button>
+          </div>
+
+          <div class="list-wrap">
+            <div class="row-slider" id="rowSlider"></div>
+            <div id="clipList"></div>
+          </div>
+
+          <footer class="panel-foot">
+            <span id="listCount">6 条</span>
+            <div class="hint-list">
+              <span class="hint-item">拖拽归组</span>
+              <span class="hint-item"><span class="key">Space</span>预览</span>
+              <span class="hint-item"><span class="key">⌘K</span>派发</span>
+            </div>
+          </footer>
+        </section>
+
+        <!-- 精简至 3 清晰态：预览 · MD 编辑（含行内 Diff） · 派发外部 Agent -->
+        <aside class="glass companion open w-preview" id="companion">
+          <div class="comp-head">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0">
+              <span class="comp-eyebrow" id="compEyebrow">PREVIEW</span>
+              <span class="ref-badge" id="refBadge" style="display:none">置顶参考</span>
+              <button class="g-chip-btn" id="compGroupChip" title="点击切换分组"></button>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <span class="mb-meta" id="anchorHint">右 +10px</span>
+              <button class="btn ghost" id="compCloseBtn">✕</button>
+            </div>
+          </div>
+          <div class="comp-tabs" id="compTabs">
+            <button class="soft-tab active" data-cmode="preview">预览 / 字段</button>
+            <button class="soft-tab" data-cmode="edit">MD 随记编辑</button>
+            <button class="soft-tab" data-cmode="dispatch">动作与派发</button>
+          </div>
+          <div class="comp-body" id="compBody"></div>
+          <footer class="panel-foot">
+            <span id="compFoot">锚定零遮挡</span>
+            <button class="btn primary" id="compCopyBtn">复制 ⌘C</button>
+          </footer>
+        </aside>
+      </div>
+    </div>
+
+    <!-- 场景 2：随记 / Todo / Apple 提醒事项 & 备忘录打通 -->
+    <div class="view-shell" id="view-notes">
+      <section class="glass notes-win">
+        <aside class="notes-side">
+          <div class="side-label">随记与 TODO</div>
+          <button class="side-item active" data-nfilt="all"><span>全部随记</span><span class="side-count">3</span></button>
+          <button class="side-item" data-nfilt="todo"><span>待办 Todo</span><span class="side-count" id="todoLeftCount">3</span></button>
+          <button class="side-item" data-nfilt="prompt"><span>常用提示词</span><span class="side-count">2</span></button>
+          <div class="side-label" style="margin-top:10px">Apple 系统同步</div>
+          <div style="padding:4px 10px;font:400 11px/1.5 var(--font-sans);color:var(--ink-2)">
+            <div><span class="dot-ok"></span> 提醒事项 · 双向</div>
+            <div style="margin-top:4px"><span class="dot-ok"></span> 备忘录 · 按需归档</div>
+          </div>
+        </aside>
+        <div class="notes-mid" id="notesMid"></div>
+        <article class="notes-editor" id="notesEditor"></article>
+      </section>
+    </div>
+
+    <!-- 场景 3：完整 6 分组偏好设置与网关中心 -->
+    <div class="view-shell" id="view-prefs">
+      <section class="glass prefs-win">
+        <aside class="notes-side">
+          <div class="side-label">偏好设置</div>
+          <button class="side-item active" data-ptab="gateway"><span>网关与模型</span></button>
+          <button class="side-item" data-ptab="agents"><span>外部 Agent</span></button>
+          <button class="side-item" data-ptab="sync"><span>提醒事项与备忘录</span></button>
+          <button class="side-item" data-ptab="groups"><span>分组与规则</span></button>
+          <button class="side-item" data-ptab="general"><span>通用与热键</span></button>
+          <button class="side-item" data-ptab="appearance"><span>外观与材质</span></button>
+        </aside>
+        <div class="prefs-body" id="prefsBody"></div>
+      </section>
+    </div>
+  </main>
+
+  <nav class="dock">
+    <button class="dock-btn active" data-scene="quick-preview">① 主面板 + 预览</button>
+    <button class="dock-btn" data-scene="quick-edit">② MD 编辑 + 行内 Diff</button>
+    <button class="dock-btn" data-scene="quick-dispatch">③ 派发外部 Agent</button>
+    <button class="dock-btn" data-scene="notes">④ 随记 / Todo 同步</button>
+    <button class="dock-btn" data-scene="prefs">⑤ 完整设置与网关</button>
+    <span class="dock-sep"></span>
+    <button class="dock-btn" id="pinRefBtn">置顶参考</button>
+    <button class="dock-btn" id="flipBtn">右边缘翻转</button>
+    <button class="dock-btn" id="themeBtn">深色</button>
+  </nav>
+</div>
+
+<script>
+let GROUPS = [
+  { id: "work", name: "工作", rule: "来源 Cursor / Slack / Mail" },
+  { id: "prompt", name: "提示词", rule: "含 {{变量}} 或指令句式" },
+  { id: "todo", name: "Todo", rule: "含行动项或 - [ ]" }
+];
+
+const CLIPS = [
+  {
+    id: "1", kind: "PROMPT", groupId: "prompt", app: "Cursor", time: "刚刚", fav: true,
+    title: "帮我写个周报，简洁专业，突出 {{project}} 量化结果",
+    content: "帮我写个周报，要简洁专业，突出 {{project}} 的量化结果，面向 $TEAM_LEAD，不要废话。",
+    sense: { text: "感知到提示词 · 可一键结构化优化", cta: "派发优化", mode: "dispatch", warn: false },
+    fields: [{ k: "VAR", v: "{{project}}" }, { k: "AUDIENCE", v: "$TEAM_LEAD" }],
+    diffAfter: "角色：技术周报助手\n任务：面向 $TEAM_LEAD 撰写周报，突出 {{project}} 量化结果\n约束：只用事实，每项一句话\n输出：本周完成 / 风险 / 下周计划"
+  },
+  {
+    id: "2", kind: "INVOICE", groupId: "work", app: "Mail", time: "3 分钟前", fav: false,
+    title: "Invoice INV-2291 · $1,240.00 · Due Sep 14",
+    content: "Invoice: INV-2291\nTotal: $1,240.00\nDue Date: Sep 14, 2026\nBilling: billing@acme.dev",
+    sense: { text: "识别到账单字段 · 点击单独复制", cta: "看字段", mode: "preview", warn: false },
+    fields: [{ k: "NO", v: "INV-2291" }, { k: "TOTAL", v: "$1,240.00" }, { k: "DUE", v: "Sep 14, 2026" }],
+    diffAfter: "- [ ] 2026-09-14 前完成 INV-2291 付款（$1,240.00）"
+  },
+  {
+    id: "3", kind: "TODO", groupId: "todo", app: "Slack", time: "8 分钟前", fav: true,
+    title: "发布前确认：Keychain 托管、提醒事项同步、测速验收",
+    content: "发布前确认三件事：\n1) API Key 迁入 macOS Keychain\n2) Todo 双向打通 Apple 提醒事项 (EventKit)\n3) 网关测速与超时降级验收",
+    sense: { text: "识别到待办 · 可直接写入 Apple 提醒事项", cta: "同步 Todo", mode: "dispatch", warn: false },
+    fields: [{ k: "ITEM 1", v: "Keychain 托管" }, { k: "ITEM 2", v: "EventKit 提醒事项" }],
+    diffAfter: "- [ ] API Key 迁入 macOS Keychain\n- [ ] Todo 双向打通 Apple 提醒事项\n- [ ] 网关测速与降级验收"
+  },
+  {
+    id: "4", kind: "ENV", groupId: "", app: "iTerm2", time: "19 分钟前", fav: false,
+    title: "OPENAI_API_KEY=sk-proj-9a8f7e6d5c4b3a210987",
+    content: "export OPENAI_API_KEY=sk-proj-9a8f7e6d5c4b3a210987\n请帮我写一个 {{env}} 启动脚本。",
+    sense: { text: "检测到疑似密钥 · 派发前建议先脱敏", cta: "去脱敏", mode: "dispatch", warn: true },
+    fields: [{ k: "SECRET", v: "sk-proj…(已脱敏)" }, { k: "ENV", v: "{{env}}" }],
+    diffAfter: "export OPENAI_API_KEY=[REDACTED:sk]\n请帮我写一个 {{env}} 启动脚本。"
+  },
+  {
+    id: "5", kind: "LOG", groupId: "work", app: "Terminal", time: "41 分钟前", fav: true,
+    title: "SIGTRAP: AXUIElementCreateSystemWide off main thread",
+    content: "Exception Type: EXC_BREAKPOINT (SIGTRAP)\nCalled AXUIElementCreateSystemWide() off main thread.\nFix: Query frontmostApplication() first.",
+    sense: { text: "感知到崩溃日志 · 可派发 Codex / Claude 诊断", cta: "派发诊断", mode: "dispatch", warn: false },
+    fields: [{ k: "SIGNAL", v: "SIGTRAP" }, { k: "API", v: "AXUIElementCreateSystemWide" }],
+    diffAfter: "根因：后台线程调用 AXUIElementCreateSystemWide 触发主线程隔离。\n修复：改用 frontmostApplication() + AXUIElementCreateApplication(pid)。"
+  },
+  {
+    id: "6", kind: "CODE", groupId: "work", app: "Xcode", time: "1 小时前", fav: false,
+    title: "anchor_companion_frame(main, visible, width)",
+    content: "pub fn anchor_companion_frame(main: NSRect, visible: NSRect, width: f64) -> NSRect {\n    let right = main.max_x() + 10.0;\n    if right + width <= visible.max_x() { /* right */ } else { /* flip left */ }\n}",
+    sense: null,
+    fields: [{ k: "FN", v: "anchor_companion_frame" }],
+    diffAfter: "// 优先停靠主面板右侧 +10pt；溢出自动左翻 -10pt。"
+  }
+];
+
+const NOTES = [
+  {
+    id: "n1", cat: "todo", title: "ClipForge 原生 v2 里程碑", updated: "今天 15:25", syncedNotes: false,
+    preview: "基于 v3 质感：去冗余按钮 + 拖拽分组 + 外部 Agent 派发 + 提醒事项打通…",
+    body: "以剪贴板感知为入口，把随记、Todo 与外部 Agent 派发收束在一套克制流畅的原生界面里。",
+    todos: [
+      { text: "敲定 v3 精修终稿原型", done: true, synced: true },
+      { text: "抽离 crates/clipforge-core + UniFFI", done: false, synced: true },
+      { text: "接入 EventKit 双向同步 Apple 提醒事项", done: false, synced: true },
+      { text: "Keychain 接管全部网关 API Key", done: false, synced: false }
+    ]
+  },
+  {
+    id: "n2", cat: "prompt", title: "技术周报结构化模板", updated: "昨天", syncedNotes: true,
+    preview: "角色：技术周报助手。突出 {{project}} 量化结果…",
+    body: "角色：你是研发团队的技术周报助手。\n任务：基于本周记录撰写简洁周报，突出 {{project}} 量化结果。\n输出：本周完成 / 阻塞风险 / 下周计划。",
+    todos: []
+  },
+  {
+    id: "n3", cat: "prompt", title: "版本更新文案草稿", updated: "12 月 22 日", syncedNotes: true,
+    preview: "≤8ms 唤起、~32MB 常驻、原生提醒事项打通…",
+    body: "ClipForge 原生版：≤8ms 唤起、~32MB 内存、无框锚定预览、Bear 式随记与外部 Agent 一键派发。",
+    todos: []
+  }
+];
+
+const state = {
+  view: "quick",
+  groupFilter: "all",
+  addingGroup: false,
+  renamingGroupId: null,
+  query: "",
+  selectedId: "1",
+  compOpen: true,
+  compMode: "preview",
+  pinnedRef: false,
+  flipped: false,
+  dark: false,
+  showInlineDiff: false,
+  diffSource: "结构化提示词",
+  dispatchResult: null,
+  fieldIdx: 0,
+  noteId: "n1",
+  noteFilter: "all",
+  prefTab: "gateway",
+  gateways: [
+    { id: "ds", name: "DeepSeek · Flash", model: "deepseek-v4.1-flash", url: "https://api.deepseek.com/v1", def: true, key: true, ms: "190 ms" },
+    { id: "ol", name: "Ollama · 本地", model: "qwen3:8b", url: "http://127.0.0.1:11434/v1", def: false, key: false, ms: "38 ms" },
+    { id: "oa", name: "OpenAI 兼容", model: "gpt-4.1-mini", url: "https://api.openai.com/v1", def: false, key: true, ms: "412 ms" }
+  ],
+  blurPx: 42
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function toast(msg, undoFn = null) {
+  $("toastMsg").textContent = msg;
+  const u = $("toastUndo");
+  u.style.display = undoFn ? "inline-block" : "none";
+  u.onclick = () => { undoFn && undoFn(); $("toast").classList.remove("show"); };
+  $("toast").classList.add("show");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => $("toast").classList.remove("show"), undoFn ? 4000 : 1700);
+}
+function gName(id) { return GROUPS.find((g) => g.id === id)?.name || "未分组"; }
+function curClip() { return CLIPS.find((c) => c.id === state.selectedId) || CLIPS[0]; }
+function filteredClips() {
+  const q = state.query.trim().toLowerCase();
+  return CLIPS.filter((c) => {
+    if (state.groupFilter !== "all" && c.groupId !== state.groupFilter) return false;
+    return !q || (c.title + c.content + c.app + c.kind).toLowerCase().includes(q);
+  });
+}
+function assignGroup(clipId, gid) {
+  const c = CLIPS.find((x) => x.id === clipId);
+  if (!c || c.groupId === gid) return;
+  const old = c.groupId; c.groupId = gid;
+  renderGroups(); renderList(); renderCompanion();
+  const pill = document.querySelector(`.seg-btn[data-gid="${gid}"]`);
+  if (pill) { pill.classList.add("bump"); setTimeout(() => pill.classList.remove("bump"), 300); }
+  toast(`已归入「${gName(gid)}」`, () => { c.groupId = old; renderGroups(); renderList(); renderCompanion(); });
+}
+
+function updateFilterThumb() {
+  const track = $("filterTrack"), active = track.querySelector(".seg-btn.active"), thumb = $("filterThumb");
+  if (!active || !thumb) return;
+  thumb.style.width = active.offsetWidth + "px";
+  thumb.style.transform = `translateX(${active.offsetLeft - 3}px)`;
+}
+
+function renderGroups() {
+  const track = $("filterTrack");
+  const allBtn = `<button class="seg-btn ${state.groupFilter === "all" ? "active" : ""}" data-gid="all">全部</button>`;
+  const gBtns = GROUPS.map((g) => {
+    if (state.renamingGroupId === g.id) return `<input class="g-inline-input" id="renGInp" value="${esc(g.name)}" />`;
+    const cnt = CLIPS.filter((c) => c.groupId === g.id).length;
+    return `<button class="seg-btn ${state.groupFilter === g.id ? "active" : ""}" data-gid="${g.id}" title="双击改名 · 拖入条目归组">${esc(g.name)}<span class="seg-cnt">${cnt}</span></button>`;
+  }).join("");
+  track.innerHTML = `<div class="seg-thumb" id="filterThumb"></div>` + allBtn + gBtns;
+
+  $("addGroupMount").innerHTML = state.addingGroup
+    ? `<input class="g-inline-input" id="newGInp" placeholder="新分组…" />`
+    : `<button class="add-g-btn" id="newGBtn" title="新建分组">+</button>`;
+
+  track.querySelectorAll(".seg-btn").forEach((el) => {
+    const gid = el.dataset.gid;
+    el.onclick = () => { state.groupFilter = gid; renderGroups(); renderList(); };
+    if (gid !== "all") {
+      el.ondblclick = (e) => { e.stopPropagation(); state.renamingGroupId = gid; renderGroups(); setTimeout(() => { $("renGInp")?.focus(); $("renGInp")?.select(); }, 10); };
+      el.ondragover = (e) => { e.preventDefault(); el.classList.add("drop-over"); };
+      el.ondragleave = () => el.classList.remove("drop-over");
+      el.ondrop = (e) => { e.preventDefault(); el.classList.remove("drop-over"); const id = e.dataTransfer.getData("text/clip-id"); if (id) assignGroup(id, gid); };
+    }
+  });
+  if ($("newGBtn")) $("newGBtn").onclick = () => { state.addingGroup = true; renderGroups(); setTimeout(() => $("newGInp")?.focus(), 10); };
+  if ($("newGInp")) {
+    const i = $("newGInp");
+    const done = () => {
+      const n = i.value.trim(); state.addingGroup = false;
+      if (n) { const id = "g_" + Date.now(); GROUPS.push({ id, name: n, rule: "手动归组" }); state.groupFilter = id; toast(`已新建「${n}」`); }
+      renderGroups(); renderList();
+    };
+    i.onkeydown = (e) => { if (e.key === "Enter") done(); if (e.key === "Escape") { state.addingGroup = false; renderGroups(); } };
+    i.onblur = done;
+  }
+  if ($("renGInp")) {
+    const i = $("renGInp");
+    const done = () => {
+      const g = GROUPS.find((x) => x.id === state.renamingGroupId);
+      if (g && i.value.trim()) g.name = i.value.trim();
+      state.renamingGroupId = null; renderGroups(); renderCompanion();
+    };
+    i.onkeydown = (e) => { if (e.key === "Enter") done(); if (e.key === "Escape") { state.renamingGroupId = null; renderGroups(); } };
+    i.onblur = done;
+  }
+  requestAnimationFrame(updateFilterThumb);
+}
+
+function renderList() {
+  const list = filteredClips();
+  $("clipList").innerHTML = list.map((c, i) => `
+    <div class="clip-row ${c.id === state.selectedId ? "active" : ""}" draggable="true" data-id="${c.id}">
+      <span class="row-idx">${String(i + 1).padStart(2, "0")}</span>
+      <span class="row-kind">${c.kind}</span>
+      <div class="row-text">
+        <div class="row-title">${esc(c.title)}</div>
+        <div class="row-sub">${c.app} · ${c.time}${c.groupId ? ` · ${gName(c.groupId)}` : ""}</div>
+      </div>
+      ${c.fav ? `<span class="row-star">★</span>` : ""}
+    </div>
+  `).join("");
+  $("listCount").textContent = `${list.length} 条`;
+  const idx = list.findIndex((c) => c.id === state.selectedId);
+  const s = $("rowSlider");
+  if (idx >= 0) { s.style.opacity = "1"; s.style.transform = `translateY(${idx * 50}px)`; } else s.style.opacity = "0";
+
+  const cur = curClip(), bar = $("senseBar");
+  if (cur.sense) {
+    bar.className = `sense-bar ${cur.sense.warn ? "warn" : ""}`;
+    $("senseText").textContent = cur.sense.text;
+    $("senseBtn").textContent = cur.sense.cta;
+    $("senseBtn").onclick = () => { state.compOpen = true; state.compMode = cur.sense.mode; renderCompanion(); syncDock(); };
+  } else bar.className = "sense-bar hidden";
+
+  $("clipList").querySelectorAll(".clip-row").forEach((el) => {
+    el.onclick = () => { state.selectedId = el.dataset.id; state.showInlineDiff = false; state.dispatchResult = null; state.compOpen = true; renderList(); renderCompanion(); };
+    el.ondragstart = (e) => { e.dataTransfer.setData("text/clip-id", el.dataset.id); el.classList.add("dragging"); };
+    el.ondragend = () => el.classList.remove("dragging");
+  });
+}
+
+function hl(s) {
+  return esc(s).replace(/\b(pub|fn|let|if|else)\b/g, '<span class="kw">$1</span>').replace(/(\{\{[^}]+\}\}|\$[A-Z_]+)/g, '<span class="ph">$1</span>');
+}
+
+function renderCompanion() {
+  const c = curClip(), stage = $("stage"), comp = $("companion");
+  stage.classList.toggle("flipped", state.flipped);
+  stage.classList.toggle("align-right", state.flipped);
+  comp.className = `glass companion ${state.compOpen ? "open" : ""} w-${state.compMode}`;
+  $("refBadge").style.display = state.pinnedRef ? "inline-flex" : "none";
+  $("anchorHint").textContent = state.flipped ? "左翻 -10px" : "右 +10px";
+  $("compGroupChip").textContent = `${gName(c.groupId)} ▾`;
+  $("compGroupChip").onclick = () => {
+    const idx = GROUPS.findIndex((g) => g.id === c.groupId);
+    const next = GROUPS[(idx + 1) % GROUPS.length];
+    assignGroup(c.id, next.id);
+  };
+  const labels = { preview: "PREVIEW", edit: "MD NOTE", dispatch: "DISPATCH" };
+  $("compEyebrow").textContent = labels[state.compMode];
+  document.querySelectorAll("#compTabs .soft-tab").forEach((b) => b.classList.toggle("active", b.dataset.cmode === state.compMode));
+
+  const body = $("compBody");
+  if (state.compMode === "preview") {
+    body.innerHTML = `
+      <div class="soft-card ${c.kind === "CODE" || c.kind === "LOG" ? "mono" : ""}">${hl(c.content)}</div>
+      ${c.fields?.length ? `<div style="display:flex;flex-direction:column;gap:6px">
+        <div class="side-label" style="padding:2px 2px">字段提取（D）· 点即复制</div>
+        ${c.fields.map((f, i) => `<div class="field-item ${i === state.fieldIdx ? "active" : ""}" data-fi="${i}"><div><div class="field-key">${f.k}</div><div class="field-val">${esc(f.v)}</div></div><span class="key">↵</span></div>`).join("")}
+      </div>` : ""}
+    `;
+    body.querySelectorAll(".field-item").forEach((el) => el.onclick = () => { state.fieldIdx = +el.dataset.fi; toast(`已单贴：${c.fields[state.fieldIdx].v}`); renderCompanion(); });
+  } else if (state.compMode === "edit") {
+    body.innerHTML = `
+      <div class="md-sheet">
+        <div class="md-h"><span class="hash">#</span>${esc(c.app)} 随记</div>
+        <div class="md-p">${hl(c.content)}</div>
+        ${state.showInlineDiff ? `
+          <div class="md-inline-diff">
+            <div style="display:flex;justify-content:space-between;align-items:center;font:600 10px var(--font-mono);color:var(--green)">
+              <span>选区行内 DIFF · ${state.diffSource}</span>
+              <span class="key">↵ 替换 · Esc 放弃</span>
+            </div>
+            <div class="md-diff-del">- ${esc(c.content.split("\n")[0])}</div>
+            <div class="md-diff-add">+ ${esc(c.diffAfter)}</div>
+            <div style="display:flex;gap:6px;margin-top:2px">
+              <button class="btn primary" id="applyMdDiff">↵ 替换</button>
+              <button class="btn" id="keepMdBelow">保留在下方</button>
+              <button class="btn ghost" id="dropMdDiff">放弃</button>
+            </div>
+          </div>` : `
+          <div style="margin-top:auto;display:flex;gap:6px;flex-wrap:wrap;padding-top:10px">
+            <button class="btn blue" id="triggerInlineK">选区 ⌘K 原子改写</button>
+            <button class="btn" id="syncNotesBtn">同步至 Apple 备忘录</button>
+          </div>`}
+      </div>`;
+    if ($("triggerInlineK")) $("triggerInlineK").onclick = () => { state.showInlineDiff = true; renderCompanion(); };
+    if ($("syncNotesBtn")) $("syncNotesBtn").onclick = () => toast("已同步至 Apple 备忘录「ClipForge」文件夹");
+    if ($("applyMdDiff")) $("applyMdDiff").onclick = () => { c.content = c.diffAfter; state.showInlineDiff = false; renderList(); renderCompanion(); toast("已替换正文"); };
+    if ($("keepMdBelow")) $("keepMdBelow").onclick = () => { c.content += "\n\n" + c.diffAfter; state.showInlineDiff = false; renderCompanion(); toast("已保留在下方"); };
+    if ($("dropMdDiff")) $("dropMdDiff").onclick = () => { state.showInlineDiff = false; renderCompanion(); };
+  } else {
+    body.innerHTML = `
+      <div class="side-label" style="padding:0 2px">单次原子动作（零对话）</div>
+      <div class="dispatch-grid">
+        <button class="d-card" data-dact="struct"><span class="d-name">结构化提示词</span><span class="d-sub">保留 {{变量}}</span></button>
+        <button class="d-card" data-dact="todo"><span class="d-name">提炼 Todo → 提醒事项</span><span class="d-sub">EventKit 双向</span></button>
+        <button class="d-card" data-dact="compact"><span class="d-name">压缩为单行</span><span class="d-sub">本地零延迟</span></button>
+        <button class="d-card" data-dact="redact"><span class="d-name">密钥脱敏</span><span class="d-sub">拦截 sk- / Bearer</span></button>
+      </div>
+      <div class="side-label" style="padding:4px 2px 0">派发给外部 Agent（直连）</div>
+      <div class="dispatch-grid">
+        <button class="d-card" data-ext="Claude Code"><span class="d-name"><span class="dot-ok"></span>Claude Code</span><span class="d-sub">MCP 41 工具</span></button>
+        <button class="d-card" data-ext="Cursor"><span class="d-name"><span class="dot-ok"></span>Cursor</span><span class="d-sub">DeepLink</span></button>
+        <button class="d-card" data-ext="Codex CLI"><span class="d-name"><span class="dot-ok"></span>Codex CLI</span><span class="d-sub">stdin 单次</span></button>
+        <button class="d-card" data-ext="Apple 备忘录"><span class="d-name">Apple 备忘录</span><span class="d-sub">按需归档</span></button>
+      </div>
+      ${state.dispatchResult ? `
+        <div class="md-inline-diff">
+          <div style="font:600 10px var(--font-mono);color:var(--blue)">${state.dispatchResult.head}</div>
+          <div class="md-p" style="font-size:12px">${esc(state.dispatchResult.body)}</div>
+          <div style="display:flex;gap:6px">
+            <button class="btn primary" id="drPaste">回贴 ⌘↵</button>
+            <button class="btn" id="drSave">存为随记</button>
+          </div>
+        </div>` : ""}
+    `;
+    body.querySelectorAll("[data-dact]").forEach((b) => b.onclick = () => {
+      const k = b.dataset.dact;
+      if (k === "todo") state.dispatchResult = { head: "已提炼 TODO · 可直写提醒事项", body: c.diffAfter };
+      else if (k === "redact") state.dispatchResult = { head: "脱敏结果", body: c.content.replace(/sk-[A-Za-z0-9-]+/, "[REDACTED:sk]") };
+      else if (k === "compact") state.dispatchResult = { head: "单行紧凑", body: c.content.replace(/\s+/g, " ").trim() };
+      else state.dispatchResult = { head: "结构化结果 · 变量完整", body: c.diffAfter };
+      renderCompanion();
+    });
+    body.querySelectorAll("[data-ext]").forEach((b) => b.onclick = () => {
+      state.dispatchResult = { head: `已派发 → ${b.dataset.ext}`, body: `已传递 ${c.content.length} 字符上下文（无闲聊、单次执行）。` };
+      toast(`已连接并派发至 ${b.dataset.ext}`);
+      renderCompanion();
+    });
+    if ($("drPaste")) $("drPaste").onclick = () => toast("已回贴原光标处");
+    if ($("drSave")) $("drSave").onclick = () => toast("已存入随记并永久收藏");
+  }
+}
+
+function renderNotes() {
+  const left = NOTES.reduce((a, n) => a + n.todos.filter((t) => !t.done).length, 0);
+  $("todoLeftCount").textContent = left;
+  const shown = NOTES.filter((n) => state.noteFilter === "all" ? true : state.noteFilter === "todo" ? n.todos.length > 0 : n.cat === "prompt");
+  $("notesMid").innerHTML = shown.map((n) => `
+    <div class="note-card ${n.id === state.noteId ? "active" : ""}" data-nid="${n.id}">
+      <div class="note-title">${esc(n.title)}</div>
+      <div class="note-preview">${esc(n.preview)}</div>
+      <div class="note-meta">${n.updated}${n.syncedNotes ? " · 已同步备忘录" : ""}</div>
+    </div>`).join("");
+  $("notesMid").querySelectorAll(".note-card").forEach((el) => el.onclick = () => { state.noteId = el.dataset.nid; renderNotes(); });
+  const cur = NOTES.find((n) => n.id === state.noteId) || NOTES[0];
+  $("notesEditor").innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+      <div class="note-h1">${esc(cur.title)}</div>
+      <div style="display:flex;gap:6px">
+        <button class="btn" id="syncToAppleNote">${cur.syncedNotes ? "更新到备忘录" : "同步 Apple 备忘录"}</button>
+        <button class="btn blue" id="noteDispatch">派发 Agent</button>
+      </div>
+    </div>
+    <div style="font-size:11.5px;color:var(--ink-3)">${cur.updated} · Markdown 单一事实源 · 永久保护</div>
+    <div class="soft-card" style="font-size:13px;line-height:1.78">${hl(cur.body)}</div>
+    ${cur.todos.length ? `<div style="display:flex;flex-direction:column;gap:6px">
+      <div class="side-label" style="padding-left:0">待办清单 · 双向同步 Apple 提醒事项 (EventKit)</div>
+      ${cur.todos.map((t, i) => `
+        <div class="todo-row ${t.done ? "done" : ""}" data-ti="${i}">
+          <div class="todo-left"><span class="todo-check">✓</span><span>${esc(t.text)}</span></div>
+          <span class="sync-pill">${t.synced ? "已同步 iCloud" : "仅本地"}</span>
+        </div>`).join("")}
+    </div>` : ""}`;
+  $("syncToAppleNote").onclick = () => { cur.syncedNotes = true; renderNotes(); toast("已写入 Apple 备忘录「ClipForge」文件夹"); };
+  $("noteDispatch").onclick = () => toast("已派发至 Claude Code（MCP）");
+  $("notesEditor").querySelectorAll(".todo-row").forEach((el) => el.onclick = () => {
+    const item = cur.todos[+el.dataset.ti]; item.done = !item.done; item.synced = true; renderNotes();
+    toast(item.done ? "已勾销并同步至 Apple 提醒事项" : "已恢复未完成并同步");
+  });
+}
+
+function renderPrefs() {
+  const b = $("prefsBody");
+  document.querySelectorAll("[data-ptab]").forEach((x) => x.classList.toggle("active", x.dataset.ptab === state.prefTab));
+  if (state.prefTab === "gateway") {
+    b.innerHTML = `
+      <div><div class="prefs-title">网关与模型中心</div><div class="prefs-sub">API Key 直存 macOS Keychain，磁盘零明文；单次动作支持低延迟路由与超时降级。</div></div>
+      <div class="metric-row">
+        <div class="metric-box"><div class="metric-val">190 ms</div><div class="metric-lbl">主力网关 TTFT</div></div>
+        <div class="metric-box"><div class="metric-val">14.2k</div><div class="metric-lbl">近 7 天 Tokens</div></div>
+        <div class="metric-box"><div class="metric-val">$0.08</div><div class="metric-lbl">预估成本</div></div>
+      </div>
+      <div class="gw-grid">
+        ${state.gateways.map((gw) => `<div class="gw-card">
+          <div class="gw-top"><strong><span class="dot-ok"></span>${esc(gw.name)}</strong>${gw.def ? `<span class="ref-badge">默认</span>` : `<button class="btn ghost" data-def="${gw.id}">设为默认</button>`}</div>
+          <div class="g-desc">${esc(gw.model)} · ${gw.key ? "Keychain 已托管" : "本地免 Key"}</div>
+          <div style="display:flex;justify-content:space-between;align-items:center"><span class="mb-meta">${gw.ms}</span><button class="btn" data-ping="${gw.id}">一键测速</button></div>
+        </div>`).join("")}
+        <div class="gw-card" style="justify-content:center;align-items:center;background:var(--well);box-shadow:none;cursor:pointer" id="addGw"><span style="font:500 12.5px var(--font-sans);color:var(--ink-2)">+ 添加兼容网关</span></div>
+      </div>`;
+    b.querySelectorAll("[data-ping]").forEach((btn) => btn.onclick = () => {
+      const gw = state.gateways.find((x) => x.id === btn.dataset.ping); gw.ms = "测速中…"; renderPrefs();
+      setTimeout(() => { gw.ms = (gw.id === "ol" ? 31 : 178 + Math.floor(Math.random() * 120)) + " ms"; renderPrefs(); toast(`${gw.name} 测速完成`); }, 400);
+    });
+    b.querySelectorAll("[data-def]").forEach((btn) => btn.onclick = () => { state.gateways.forEach((x) => x.def = x.id === btn.dataset.def); renderPrefs(); toast("已切换默认网关"); });
+    $("addGw").onclick = () => { const n = prompt("网关名称"); if (n?.trim()) { state.gateways.push({ id: "g" + Date.now(), name: n.trim(), model: "custom", url: "https://", def: false, key: true, ms: "未测速" }); renderPrefs(); } };
+  } else if (state.prefTab === "sync") {
+    b.innerHTML = `
+      <div><div class="prefs-title">Apple 提醒事项与备忘录</div><div class="prefs-sub">Todo 走官方 EventKit 双向实时同步；长文案按需同步至备忘录专属文件夹。</div></div>
+      <div class="group-card">
+        <div class="group-row"><div><div class="g-title">双向同步 Apple 提醒事项</div><div class="g-desc">专属列表：ClipForge · iCloud 全设备实时同步</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+        <div class="group-row"><div><div class="g-title">一键归档到 Apple 备忘录</div><div class="g-desc">专属文件夹：ClipForge · 记录 ID 幂等更新不重复</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+        <div class="group-row"><div><div class="g-title">自动化权限状态</div><div class="g-desc">EventKit ✓ 已授权 · Notes Automation ✓ 已授权</div></div><span class="sync-pill">READY</span></div>
+      </div>`;
+  } else if (state.prefTab === "agents") {
+    b.innerHTML = `
+      <div><div class="prefs-title">外部 Agent 直连</div><div class="prefs-sub">工具只负责感知、整理与派发，不内嵌冗长对话框。</div></div>
+      <div class="group-card">
+        <div class="group-row"><div><div class="g-title"><span class="dot-ok"></span>Claude Code</div><div class="g-desc">本地 MCP stdio（41 工具）</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+        <div class="group-row"><div><div class="g-title"><span class="dot-ok"></span>Cursor</div><div class="g-desc">DeepLink 直传条目与预设</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+        <div class="group-row"><div><div class="g-title"><span class="dot-ok"></span>Codex CLI</div><div class="g-desc">stdin 单次非交互派发</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+      </div>`;
+  } else if (state.prefTab === "groups") {
+    b.innerHTML = `
+      <div><div class="prefs-title">分组与自动规则</div><div class="prefs-sub">主面板支持拖拽归组与双击改名；解散分组不会删除条目。</div></div>
+      <div class="group-card">${GROUPS.map((g) => `<div class="group-row"><div><div class="g-title">${esc(g.name)}</div><div class="g-desc">${esc(g.rule)}</div></div><button class="btn" onclick="toast('已编辑规则')">编辑</button></div>`).join("")}</div>`;
+  } else if (state.prefTab === "appearance") {
+    b.innerHTML = `
+      <div><div class="prefs-title">外观与材质</div><div class="prefs-sub">柔和雾白玻璃与无硬边框层次。</div></div>
+      <div class="group-card">
+        <div class="group-row"><div><div class="g-title">深浅外观</div><div class="g-desc">默认浅色，可跟随系统</div></div><button class="btn" id="pTheme">${state.dark ? "切回浅色" : "切到深色"}</button></div>
+        <div class="group-row"><div><div class="g-title">玻璃模糊强度</div><div class="g-desc">${state.blurPx}px</div></div><input type="range" min="16" max="64" value="${state.blurPx}" id="pBlur" /></div>
+      </div>`;
+    $("pTheme").onclick = () => { state.dark = !state.dark; document.body.className = state.dark ? "dark" : "light"; renderPrefs(); syncDock(); };
+    $("pBlur").oninput = (e) => { state.blurPx = +e.target.value; document.documentElement.style.setProperty("--glass-blur", state.blurPx + "px"); };
+  } else {
+    b.innerHTML = `
+      <div><div class="prefs-title">通用与热键</div><div class="prefs-sub">单/双击修饰键快唤与本地每日自动备份。</div></div>
+      <div class="group-card">
+        <div class="group-row"><div><div class="g-title">全局唤起</div><div class="g-desc">支持双击 Right ⌥</div></div><span class="key">Right ⌥ ×2</span></div>
+        <div class="group-row"><div><div class="g-title">敏感 Key 自动拦截</div><div class="g-desc">派发外部 Agent 前提示脱敏</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+        <div class="group-row"><div><div class="g-title">永久收藏保护</div><div class="g-desc">过期清理与解散分组永不删收藏</div></div><button class="toggle on" onclick="this.classList.toggle('on')"></button></div>
+      </div>`;
+  }
+}
+
+function switchView(v) {
+  state.view = v;
+  ["quick", "notes", "prefs"].forEach((id) => $("view-" + id).classList.toggle("active", id === v));
+  document.querySelectorAll("[data-top]").forEach((b) => b.classList.toggle("active", b.dataset.top === v));
+  if (v === "notes") renderNotes();
+  if (v === "prefs") renderPrefs();
+  if (v === "quick") setTimeout(updateFilterThumb, 30);
+}
+function syncDock() {
+  const key = state.view === "quick" ? `quick-${state.compMode}` : state.view;
+  document.querySelectorAll(".dock-btn[data-scene]").forEach((b) => b.classList.toggle("active", b.dataset.scene === key));
+  $("flipBtn").classList.toggle("active", state.flipped);
+  $("pinRefBtn").classList.toggle("active", state.pinnedRef);
+  $("themeBtn").textContent = state.dark ? "浅色" : "深色";
+}
+function render() { renderGroups(); renderList(); renderCompanion(); syncDock(); }
+
+$("searchInput").oninput = (e) => { state.query = e.target.value; renderList(); };
+document.querySelectorAll("#compTabs .soft-tab").forEach((b) => b.onclick = () => { state.compMode = b.dataset.cmode; renderCompanion(); syncDock(); });
+$("compCloseBtn").onclick = () => { state.compOpen = false; renderCompanion(); syncDock(); };
+$("compCopyBtn").onclick = () => toast("已复制 ⌘C");
+document.querySelectorAll("[data-top]").forEach((b) => b.onclick = () => { switchView(b.dataset.top); syncDock(); });
+document.querySelectorAll("[data-nfilt]").forEach((b) => b.onclick = () => { state.noteFilter = b.dataset.nfilt; document.querySelectorAll("[data-nfilt]").forEach((x) => x.classList.toggle("active", x === b)); renderNotes(); });
+document.querySelectorAll("[data-ptab]").forEach((b) => b.onclick = () => { state.prefTab = b.dataset.ptab; renderPrefs(); });
+document.querySelectorAll(".dock-btn[data-scene]").forEach((b) => b.onclick = () => {
+  const s = b.dataset.scene;
+  if (s.startsWith("quick-")) { switchView("quick"); state.compOpen = true; state.compMode = s.replace("quick-", ""); if (state.compMode === "edit") state.showInlineDiff = true; render(); }
+  else { switchView(s); syncDock(); }
+});
+$("pinRefBtn").onclick = () => { state.pinnedRef = !state.pinnedRef; state.compOpen = true; renderCompanion(); syncDock(); };
+$("flipBtn").onclick = () => { state.flipped = !state.flipped; renderCompanion(); syncDock(); };
+$("themeBtn").onclick = () => { state.dark = !state.dark; document.body.className = state.dark ? "dark" : "light"; syncDock(); if (state.view === "prefs") renderPrefs(); };
+
+window.addEventListener("keydown", (e) => {
+  const inInput = ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
+  if (state.view === "quick" && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    e.preventDefault();
+    const list = filteredClips(), i = list.findIndex((c) => c.id === state.selectedId);
+    const n = list[(i + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length];
+    if (n) { state.selectedId = n.id; state.showInlineDiff = false; state.dispatchResult = null; renderList(); renderCompanion(); }
+    return;
+  }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); switchView("quick"); state.compOpen = true; state.compMode = "dispatch"; render(); return; }
+  if ((e.metaKey || e.ctrlKey) && e.key === ",") { e.preventDefault(); switchView("prefs"); syncDock(); return; }
+  if (!inInput && e.key === "Escape") { if (state.showInlineDiff) { state.showInlineDiff = false; renderCompanion(); return; } if (state.view !== "quick") { switchView("quick"); syncDock(); return; } if (state.compOpen) { state.compOpen = false; renderCompanion(); syncDock(); } }
+});
+
+render();
+window.addEventListener("resize", updateFilterThumb);
+</script>
+</body>
+</html>

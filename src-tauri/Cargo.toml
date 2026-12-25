@@ -39,8 +39,13 @@ rquickjs = { version = "=0.14.0", features = ["loader", "futures", "classes", "p
 # 用 futures::executor::block_on 在 apply 单次 poll 内同步收敛（两库均已在依赖树中）。
 tokio = { version = "1", default-features = false, features = ["rt"] }
 # ocr 域：本地视觉端点 HTTP 调用（reqwest 已由 tauri-plugin-updater 引入依赖树，零新增编译面）
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream"] }
 futures = "0.3"
+# prompt_optimizer 域：OpenAI 兼容 SSE 流式解析、结构化行级 diff、流式请求秒级取消；
+# 均为轻量依赖，不引入 rig-core / uniffi（uniffi 留待原生 SwiftUI 阶段接入）。
+eventsource-stream = "0.2"
+similar = "2"
+tokio-util = "0.7"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"

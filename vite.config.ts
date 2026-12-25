@@ -17,6 +17,7 @@ export default defineConfig(async () => ({
     rollupOptions: {
       input: {
         devPasteTarget: fileURLToPath(new URL("./dev-paste-target.html", import.meta.url)),
+        detail: fileURLToPath(new URL("./detail.html", import.meta.url)),
         main: fileURLToPath(new URL("./index.html", import.meta.url)),
         onboarding: fileURLToPath(new URL("./onboarding.html", import.meta.url)),
         preview: fileURLToPath(new URL("./preview.html", import.meta.url)),

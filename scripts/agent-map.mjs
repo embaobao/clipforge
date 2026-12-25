@@ -59,6 +59,7 @@ const DOC_STATUS = new Map([
   ["docs/INTERACTION_SPEC.md", ["交互契约", "列表、详情与键盘交互约定"]],
   ["docs/INTRODUCTION.md", ["产品介绍", "面向新用户的产品定位说明"]],
   ["docs/MCP_QUICK_START.md", ["使用文档", "MCP 接入与工具调用示例"]],
+  ["docs/PROMPT_OPTIMIZER_CONTRACT.md", ["契约", "提示词优化 Rust 内核命令、流式事件 Schema 与 SwiftUI 迁移映射"]],
   ["docs/PROPOSAL_ROADMAP.md", ["提案索引", "提案状态与历史滚动记录；含已失效历史节"]],
   ["docs/prototypes/clipforge-next-major.html", ["视觉原型", "clipforge-next-major 5 label / 16 场景交互原型"]],
   ["docs/RELEASE.md", ["发布文档", "发布流程与产物说明"]],

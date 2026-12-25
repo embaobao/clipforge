@@ -12,6 +12,8 @@ use tauri_nspanel::ManagerExt;
 
 mod position;
 
+pub(crate) mod detail;
+
 // position 层为模块私有；以下 re-export 供 lib.rs 的粘贴/事件链路直接调用，
 // 平移后调用点（paste 路径、on_window_event 失焦自愈）无需改名。
 #[cfg(target_os = "macos")]

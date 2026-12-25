@@ -237,8 +237,34 @@ export function navigateWorkspaceList() {
   return workspaceRouter.navigate({ to: "/" });
 }
 
-export function navigateWorkspaceDetail(clipId: string) {
+export function openDetailWindowOrFallback(
+  clipId: string,
+  contextItems: Array<{ id: string; title: string; payloadKind: string }> = [],
+  openOptimizer = false,
+): Promise<unknown> {
+  const hasTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  if (!hasTauri) {
+    return navigateWorkspaceDetail(clipId);
+  }
+  return invoke("open_detail_window", {
+    clipId,
+    contextItems,
+    openOptimizer,
+  }).catch(() => navigateWorkspaceDetail(clipId));
+}
+
+export function navigateWorkspaceDetail(clipId: string): Promise<void> {
   useWorkspaceStore.getState().setDetailRoute(clipId);
+  const hasTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  if (hasTauri) {
+    return invoke("open_detail_window", {
+      clipId,
+      contextItems: [],
+      openOptimizer: false,
+    })
+      .then(() => undefined)
+      .catch(() => workspaceRouter.navigate({ to: "/clip/$clipId", params: { clipId } }));
+  }
   return workspaceRouter.navigate({ to: "/clip/$clipId", params: { clipId } });
 }
 

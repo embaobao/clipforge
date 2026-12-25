@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@omp'
 created_date: '2026-12-09 03:43'
-updated_date: '2026-12-25 05:24'
+updated_date: '2026-12-25 06:10'
 labels:
   - next-major
   - editor
@@ -46,4 +46,6 @@ ordinal: 15000
 2026-12-24：已独立立项并提权为第一优先，见 openspec/changes/detail-workspace-and-prompt-core/（proposal/design/specs/tasks）。阶段 1 聚焦详情页 LRU 缓存、巨石拆壳、独立 detail 分包轻量三方库（CodeMirror 6 / streamdown / shiki/core / @git-diff-view/react）与独立宽窗，待放行后优先派工 omp；阶段 2 下沉纯 Rust prompt_optimizer 共享内核（similar / tokio-util / eventsource-stream + reqwest 0.13），阶段 3 通过 uniffi 迁移 macOS 原生 SwiftUI 薄壳。
 
 2026-12-25 Wave 1 验收通过：omp（auto/deepseek-v4.1-flash max）完成 S1–S3（20m1s 到时退出前已全部落盘，仅余临时文件 scripts/tmp-detail-smoke.tsx 已移入废纸篓）。ClipDetailWorkspace.tsx 492→229 行，DetailPreview.tsx 490→6 行（纯 re-export），main chunk 维持 637.66kB 零泄漏；build:web、test:unit（含新增 verify-detail-cache.mjs）、test:boundaries、verify:motion、agent-map、check-index 全绿。备注：异步 chunk draft-diff-view(1.1MB) 内含 highlight.js、WorkspaceCrumb(987kB/gzip 79kB) 含 mermaid 引用，可在后续 Wave 2 视需要做进一步瘦身。
+
+2026-12-25 Wave 2 集成完成：并行派发 3 路 omp glm-5.4 max（Worker C 一次完成通过 tsc+单测；Worker A 完成 S4 独立 detail 宽窗全部 6 文件；Worker B 完成 Cargo.toml/Cargo.lock 及 presets/guard/diff/mod），协调者补齐 stream/runner/commands/tests/PROMPT_OPTIMIZER_CONTRACT.md、修复 3 处语法笔误与 guard 占位符重复包裹、接线 lib.rs 与 DetailWindowApp.tsx 提示词抽屉（⌘⇧O + 三出口）、同步 BUSINESS_INDEX 与 AGENT_MAP。main chunk 由 637.66kB 降至 506.52kB（gzip 203.34kB），build:web/test:unit/test:boundaries/verify:motion/openspec strict 全部 exit 0；S4.4 尚余实机 pnpm test:perf-panel 与 GUI 走查未跑。
 <!-- SECTION:NOTES:END -->
