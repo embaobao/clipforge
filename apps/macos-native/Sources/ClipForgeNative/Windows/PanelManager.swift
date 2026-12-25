@@ -239,6 +239,8 @@ final class PanelManager: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         // 每次唤起默认只开主列表；仅悬浮参考时保留详情。
         model.collapseCompanionForNextShow()
+        // 每次打开主面板都重置到第 1 页第 1 条并清空多选，悬浮参考窗不受影响。
+        model.resetForMainShow()
         let target = targetMainFrame()
         if main.frame.size != DesignTokens.mainSize {
             main.setFrame(target, display: false)

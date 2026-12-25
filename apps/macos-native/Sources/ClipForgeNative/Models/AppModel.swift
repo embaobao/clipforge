@@ -331,14 +331,30 @@ final class AppModel: ObservableObject {
         onClipSwitch?(id)
     }
 
-    /// 键盘 ↑ / ↓ 循环切条（按当前过滤结果）。
+    /// 键盘 ↑ / ↓ 切条；在页末继续向下 / 页首继续向上时自动翻页并锚定新页第 1 条。
     func moveSelection(_ delta: Int) {
         if !selectedClipIDs.isEmpty { clearSelection() }
         let list = filteredClips
         guard !list.isEmpty else { return }
         let current = list.firstIndex(where: { $0.id == selectedClipID }) ?? (delta > 0 ? -1 : 0)
-        let next = list[(current + delta + list.count * 2) % list.count]
-        selectClip(next.id, openCompanion: false)
+        let target = current + delta
+        if target >= list.count {
+            if currentPage + 1 < totalPages {
+                nextPage()
+            } else {
+                selectClip(list[0].id, openCompanion: false)
+            }
+            return
+        }
+        if target < 0 {
+            if currentPage > 0 {
+                prevPage()
+            } else {
+                selectClip(list[list.count - 1].id, openCompanion: false)
+            }
+            return
+        }
+        selectClip(list[target].id, openCompanion: false)
     }
 
     // MARK: - Companion / 预览 / 字段

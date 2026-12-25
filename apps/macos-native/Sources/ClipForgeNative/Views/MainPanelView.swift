@@ -7,6 +7,8 @@ struct MainPanelView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var searchFocused: Bool
+    @State private var wheelPageTask: DispatchWorkItem?
+    @State private var isAtBottom = false
 
     var body: some View {
         let items = model.filteredClips
@@ -57,6 +59,7 @@ struct MainPanelView: View {
                 }
             }
         }
+        .onDisappear { wheelPageTask?.cancel() }
     }
 
     // MARK: - 搜索槽（放大镜 + 搜索框 + 设置 / 速查）
@@ -176,46 +179,111 @@ struct MainPanelView: View {
             if items.isEmpty {
                 emptyState
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView(.vertical, showsIndicators: false) {
-                        LazyVStack(spacing: 2) {
-                            ForEach(Array(items.enumerated()), id: \.element.id) { index, clip in
-                                ClipRowView(
-                                    clip: clip,
-                                    isActive: clip.id == model.selectedClipID,
-                                    shortcutNumber: index < 9 ? index + 1 : nil,
-                                    showsPriorityHint: model.isGlobalSearch
-                                        && model.hasPriorityFilter
-                                        && !model.isClipInPriorityGroup(clip),
-                                    onTap: { handleRowTap(clip) },
-                                    onPreview: {
-                                        model.clearSelection()
-                                        model.openPreview(clipID: clip.id)
-                                    },
-                                    onToggleFavorite: { model.toggleFavorite(clipID: clip.id) },
-                                    onCopy: { model.copyClipAndToast(clip) },
-                                    onDelete: { _ = model.deleteClip(clip.id) },
-                                    onPastePlainText: { model.requestPasteClip(clip, plainText: true) },
-                                    isMultiSelected: model.selectedClipIDs.contains(clip.id),
-                                    density: model.listDensity
-                                )
-                                .id(clip.id)
+                GeometryReader { geo in
+                    ScrollViewReader { proxy in
+                        ScrollView(.vertical, showsIndicators: false) {
+                            LazyVStack(spacing: 2) {
+                                ForEach(Array(items.enumerated()), id: \.element.id) { index, clip in
+                                    ClipRowView(
+                                        clip: clip,
+                                        isActive: clip.id == model.selectedClipID,
+                                        shortcutNumber: index < 9 ? index + 1 : nil,
+                                        showsPriorityHint: model.isGlobalSearch
+                                            && model.hasPriorityFilter
+                                            && !model.isClipInPriorityGroup(clip),
+                                        onTap: { handleRowTap(clip) },
+                                        onPreview: {
+                                            model.clearSelection()
+                                            model.openPreview(clipID: clip.id)
+                                        },
+                                        onToggleFavorite: { model.toggleFavorite(clipID: clip.id) },
+                                        onCopy: { model.copyClipAndToast(clip) },
+                                        onDelete: { _ = model.deleteClip(clip.id) },
+                                        onPastePlainText: { model.requestPasteClip(clip, plainText: true) },
+                                        isMultiSelected: model.selectedClipIDs.contains(clip.id),
+                                        density: model.listDensity
+                                    )
+                                    .id(clip.id)
+                                }
+                            }
+                            .padding(.top, 4)
+                            .padding(.horizontal, 8)
+                            .padding(.bottom, 8)
+                            // 触底哨兵：滚到底部停留 220ms 才触发翻页，避免快速滚动误跳。
+                            Color.clear
+                                .frame(height: 1)
+                                .background {
+                                    GeometryReader { inner in
+                                        Color.clear.preference(
+                                            key: ClipBottomOffsetKey.self,
+                                            value: inner.frame(in: .named("cfClipScroll")).maxY
+                                        )
+                                    }
+                                }
+                        }
+                        .coordinateSpace(name: "cfClipScroll")
+                        .onPreferenceChange(ClipBottomOffsetKey.self) { bottom in
+                            handleBottomOffset(bottom, viewport: geo.size.height, items: items)
+                        }
+                        .onChange(of: model.selectedClipID) { _, newValue in
+                            guard let newValue else { return }
+                            if newValue == model.filteredClips.first?.id {
+                                proxy.scrollTo(newValue, anchor: .top)
+                            } else {
+                                withAnimation(reduceMotion ? nil : DesignTokens.easeFast) {
+                                    proxy.scrollTo(newValue)
+                                }
                             }
                         }
-                        .padding(.top, 4)
-                        .padding(.horizontal, 8)
-                        .padding(.bottom, 8)
-                    }
-                    .onChange(of: model.selectedClipID) { _, newValue in
-                        guard let newValue else { return }
-                        withAnimation(reduceMotion ? nil : DesignTokens.easeFast) {
-                            proxy.scrollTo(newValue)
+                        .onChange(of: model.currentPage) { _, _ in
+                            cancelWheelPageTask()
+                            scrollToPageTop(proxy)
+                        }
+                        .onReceive(NotificationCenter.default.publisher(for: .cfScrollToTop)) { _ in
+                            scrollToPageTop(proxy)
                         }
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// 滚动到当前页首项并置顶（无动画，避免翻页跳动）。
+    private func scrollToPageTop(_ proxy: ScrollViewProxy) {
+        guard let first = model.filteredClips.first?.id else { return }
+        proxy.scrollTo(first, anchor: .top)
+    }
+
+    /// 列表触底检测：仅在满页且还有下一页时，停留 220ms 后翻页并锚定新页第 1 条。
+    private func handleBottomOffset(_ bottom: CGFloat, viewport: CGFloat, items: [ClipItem]) {
+        guard items.count == model.pageSize,
+              model.currentPage + 1 < model.totalPages,
+              viewport > 0 else {
+            cancelWheelPageTask()
+            return
+        }
+        guard bottom > 0 && bottom <= viewport + 2 else {
+            cancelWheelPageTask()
+            return
+        }
+        guard !isAtBottom else { return }
+        isAtBottom = true
+        wheelPageTask?.cancel()
+        let task = DispatchWorkItem { [model] in
+            wheelPageTask = nil
+            guard model.currentPage + 1 < model.totalPages else { return }
+            model.nextPage()
+        }
+        wheelPageTask = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: task)
+    }
+
+    /// 取消触底翻页并解除锁定（离底 / 翻页后调用）。
+    private func cancelWheelPageTask() {
+        wheelPageTask?.cancel()
+        wheelPageTask = nil
+        isAtBottom = false
     }
 
     /// 行点击：⌘Click 切换多选、⇧Click 从锚点扩展区间，普通点击退出多选并选中单条。
@@ -270,15 +338,12 @@ struct MainPanelView: View {
             Text("\(model.totalClips) 条")
                 .font(.cfSans(10.5))
                 .foregroundStyle(CFColor.ink3)
-            Spacer(minLength: 6)
-            PagerControl(
-                page: model.currentPage + 1,
-                totalPages: model.totalPages,
-                canPrev: model.currentPage > 0,
-                canNext: model.currentPage + 1 < model.totalPages,
-                onPrev: { model.prevPage() },
-                onNext: { model.nextPage() }
-            )
+            if model.currentPage > 0 {
+                Text("第 \(model.currentPage + 1) 页")
+                    .font(.cfMono(10))
+                    .foregroundStyle(CFColor.ink3.opacity(0.75))
+                    .padding(.leading, 6)
+            }
             Spacer(minLength: 6)
             HStack(spacing: 10) {
                 FooterHint(keys: "↵", label: "粘贴")
@@ -330,43 +395,11 @@ private struct FooterHint: View {
     }
 }
 
-/// 极简翻页控件：`‹ 1 / 27 ›`，边界置灰不可点。
-private struct PagerControl: View {
-    let page: Int
-    let totalPages: Int
-    let canPrev: Bool
-    let canNext: Bool
-    let onPrev: () -> Void
-    let onNext: () -> Void
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Button(action: onPrev) {
-                Text("‹")
-                    .font(.cfSans(15, .medium))
-                    .foregroundStyle(canPrev ? CFColor.ink2 : CFColor.ink3.opacity(0.4))
-                    .frame(width: 18, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(NoChromeButtonStyle())
-            .disabled(!canPrev)
-            .help("上一页 PgUp / ←")
-            Text("\(page) / \(totalPages)")
-                .font(.cfMono(10.5, .medium))
-                .foregroundStyle(CFColor.ink2)
-                .lineLimit(1)
-                .fixedSize()
-            Button(action: onNext) {
-                Text("›")
-                    .font(.cfSans(15, .medium))
-                    .foregroundStyle(canNext ? CFColor.ink2 : CFColor.ink3.opacity(0.4))
-                    .frame(width: 18, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(NoChromeButtonStyle())
-            .disabled(!canNext)
-            .help("下一页 PgDn / →")
-        }
+/// 列表底部偏移 preference：判断滚动容器是否真正触底。
+private struct ClipBottomOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }
 

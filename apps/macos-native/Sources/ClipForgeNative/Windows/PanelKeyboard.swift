@@ -397,17 +397,11 @@ extension PanelManager {
         // 多行 MD 编辑器 / 行内分组输入：其余按键交还原生文本框
         if isMultiLineEditor { return event }
 
-        // PgUp / PgDn：上一页 / 下一页（覆盖全库全部条目）
-        if !command && !option && !control && !shift && (keyCode == 116 || keyCode == 121) {
-            if keyCode == 116 { model.prevPage() } else { model.nextPage() }
-            return nil
-        }
-
-        // ⌃← / ⌃→：上一页 / 下一页
-        if control && !command && !option && !shift && (keyCode == 123 || keyCode == 124) {
-            if keyCode == 123 { model.prevPage() } else { model.nextPage() }
-            return nil
-        }
+        // PgUp / PgDn、⌃↑↓、⌥↑↓、⌘↑↓、⌃←→ 与无搜索词 ←→ 翻页
+        if handlePagingKey(
+            keyCode: keyCode, window: window,
+            command: command, shift: shift, option: option, control: control
+        ) { return nil }
 
         if handleShiftArrowMultiSelect(keyCode: keyCode, shift: shift, command: command, option: option, control: control) { return nil }
 
@@ -421,18 +415,6 @@ extension PanelManager {
         if keyCode == 48 && !command && !option && !control {
             model.cycleGroupFilter(step: shift ? -1 : 1)
             return nil
-        }
-
-        // Companion 内 ← / →：三态切换；Companion 关闭且无搜索词时 ← / → 翻页
-        if !command && !option && !control && (keyCode == 123 || keyCode == 124) {
-            if window === companionPanel {
-                model.cycleCompanionMode(keyCode == 124 ? 1 : -1)
-                return nil
-            }
-            if window === mainPanel && !model.companionOpen && model.query.isEmpty {
-                if keyCode == 123 { model.prevPage() } else { model.nextPage() }
-                return nil
-            }
         }
 
         // Space：搜索框已有文字时输入空格，空时开关预览

@@ -225,6 +225,8 @@ enum FocusSearchRequest {
 
 extension Notification.Name {
     static let cfFocusSearchRequest = Notification.Name("dev.clipforge.focusSearch")
+    /// 翻页 / 主面板唤起后请求列表滚动回顶部首项。
+    static let cfScrollToTop = Notification.Name("dev.clipforge.scrollToTop")
     static let cfSaveNoteEditor = Notification.Name("dev.clipforge.saveNoteEditor")
     static let cfExitNoteEditor = Notification.Name("dev.clipforge.exitNoteEditor")
     static let cfBeginNoteEditing = Notification.Name("dev.clipforge.beginNoteEditing")

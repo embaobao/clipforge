@@ -92,6 +92,61 @@ final class PagingAndShortcutTests: XCTestCase {
         XCTAssertEqual(model.currentPage, 0)
     }
 
+    // MARK: - 主面板唤起重置与边界连续翻页
+
+    func testResetForMainShowAnchorsFirstClipAndClearsMultiSelect() {
+        let clips = (1...45).map { makeClip(String(format: "c%02d", $0)) }
+        let model = AppModel(core: InMemoryCoreStore(clips: clips, groups: []))
+        model.nextPage()
+        model.toggleSelection(id: "c22")
+        model.selectClip("c25", openCompanion: false)
+        XCTAssertEqual(model.currentPage, 1)
+        XCTAssertFalse(model.selectedClipIDs.isEmpty)
+
+        model.resetForMainShow()
+        XCTAssertEqual(model.currentPage, 0)
+        XCTAssertEqual(model.selectedClipID, "c01")
+        XCTAssertTrue(model.selectedClipIDs.isEmpty)
+        XCTAssertNil(model.lastSelectionAnchorID)
+
+        model.selectClip("c05", openCompanion: false)
+        model.resetForMainShow()
+        XCTAssertEqual(model.currentPage, 0)
+        XCTAssertEqual(model.selectedClipID, "c01")
+    }
+
+    func testMoveSelectionAtPageEndPagesForwardAndAnchorsFirst() {
+        let clips = (1...45).map { makeClip(String(format: "c%02d", $0)) }
+        let model = AppModel(core: InMemoryCoreStore(clips: clips, groups: []))
+        model.selectClip("c20", openCompanion: false)
+
+        model.moveSelection(1)
+        XCTAssertEqual(model.currentPage, 1)
+        XCTAssertEqual(model.selectedClipID, "c21")
+        XCTAssertEqual(model.clipForShortcutNumber("1")?.id, "c21")
+        XCTAssertEqual(model.clipForShortcutNumber("9")?.id, "c29")
+
+        model.nextPage()
+        XCTAssertEqual(model.currentPage, 2)
+        XCTAssertEqual(model.selectedClipID, "c41")
+        XCTAssertEqual(model.clipForShortcutNumber("1")?.id, "c41")
+        XCTAssertEqual(model.clipForShortcutNumber("5")?.id, "c45")
+        XCTAssertNil(model.clipForShortcutNumber("6"))
+    }
+
+    func testMoveSelectionAtPageStartPagesBackAndAnchorsFirst() {
+        let clips = (1...45).map { makeClip(String(format: "c%02d", $0)) }
+        let model = AppModel(core: InMemoryCoreStore(clips: clips, groups: []))
+        model.goToPage(1)
+        XCTAssertEqual(model.currentPage, 1)
+        XCTAssertEqual(model.selectedClipID, "c21")
+
+        model.moveSelection(-1)
+        XCTAssertEqual(model.currentPage, 0)
+        XCTAssertEqual(model.selectedClipID, "c01")
+        XCTAssertEqual(model.clipForShortcutNumber("1")?.id, "c01")
+    }
+
     // MARK: - searchGeneration 与全局搜索不清空分组
 
     func testSearchGenerationAndGlobalSearchKeepsGroupFilter() {
