@@ -148,8 +148,17 @@ extension AppModel {
     /// 给条目追加一个标签。
     func addTag(_ tag: String, to clipID: String) {
         guard let clip = clips.first(where: { $0.id == clipID }) else { return }
-        setTags(clip.tags + [tag], clipID: clipID)
-        showToast("已打标 #\(tag)")
+        let clean = tag.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
+        guard !clean.isEmpty else { return }
+        guard !clip.tags.contains(where: { $0.caseInsensitiveCompare(clean) == .orderedSame }) else {
+            showToast("已打标 #\(clean)")
+            return
+        }
+        let old = clip.tags
+        setTags(old + [clean], clipID: clipID)
+        showToast("已打标 #\(clean)") { [weak self] in
+            self?.setTags(old, clipID: clipID)
+        }
     }
 
     // MARK: - 收藏 / 编辑 / 删除 / 回贴
@@ -166,12 +175,20 @@ extension AppModel {
         } else {
             core.setClipFavorite(clipID: clipID, favorite: favorite)
         }
+        syncPinnedSnapshotIfNeeded(clipID: clipID, favorite: favorite)
     }
 
     /// 正文持久化（`⌘S` 编辑保存 / 行内 Diff 共用）。
     func persistClipContent(clipID: String, content: String) {
+        let title = ClipStyle.firstLine(content)
+        let sensitive = ClipboardPrivacy.isSensitive(content)
         if nativeClipsMode {
-            if let index = nativeClips.firstIndex(where: { $0.id == clipID }) { nativeClips[index].content = content }
+            if let index = nativeClips.firstIndex(where: { $0.id == clipID }) {
+                nativeClips[index].content = content
+                nativeClips[index].title = title
+                nativeClips[index].fields = ClipStyle.extractFields(content: content, url: nativeClips[index].url)
+                nativeClips[index].isSensitive = sensitive
+            }
             let dbPath = RustCoreClient.defaultClipsDBPath
             DispatchQueue.global(qos: .utility).async {
                 _ = try? RustCoreClient.shared.clipsUpdateContent(dbPath: dbPath, id: clipID, content: content)
@@ -227,11 +244,70 @@ extension AppModel {
 
     /// 写剪贴板并标记自身写回，避免监听器把回贴记录成新条目。
     @discardableResult
-    func copyToPasteboardMarked(_ text: String) -> Bool {
+    func copyToPasteboardMarked(_ text: String, clipID: String? = nil) -> Bool {
         let ok = dispatcher.copyToPasteboard(text)
         clipboardWatcher?.markSelfWrite()
-        if ok { playFeedbackSound() }
+        if ok {
+            playFeedbackSound()
+            if let clipID { touchClipAfterCopy(clipID) }
+        }
         return ok
+    }
+
+    /// 按条目 ID 置顶并写回；适用于当前页内可见条目。
+    /// 注意：调用方必须先执行 `clipboardWatcher.markSelfWrite()`，避免自身写回被监听器重新采集。
+    func touchClipAfterCopy(_ clipID: String) {
+        guard let clip = clips.first(where: { $0.id == clipID }) else { return }
+        touchClipAfterCopy(clip)
+    }
+
+    /// 复制 / 回贴条目后立即置顶并写回 SQLite：`clipsUpsert` 按内容哈希去重并自增 `copy_count`。
+    /// 注意：调用方必须先执行 `clipboardWatcher.markSelfWrite()`，避免自身写回被监听器重新采集。
+    func touchClipAfterCopy(_ clip: ClipItem) {
+        if nativeClipsMode {
+            if let index = nativeClips.firstIndex(where: { $0.id == clip.id }) {
+                var item = nativeClips[index]
+                item.time = "刚刚"
+                nativeClips.remove(at: index)
+                nativeClips.insert(item, at: 0)
+                if nativeClips.count > pageSize {
+                    nativeClips = Array(nativeClips.prefix(pageSize))
+                }
+            }
+            bump()
+            let dbPath = RustCoreClient.defaultClipsDBPath
+            let content = clip.content
+            let appName = clip.app == "剪贴板" ? nil : clip.app
+            let kind = clip.kind
+            let url = clip.url
+            let tags = clip.tags
+            let isSensitive = clip.isSensitive
+            let imageFile = clip.imageFile
+            let html = clip.html
+            let rtf = clip.rtf
+            let filePaths = clip.filePaths
+            DispatchQueue.global(qos: .utility).async {
+                _ = try? RustCoreClient.shared.clipsUpsert(
+                    dbPath: dbPath,
+                    content: content,
+                    appName: appName,
+                    kind: kind,
+                    url: url,
+                    tags: tags,
+                    isSensitive: isSensitive,
+                    imageFile: imageFile,
+                    html: html,
+                    rtf: rtf,
+                    filePaths: filePaths
+                )
+            }
+        } else if let store = core as? InMemoryCoreStore,
+                  let existing = store.clips.first(where: { $0.id == clip.id }) {
+            var item = existing
+            item.time = "刚刚"
+            store.insertClip(item)
+            bump()
+        }
     }
 
     /// 隐藏前收起详情（悬浮参考时保留），确保下次热键唤起只开主列表。
@@ -248,7 +324,7 @@ extension AppModel {
 
     /// 列表 hover 复制按钮：写剪贴板并轻提示。
     func copyClipAndToast(_ clip: ClipItem) {
-        _ = copyToPasteboardMarked(clip.content)
+        _ = copyToPasteboardMarked(clip.content, clipID: clip.id)
         showToast("已复制「\(clip.title.prefix(18))」")
     }
 }

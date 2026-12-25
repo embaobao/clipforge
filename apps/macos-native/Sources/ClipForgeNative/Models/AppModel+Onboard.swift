@@ -162,6 +162,7 @@ extension AppModel {
         editingResult = false
         editingResultDraft = text
         dispatchResult = DispatchResult(head: head, body: text, fallbackPayload: fallback)
+        pushDispatchVersion(output: text, head: head, validation: validation)
         if failed {
             autoCopyStatus = "已拦截自动复制：执行失败，可重试或复制载荷回退"
         } else if validation == nil {
@@ -205,7 +206,10 @@ extension AppModel {
         let systemPrompt = lastExecutedSystemPrompt ?? resolvedDispatchSystemPrompt()
         var clip = displayedCompanionClip ?? currentClip ?? makeClip(original, title: "重试内容")
         clip.content = original
-        startDispatch(clip: clip, original: original, instruction: instruction, systemPrompt: systemPrompt)
+        startDispatch(
+            clip: clip, original: original, instruction: instruction,
+            systemPrompt: systemPrompt, templateLabel: lastTemplateLabel.isEmpty ? nil : lastTemplateLabel
+        )
     }
 
     /// 网关失败切到可用本地 CLI（omp / pi），反之切到默认网关并立即重跑。

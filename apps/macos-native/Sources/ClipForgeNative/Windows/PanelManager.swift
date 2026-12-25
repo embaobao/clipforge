@@ -234,6 +234,8 @@ final class PanelManager: NSObject, NSWindowDelegate {
         guard let main = mainPanel, let companion = companionPanel else { return }
         let state = ClipForgeSignposts.signposter.beginInterval("showMain")
         recordPreviousAppIfNeeded()
+        // 唤起前立即同步检查系统剪贴板，避免最长一个轮询周期的新内容延迟。
+        model.clipboardWatcher?.pollNow()
         notesWindow?.orderOut(nil)
         settingsWindow?.orderOut(nil)
         NSApp.activate(ignoringOtherApps: true)

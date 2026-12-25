@@ -65,6 +65,8 @@ extension PanelManager {
             model.showToast("写入剪贴板失败")
             return
         }
+        // 先标记自写防自采，再置顶并让 Rust SQLite 递增 copy_count / lastSeenAt。
+        model.touchClipAfterCopy(clip)
         model.playFeedbackSound()
         let fallback = plainText || clip.imageFile != nil || !clip.filePaths.isEmpty
             || clip.html != nil || clip.rtf != nil

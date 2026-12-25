@@ -83,6 +83,8 @@ final class AppModel: ObservableObject {
     @Published var soundEffectsEnabled: Bool
     /// 图片 OCR 引擎（`cf.ocr.mode` 持久化，默认离线 Vision）。
     @Published var ocrMode: OCRMode
+    /// 顶部内容感知智能快捷按钮配置（`cf.smartActions.config` 持久化）。
+    @Published var smartActionsConfig: SmartActionsConfig
     /// Rust SQLite 剪贴板库当前列表（仅在 nativeClipsMode 生效）。
     @Published var nativeClips: [ClipItem] = [] {
         didSet { invalidateFilterCache() }
@@ -115,6 +117,16 @@ final class AppModel: ObservableObject {
     @Published var dispatchStreamingText: String = ""
     @Published var activeRunID: String?
     @Published var dispatchInputFocused: Bool = false
+    /// 生成版本栈：每次生成 / 重来都压入，支持上一版 / 下一版无损切换。
+    @Published var dispatchHistory: [DispatchDraftVersion] = []
+    /// 当前展示的版本下标；空栈为 -1。
+    @Published var dispatchHistoryIndex: Int = -1
+    /// 本次生成使用的模板名称（结果卡三段预览用）。
+    @Published var lastTemplateLabel: String = ""
+    /// 本次发送的提示词脱敏预览（不保存明文密钥）。
+    @Published var lastPromptPreview: String = ""
+    /// 本次输入内容的紧凑脱敏预览。
+    @Published var lastInputPreview: String = ""
 
     // MARK: - Agent Onboard / 输出校验（实现见 AppModel+Onboard.swift）
 
@@ -191,6 +203,7 @@ final class AppModel: ObservableObject {
         self.listDensity = ListDensity.load()
         self.soundEffectsEnabled = UserDefaults.standard.bool(forKey: "cf.soundEffects")
         self.ocrMode = OCRMode.load()
+        self.smartActionsConfig = SmartActionsConfig.load()
 
         // 核心状态变化或提醒事项授权变化时统一刷新 SwiftUI
         if let store = core as? InMemoryCoreStore {
@@ -385,7 +398,7 @@ final class AppModel: ObservableObject {
 
     func copyCurrentClip() {
         guard let clip = currentClip else { return }
-        _ = copyToPasteboardMarked(clip.content)
+        _ = copyToPasteboardMarked(clip.content, clipID: clip.id)
         showToast("已复制 ⌘C")
     }
 
@@ -436,33 +449,6 @@ final class AppModel: ObservableObject {
         guard let clip = currentClip, clip.content != content else { return }
         persistClipContent(clipID: clip.id, content: content)
         syncPinnedSnapshotIfNeeded(clipID: clip.id, content: content)
-        bump()
-    }
-
-    // MARK: - 单次原子动作 / 外部派发
-
-    func runAtomicAction(_ action: AtomicAction) {
-        guard let clip = currentClip else { return }
-        let result: DispatchResult
-        switch action {
-        case .structure:
-            result = DispatchResult(
-                head: "结构化结果 · 变量完整",
-                body: clip.diffAfter.isEmpty ? clip.content : clip.diffAfter
-            )
-        case .todo:
-            let source = clip.diffAfter.isEmpty ? clip.content : clip.diffAfter
-            let titles = core.extractTodos(from: source)
-            let body = titles.isEmpty ? source : titles.map { "- [ ] \($0)" }.joined(separator: "\n")
-            result = DispatchResult(head: "已提炼 TODO · 可直写提醒事项", body: body)
-        case .compact:
-            result = DispatchResult(head: "单行紧凑", body: core.compactSingleLine(clip.content))
-        case .redact:
-            result = DispatchResult(head: "脱敏结果", body: core.redactSecrets(clip.content))
-        }
-        outputValidation = nil; autoCopyStatus = nil; editingResult = false
-        dispatchResult = result
-        activeKey = action.rawValue
         bump()
     }
 

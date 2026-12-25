@@ -48,7 +48,12 @@ extension AppModel {
         tags: [String]? = nil
     ) {
         guard var snapshot = pinnedClipSnapshot, snapshot.id == clipID else { return }
-        if let content { snapshot.content = content }
+        if let content {
+            snapshot.content = content
+            snapshot.title = ClipStyle.firstLine(content)
+            snapshot.fields = ClipStyle.extractFields(content: content, url: snapshot.url)
+            snapshot.isSensitive = ClipboardPrivacy.isSensitive(content)
+        }
         if let favorite { snapshot.isFavorite = favorite }
         if let tags { snapshot.tags = tags }
         pinnedClipSnapshot = snapshot
@@ -83,7 +88,9 @@ extension AppModel {
             showToast("没有可复制的条目")
             return
         }
-        _ = copyToPasteboardMarked(clip.content)
+        if copyToPasteboardMarked(clip.content) {
+            touchClipAfterCopy(clip)
+        }
         showToast("已复制 ⌘C")
     }
 

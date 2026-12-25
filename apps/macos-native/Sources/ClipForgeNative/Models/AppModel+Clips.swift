@@ -150,7 +150,9 @@ extension AppModel {
             DispatchQueue.main.async {
                 guard let self else { return }
                 if let native = upserted?.clip {
-                    let item = native.toClipItem()
+                    var item = native.toClipItem()
+                    // 重复哈希也会刷新 lastSeenAt：统一显示「刚刚」，避免旧 createdAt 让时间显示陈旧。
+                    item.time = "刚刚"
                     self.nativeClipsMode = true
                     if self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                        self.groupFilter == "all", self.currentPage == 0 {
@@ -159,27 +161,36 @@ extension AppModel {
                         if self.nativeClips.count > self.pageSize {
                             self.nativeClips = Array(self.nativeClips.prefix(self.pageSize))
                         }
-                        if upserted?.inserted == true { self.totalClips += 1 }
-                        self.ensureSelectionVisible()
+                        if upserted?.inserted == true {
+                            self.totalClips += 1
+                        } else if self.totalClips == 0 {
+                            self.totalClips = 1
+                        }
+                        if self.selectedClipIDs.isEmpty {
+                            self.ensureSelectionVisible()
+                        } else {
+                            self.pruneSelectionToVisible()
+                        }
                         self.bump()
                     } else {
                         self.reloadNativeClips()
                     }
                 } else if !self.nativeClipsMode, let store = self.core as? InMemoryCoreStore {
                     let badge = ClipStyle.badge(kind: capture.kind, url: capture.url)
+                    let existing = store.clips.first(where: { $0.content == content })
                     let item = ClipItem(
-                        id: "live-\(UUID().uuidString.prefix(8))",
+                        id: existing?.id ?? "live-\(UUID().uuidString.prefix(8))",
                         kind: badge,
-                        groupID: nil,
+                        groupID: existing?.groupID,
                         app: capture.appName.isEmpty ? "剪贴板" : capture.appName,
                         time: "刚刚",
-                        isFavorite: false,
-                        title: ClipStyle.firstLine(content),
+                        isFavorite: existing?.isFavorite ?? false,
+                        title: existing?.title ?? ClipStyle.firstLine(content),
                         content: content,
                         sense: nil,
                         fields: ClipStyle.extractFields(content: content, url: capture.url),
                         diffAfter: "",
-                        tags: [],
+                        tags: existing?.tags ?? [],
                         isSensitive: capture.isSensitive,
                         url: capture.url,
                         imageFile: capture.imageFile,

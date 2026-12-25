@@ -9,6 +9,7 @@ struct SettingsOnboardSection: View {
         VStack(alignment: .leading, spacing: 14) {
             templatesSection
             autoActionsSection
+            SettingsSmartActionsSection()
         }
         .onAppear {
             if model.appConfig == nil { model.refreshAppConfig() }

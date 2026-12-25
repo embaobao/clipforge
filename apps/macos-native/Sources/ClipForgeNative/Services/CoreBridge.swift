@@ -133,6 +133,9 @@ final class InMemoryCoreStore: ObservableObject, ClipForgeCoreProviding {
     func updateClipContent(clipID: String, content: String) -> Bool {
         guard let index = clips.firstIndex(where: { $0.id == clipID }) else { return false }
         clips[index].content = content
+        clips[index].title = ClipStyle.firstLine(content)
+        clips[index].fields = ClipStyle.extractFields(content: content, url: clips[index].url)
+        clips[index].isSensitive = ClipboardPrivacy.isSensitive(content)
         return true
     }
 

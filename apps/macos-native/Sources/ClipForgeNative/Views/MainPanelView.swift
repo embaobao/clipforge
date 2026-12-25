@@ -18,6 +18,7 @@ struct MainPanelView: View {
                     .frame(height: 12)
                 searchArea
                 filterBar
+                SmartActionStrip()
                 senseBar
                 clipList(items)
                 multiSelectBar

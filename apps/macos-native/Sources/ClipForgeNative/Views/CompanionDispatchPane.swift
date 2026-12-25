@@ -417,59 +417,14 @@ struct CompanionDispatchPane: View {
 
     @ViewBuilder
     private var liveFeedbackAndResult: some View {
-        if isRunning { liveProgressCard }
+        if isRunning {
+            DispatchLiveProgressView()
+                .transition(.opacity.combined(with: .offset(y: 4)))
+        }
         if let result = model.dispatchResult {
             DispatchResultCard(result: result)
                 .transition(.opacity.combined(with: .offset(y: 6)))
         }
-    }
-
-    private var liveStatusText: String {
-        if let phase = model.dispatchPhaseText, !phase.isEmpty { return phase }
-        return "生成中 \(model.formattedDispatchDuration(model.dispatchElapsedMs))"
-    }
-
-    private var liveProgressCard: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(CFColor.blue)
-                    .frame(width: 6, height: 6)
-                    .opacity(reduceMotion ? 1 : 0.65)
-                Text(liveStatusText)
-                    .font(.cfMono(10.5, .semibold))
-                    .foregroundStyle(CFColor.blueInk)
-                    .lineLimit(1)
-                if model.dispatchElapsedMs > 0 && !liveStatusText.contains("生成中") {
-                    Text(model.formattedDispatchDuration(model.dispatchElapsedMs))
-                        .font(.cfMono(10, .medium))
-                        .foregroundStyle(CFColor.ink3)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                Button { model.cancelActiveDispatch() } label: {
-                    Text("停止 Esc")
-                        .font(.cfSans(10.5, .semibold))
-                        .foregroundStyle(CFColor.red)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Capsule(style: .continuous).fill(CFColor.redSoft))
-                }
-                .buttonStyle(NoChromeButtonStyle())
-            }
-            if !model.dispatchStreamingText.isEmpty {
-                Text(model.dispatchStreamingText)
-                    .font(.cfMono(11.5, .regular))
-                    .lineSpacing(3)
-                    .foregroundStyle(CFColor.ink)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(CFColor.well))
-        .transition(.opacity.combined(with: .offset(y: 4)))
     }
 
     private func focusInput() {

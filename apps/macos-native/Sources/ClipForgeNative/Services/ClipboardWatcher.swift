@@ -14,9 +14,12 @@ struct ClipboardCapture: Equatable, Sendable {
     var rtf: String? = nil
 }
 
-/// 系统剪贴板轻轮询监听：每 0.25s 比较 `changeCount`，支持隐私拦截、指纹防自采、
+/// 系统剪贴板轻轮询监听：每 0.12s 比较 `changeCount`，支持隐私拦截、指纹防自采、
 /// 唤醒重同步与图片 / 文件 / 富文本采集。
 final class ClipboardWatcher {
+    /// 默认轮询间隔（0.12s，仅轻量比较 `changeCount`，几乎零 CPU 开销）。
+    static let defaultPollInterval: TimeInterval = 0.12
+
     var onChange: ((ClipboardCapture) -> Void)?
     /// 设置提供者：默认读取 UserDefaults，AppModel 注入 appConfig 合并后的快照。
     var settingsProvider: () -> ClipboardWatcherSettings = { .defaults() }
@@ -37,7 +40,7 @@ final class ClipboardWatcher {
     private var pendingSelfWriteUntil: TimeInterval?
     private static let suppressWindow: TimeInterval = 2.0
 
-    init(pasteboard: NSPasteboard = .general, interval: TimeInterval = 0.25) {
+    init(pasteboard: NSPasteboard = .general, interval: TimeInterval = ClipboardWatcher.defaultPollInterval) {
         self.pasteboard = pasteboard
         self.interval = interval
         self.lastChangeCount = pasteboard.changeCount
@@ -117,6 +120,11 @@ final class ClipboardWatcher {
         guard !settings.isPaused else { return }
         guard let capture = captureCurrent(settings: settings) else { return }
         onChange?(capture)
+    }
+
+    /// 立即同步检查一次系统剪贴板，用于主面板唤起前消除定时轮询窗口。
+    func pollNow() {
+        poll()
     }
 
     /// 读取当前剪贴板（图片 → 文件 → 富文本 / 文本）并应用隐私与容量策略。

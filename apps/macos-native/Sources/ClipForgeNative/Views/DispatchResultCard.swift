@@ -5,6 +5,7 @@ struct DispatchResultCard: View {
     let result: DispatchResult
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showOriginalComparison = false
 
     private enum ResultStatus { case ok, warn, blocked, neutral }
 
@@ -61,9 +62,29 @@ struct DispatchResultCard: View {
 
     private var issues: [ValidationIssueModel] { model.outputValidation?.issues ?? [] }
     private var missingPlaceholders: [String] { model.outputValidation?.missingPlaceholders ?? [] }
+    private var canReplaceOriginal: Bool {
+        guard let key = model.activeKey else { return false }
+        return key == "redact" || key.hasPrefix("local-")
+    }
+    private var originalComparisonText: String {
+        let original = model.lastExecutedOriginal.isEmpty
+            ? (model.displayedCompanionClip ?? model.currentClip)?.content ?? ""
+            : model.lastExecutedOriginal
+        guard !original.isEmpty else { return "（无原始内容）" }
+        let safe = (SmartActions.detectKind(original) == .secretToken || ClipboardPrivacy.isSensitive(original))
+            ? SmartActions.maskEdges(original)
+            : original
+        return safe.count > 1600 ? String(safe.prefix(1600)) + "…" : safe
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
+            DispatchPreviewHeader(
+                templateLabel: model.lastTemplateLabel,
+                promptPreview: model.lastPromptPreview,
+                inputPreview: model.lastInputPreview,
+                allowsTune: !model.isDispatchRunning
+            )
             header
             Text(result.head)
                 .font(.cfMono(9.5, .medium))
@@ -73,6 +94,9 @@ struct DispatchResultCard: View {
                 editor
             } else {
                 bodyText
+                if showOriginalComparison {
+                    originalComparisonPanel
+                }
                 if let status = model.autoCopyStatus, !status.isEmpty {
                     autoCopyLine(status)
                 }
@@ -86,6 +110,29 @@ struct DispatchResultCard: View {
         .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(cardFill))
         .animation(reduceMotion ? nil : DesignTokens.ease, value: model.editingResult)
         .animation(reduceMotion ? nil : DesignTokens.ease, value: model.outputValidation)
+        .animation(reduceMotion ? nil : DesignTokens.easeFast, value: showOriginalComparison)
+    }
+
+    /// 对比原文：展示脱敏后的原始输入，避免敏感凭据明文暴露。
+    private var originalComparisonPanel: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("原文（脱敏对比）")
+                .font(.cfMono(8.5, .semibold))
+                .foregroundStyle(CFColor.ink3)
+            Text(originalComparisonText)
+                .font(.cfMono(10.5, .regular))
+                .lineSpacing(2)
+                .foregroundStyle(CFColor.ink2)
+                .lineLimit(12)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(8)
+        .background {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(CFColor.elevated.opacity(0.65))
+        }
+        .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
     private var header: some View {
@@ -188,34 +235,70 @@ struct DispatchResultCard: View {
             }
             .padding(.top, 2)
         } else {
-            HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
                 switch statusKind {
                 case .ok:
-                    CFButton("回贴 ⌘↵", kind: .primary, action: model.pasteDispatchResult)
-                    CFButton("复制 ⌘C", action: model.copyDispatchResult)
-                    CFButton("存随记 ⌘S", action: model.saveDispatchResultAsNote)
-                    CFButton("重跑", kind: .ghost) { model.retryDispatch(withConstraint: false) }
-                    CFButton("调起会话", kind: .ghost, action: model.openExternalAgentSession)
+                    standardResultActions(includeReplace: canReplaceOriginal)
                 case .warn:
-                    CFButton("带约束重试", kind: .primary) { model.retryDispatch(withConstraint: true) }
-                    CFButton("编辑", action: model.beginEditingResult)
-                    CFButton("仍要复制", action: model.forceCopyResult)
-                case .blocked:
-                    CFButton("重试", kind: .primary) { model.retryDispatch(withConstraint: false) }
-                    CFButton("切备用通道", action: model.retryWithAlternateChannel)
-                    CFButton("复制载荷回退", action: model.copyDispatchFallback)
-                case .neutral:
-                    CFButton("回贴 ⌘↵", kind: .primary, action: model.pasteDispatchResult)
-                    CFButton("复制 ⌘C", action: model.copyDispatchResult)
-                    CFButton("存随记 ⌘S", action: model.saveDispatchResultAsNote)
-                    CFButton("编辑", kind: .ghost, action: model.beginEditingResult)
-                    if model.activeKey == "local-translate" {
-                        CFButton("替换原文", kind: .ghost, action: model.replaceClipWithDispatchResult)
+                    HStack(spacing: 6) {
+                        CFButton("带约束重试", kind: .primary) { model.retryDispatch(withConstraint: true) }
+                        CFButton("重来 ⌘R", action: model.regenerateDispatch)
+                        CFButton("编辑", action: model.beginEditingResult)
+                        CFButton("仍要复制", action: model.forceCopyResult)
+                        Spacer(minLength: 0)
                     }
+                    HStack(spacing: 6) {
+                        CFButton(showOriginalComparison ? "收起原文" : "对比原文", kind: .ghost, action: toggleComparison)
+                        DispatchVersionPager()
+                        Spacer(minLength: 0)
+                    }
+                case .blocked:
+                    HStack(spacing: 6) {
+                        CFButton("重试", kind: .primary) { model.retryDispatch(withConstraint: false) }
+                        CFButton("重来 ⌘R", action: model.regenerateDispatch)
+                        CFButton("切备用通道", action: model.retryWithAlternateChannel)
+                        CFButton("复制载荷回退", action: model.copyDispatchFallback)
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: 6) {
+                        CFButton(showOriginalComparison ? "收起原文" : "对比原文", kind: .ghost, action: toggleComparison)
+                        DispatchVersionPager()
+                        Spacer(minLength: 0)
+                    }
+                case .neutral:
+                    standardResultActions(includeReplace: canReplaceOriginal)
                 }
-                Spacer(minLength: 0)
             }
             .padding(.top, 2)
+        }
+    }
+
+    /// 成功 / 中性结果卡的快捷闭环栏：回贴 · 复制 · 重来 · 版本栈 · 编辑 · 对比原文。
+    private func standardResultActions(includeReplace: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                CFButton("回贴 ⌘↵", kind: .primary, action: model.pasteDispatchResult)
+                CFButton("复制 ⌘C", action: model.copyDispatchResult)
+                CFButton("重来 ⌘R", action: model.regenerateDispatch)
+                DispatchVersionPager()
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 6) {
+                CFButton("编辑", kind: .ghost, action: model.beginEditingResult)
+                CFButton(showOriginalComparison ? "收起原文" : "对比原文", kind: .ghost, action: toggleComparison)
+                if includeReplace {
+                    CFButton("替换原文", kind: .ghost, action: model.replaceClipWithDispatchResult)
+                }
+                CFButton("存随记 ⌘S", kind: .ghost, action: model.saveDispatchResultAsNote)
+                CFButton("调起会话", kind: .ghost, action: model.openExternalAgentSession)
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private func toggleComparison() {
+        withAnimation(reduceMotion ? nil : DesignTokens.easeFast) {
+            showOriginalComparison.toggle()
         }
     }
 }

@@ -13,30 +13,36 @@ extension AppModel {
 
     /// 归组：真实模式写入 Rust `group_id` 并刷新当前分组；内存模式走核心并支持撤销。
     func assignGroup(clipID: String, groupID: String?) {
+        guard let clip = clips.first(where: { $0.id == clipID }), clip.groupID != groupID else { return }
+        let old = clip.groupID
+        applyClipGroup(clipID: clipID, groupID: groupID)
+        if let groupID { bumpGroup(groupID) }
+        let message = groupID == nil ? "已移出分组" : "已归入「\(groupName(groupID))」"
+        showToast(message) { [weak self] in
+            self?.applyClipGroup(clipID: clipID, groupID: old)
+        }
+    }
+
+    /// 静默应用归组（含撤销恢复）：同步本地列表 / 锚定快照并异步写 Rust SQLite。
+    private func applyClipGroup(clipID: String, groupID: String?) {
         if nativeClipsMode {
-            guard let index = nativeClips.firstIndex(where: { $0.id == clipID }),
-                  nativeClips[index].groupID != groupID else { return }
-            nativeClips[index].groupID = groupID
+            if let index = nativeClips.firstIndex(where: { $0.id == clipID }) {
+                nativeClips[index].groupID = groupID
+            }
+            if var snapshot = pinnedClipSnapshot, snapshot.id == clipID {
+                snapshot.groupID = groupID
+                pinnedClipSnapshot = snapshot
+            }
             let dbPath = RustCoreClient.defaultClipsDBPath
             DispatchQueue.global(qos: .utility).async {
                 _ = try? RustCoreClient.shared.clipsSetGroup(dbPath: dbPath, id: clipID, groupID: groupID)
             }
             bump()
             if groupFilter != "all" { reloadNativeClips() }
-            if let groupID { bumpGroup(groupID) }
-            showToast(groupID == nil ? "已移出分组" : "已归入「\(groupName(groupID))」")
-            return
-        }
-        guard let clip = clips.first(where: { $0.id == clipID }), clip.groupID != groupID else { return }
-        let old = core.assignGroup(clipID: clipID, groupID: groupID)
-        bump()
-        ensureSelectionVisible()
-        if let groupID { bumpGroup(groupID) }
-        let message = groupID == nil ? "已移出分组" : "已归入「\(groupName(groupID))」"
-        showToast(message) { [weak self] in
-            guard let self else { return }
-            _ = self.core.assignGroup(clipID: clipID, groupID: old)
-            self.bump()
+        } else {
+            _ = core.assignGroup(clipID: clipID, groupID: groupID)
+            bump()
+            ensureSelectionVisible()
         }
     }
 

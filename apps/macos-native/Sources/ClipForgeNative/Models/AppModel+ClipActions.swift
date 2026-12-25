@@ -41,6 +41,35 @@ enum ClipQuickAction: String, CaseIterable, Identifiable, Sendable {
 
 /// 预览态快捷操作实现：确定性变换后秒写剪贴板，并标记自身写回避免重复采集。
 extension AppModel {
+    /// 执行单次原子动作（结构化 / 提炼 Todo / 压缩单行 / 脱敏），结果写入 Companion。
+    func runAtomicAction(_ action: AtomicAction) {
+        guard let clip = currentClip else { return }
+        let result: DispatchResult
+        switch action {
+        case .structure:
+            result = DispatchResult(
+                head: "结构化结果 · 变量完整",
+                body: clip.diffAfter.isEmpty ? clip.content : clip.diffAfter
+            )
+        case .todo:
+            let source = clip.diffAfter.isEmpty ? clip.content : clip.diffAfter
+            let titles = core.extractTodos(from: source)
+            let body = titles.isEmpty ? source : titles.map { "- [ ] \($0)" }.joined(separator: "\n")
+            result = DispatchResult(head: "已提炼 TODO · 可直写提醒事项", body: body)
+        case .compact:
+            result = DispatchResult(head: "单行紧凑", body: core.compactSingleLine(clip.content))
+        case .redact:
+            result = DispatchResult(head: "脱敏结果", body: core.redactSecrets(clip.content))
+        }
+        lastTemplateLabel = action.title
+        lastInputPreview = SmartActions.inputPreview(for: clip.content, isSensitive: clip.isSensitive)
+        lastPromptPreview = "本地确定性变换 · \(action.title)"
+        outputValidation = nil; autoCopyStatus = nil; editingResult = false
+        dispatchResult = result
+        activeKey = action.rawValue
+        bump()
+    }
+
     /// 执行预览态快捷操作；失败时给出克制提示，不静默覆盖剪贴板。
     func performQuickAction(_ action: ClipQuickAction, clip: ClipItem) {
         switch action {

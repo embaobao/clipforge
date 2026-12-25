@@ -131,6 +131,21 @@ extension PanelManager {
             return nil
         }
 
+        // ⌥1–⌥4：触发顶部内容感知智能按钮（文本编辑态由 helper 自动让位）。
+        if handleSmartActionShortcut(
+            keyCode: keyCode, command: command, shift: shift,
+            option: option, control: control, focus: focus
+        ) {
+            return nil
+        }
+
+        // ⌘R：Companion 优化态「撤回重来」，保留当前版本并重新生成。
+        if command && !shift && !option && !control && key == "r",
+           model.companionOpen && model.companionMode == .dispatch, !model.editingResult {
+            model.regenerateDispatch()
+            return nil
+        }
+
         // 派发输入框：Esc / ↵ / ⌘↵ / ⌘S / ⌘C 走纯语义路由；Space / F / D / 方向键等普通键交还文本框
         if isDispatchInput {
             if model.editingResult {
@@ -293,9 +308,10 @@ extension PanelManager {
             return nil
         }
 
-        // ⌃1–⌃9 / ⌥1–⌥9：直接跳转分组（1=全部、2=收藏、3+=用户分组）
+        // ⌃1–⌃9 / ⌥5–⌥9：直接跳转分组（⌥1–⌥4 已让位给顶部智能按钮）
         if !command && !shift && (control || option), key.count == 1,
-           let number = Int(key), (1...9).contains(number) {
+           let number = Int(key), (1...9).contains(number),
+           !(option && number <= SmartActionsConfig.maxButtonsPerKind) {
             if let groupID = model.groupIDForShortcutNumber(number) {
                 model.setGroupFilter(groupID)
             }

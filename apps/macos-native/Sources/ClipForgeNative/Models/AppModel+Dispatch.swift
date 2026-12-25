@@ -19,6 +19,46 @@ enum LocalDispatchTool: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// 一次 AI 生成草稿版本：记录模板、脱敏提示词、输入预览、输出与校验结果，供撤回重来。
+struct DispatchDraftVersion: Identifiable, Equatable, Sendable {
+    /// 版本唯一标识。
+    let id: UUID
+    /// 使用的模板名称（如「润色改写」）。
+    let templateLabel: String
+    /// 本次发送的提示词（已脱敏）。
+    let promptUsed: String
+    /// 输入内容紧凑预览（敏感 Token 已前后脱敏）。
+    let inputPreview: String
+    /// 生成的完整输出。
+    let output: String
+    /// 结果卡状态标题。
+    let head: String
+    /// 创建时间。
+    let createdAt: Date
+    /// 本次输出校验结果。
+    let validation: OutputValidationModel?
+
+    init(
+        id: UUID = UUID(),
+        templateLabel: String,
+        promptUsed: String,
+        inputPreview: String,
+        output: String,
+        head: String,
+        createdAt: Date = Date(),
+        validation: OutputValidationModel? = nil
+    ) {
+        self.id = id
+        self.templateLabel = templateLabel
+        self.promptUsed = promptUsed
+        self.inputPreview = inputPreview
+        self.output = output
+        self.head = head
+        self.createdAt = createdAt
+        self.validation = validation
+    }
+}
+
 /// 「问 AI / 派发」面板的本地动作：通道选择、提示词组合、预设切换、流式启动与零延迟工具。
 extension AppModel {
     // MARK: - 提示词组合
@@ -132,14 +172,30 @@ extension AppModel {
         )
     }
 
-    /// 统一派发入口：保存上下文、初始化状态并按通道分发到网关 / CLI / 直连。
-    func startDispatch(clip: ClipItem, original: String, instruction: String, systemPrompt: String) {
+    /// 统一派发入口：保存上下文与三段预览元数据，初始化状态并按通道分发到网关 / CLI / 直连。
+    func startDispatch(
+        clip: ClipItem,
+        original: String,
+        instruction: String,
+        systemPrompt: String,
+        templateLabel: String? = nil
+    ) {
         guard !isDispatchRunning else {
             showToast("正在生成中，可按 Esc 停止")
             return
         }
         let channel = effectiveDispatchChannel()
         let userPrompt = composeDispatchUserPrompt(clip: clip, instruction: instruction)
+        let presetLabel = promptPresets.first(where: { $0.id == selectedPresetID })?.label ?? ""
+        let explicitLabel = templateLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        lastTemplateLabel = explicitLabel.isEmpty ? (presetLabel.isEmpty ? "AI 生成" : presetLabel) : explicitLabel
+        let kind = SmartActions.detectKind(
+            original, kind: clip.kind, url: clip.url, hasImage: clip.imageFile != nil
+        )
+        lastInputPreview = SmartActions.inputPreview(
+            for: original, isSensitive: clip.isSensitive || kind == .secretToken
+        )
+        lastPromptPreview = SmartActions.promptPreview(userPrompt)
         let redact = dispatchRedactEnabled
         let runID = UUID().uuidString
         lastExecutedInstruction = instruction
@@ -280,6 +336,9 @@ extension AppModel {
         case .preserve:
             result = DispatchResult(head: "保留变量 · 本地零延迟", body: preservedVariablesBody(for: clip.content))
         }
+        lastTemplateLabel = tool.title
+        lastInputPreview = SmartActions.inputPreview(for: clip.content, isSensitive: clip.isSensitive)
+        lastPromptPreview = "本地零延迟工具 · \(tool.title)"
         outputValidation = nil
         autoCopyStatus = nil
         editingResult = false
@@ -300,4 +359,116 @@ extension AppModel {
         return "已保留占位符：\(variables.joined(separator: "、"))\n\n\(content)"
     }
 
+    // MARK: - 生成版本栈 / 撤回重来
+
+    /// 压入一条生成版本并定位到最新；供统一收尾与测试模拟生成使用。
+    func pushDispatchVersion(output: String, head: String, validation: OutputValidationModel? = nil) {
+        let clip = displayedCompanionClip ?? currentClip
+        let fallbackInput = clip.map {
+            SmartActions.inputPreview(for: $0.content, isSensitive: $0.isSensitive)
+        } ?? ""
+        let version = DispatchDraftVersion(
+            templateLabel: lastTemplateLabel.isEmpty ? "AI 生成" : lastTemplateLabel,
+            promptUsed: lastPromptPreview,
+            inputPreview: lastInputPreview.isEmpty ? fallbackInput : lastInputPreview,
+            output: output,
+            head: head,
+            validation: validation
+        )
+        dispatchHistory.append(version)
+        dispatchHistoryIndex = dispatchHistory.count - 1
+    }
+
+    /// 是否能退回上一版。
+    var canGoPreviousDraft: Bool { dispatchHistoryIndex > 0 }
+
+    /// 是否能前进到下一版。
+    var canGoNextDraft: Bool {
+        dispatchHistoryIndex >= 0 && dispatchHistoryIndex + 1 < dispatchHistory.count
+    }
+
+    /// 一键退回上一个好版本，绝不丢失已生成草稿。
+    func previousDraft() {
+        guard !isDispatchRunning else {
+            showToast("正在生成中，可先停止或等待完成")
+            return
+        }
+        guard canGoPreviousDraft else { return }
+        applyDispatchVersion(dispatchHistoryIndex - 1)
+    }
+
+    /// 前进到下一版（撤回后重做）。
+    func nextDraft() {
+        guard !isDispatchRunning else {
+            showToast("正在生成中，可先停止或等待完成")
+            return
+        }
+        guard canGoNextDraft else { return }
+        applyDispatchVersion(dispatchHistoryIndex + 1)
+    }
+
+    /// ⌘R：保留当前草稿并重新生成一版，完成后自动压入版本栈。
+    func regenerateDispatch() {
+        guard !isDispatchRunning else {
+            showToast("正在生成中，可按 Esc 停止")
+            return
+        }
+        ensureCurrentDraftRecorded()
+        let original = lastExecutedOriginal.isEmpty
+            ? (displayedCompanionClip ?? currentClip)?.content ?? ""
+            : lastExecutedOriginal
+        guard !original.isEmpty else {
+            showToast("没有可重来的内容")
+            return
+        }
+        let instruction = lastExecutedInstruction
+        let systemPrompt = lastExecutedSystemPrompt ?? resolvedDispatchSystemPrompt()
+        dispatchPrompt = instruction
+        var clip = displayedCompanionClip ?? currentClip ?? makeClip(original, title: "重来内容")
+        clip.content = original
+        startDispatch(
+            clip: clip, original: original, instruction: instruction,
+            systemPrompt: systemPrompt, templateLabel: lastTemplateLabel
+        )
+    }
+
+    /// 把上次补充指令填回输入框并聚焦，供用户微调提示词后再次生成。
+    func tuneLastDispatchPrompt() {
+        companionOpen = true
+        companionMode = .dispatch
+        dispatchPrompt = lastExecutedInstruction
+        dispatchInputFocused = true
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .cfFocusDispatchInput, object: nil)
+        }
+    }
+
+    /// 切换到指定版本并恢复结果、校验与三段元数据。
+    private func applyDispatchVersion(_ index: Int) {
+        guard dispatchHistory.indices.contains(index) else { return }
+        dispatchHistoryIndex = index
+        let version = dispatchHistory[index]
+        dispatchResult = DispatchResult(head: version.head, body: version.output)
+        dispatchStreamingText = version.output
+        editingResult = false
+        editingResultDraft = version.output
+        outputValidation = version.validation
+        autoCopyStatus = nil
+        lastTemplateLabel = version.templateLabel
+        lastPromptPreview = version.promptUsed
+        lastInputPreview = version.inputPreview
+        bump()
+        showToast("已切换到版本 \(index + 1)/\(dispatchHistory.count)")
+    }
+
+    /// 重来前确保当前结果已记录，避免切换或重来时丢失草稿。
+    private func ensureCurrentDraftRecorded() {
+        guard let result = dispatchResult else { return }
+        if dispatchHistory.indices.contains(dispatchHistoryIndex) {
+            let current = dispatchHistory[dispatchHistoryIndex]
+            if current.output == result.body && current.head == result.head { return }
+        }
+        if dispatchHistory.contains(where: { $0.output == result.body && $0.head == result.head }) { return }
+        pushDispatchVersion(output: result.body, head: result.head, validation: outputValidation)
+    }
 }
