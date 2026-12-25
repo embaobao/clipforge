@@ -31,6 +31,52 @@ struct GatewayHealthItem: Equatable, Sendable {
     let gatewayID: String
 }
 
+/// `/models` 拉取成功结果：排序去重后的模型列表与耗时。
+struct GatewayModelsFetchResult: Equatable, Sendable {
+    let models: [String]
+    let latencyMs: Int
+}
+
+/// `/models` 拉取失败分类（全部带中文可操作提示）。
+enum GatewayModelsFetchError: LocalizedError, Equatable {
+    case invalidURL
+    case http(Int)
+    case network(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidURL: return "Base URL 无效，请检查地址格式"
+        case .http(let status):
+            if status == 401 || status == 403 { return "API Key 无效或无权限（HTTP \(status)）" }
+            if status == 404 { return "接口地址不存在（HTTP 404），请检查 Base URL" }
+            return "服务返回错误（HTTP \(status)）"
+        case .network(let message): return message
+        }
+    }
+}
+
+/// 模型选择守卫：空模型 / 占位值自动回退到已拉取缓存，否则返回人话引导并拦截请求。
+enum GatewayModelResolver {
+    /// 历史占位模型名（视同未选择）。
+    static let unselectedPlaceholders: Set<String> = ["custom", "local-model", "local"]
+    /// 未选模型时的统一中文引导文案。
+    static let missingModelGuidance = "还没选模型：请点击上方通道旁边的『选模型』，或到设置 → 网关与模型先点一次『测试并拉取模型』"
+
+    /// 判断模型名是否为空或历史占位值。
+    static func isUnselected(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return trimmed.isEmpty || unselectedPlaceholders.contains(trimmed)
+    }
+
+    /// 解析最终请求模型：已选有效模型原样返回，否则取缓存列表第 1 个可用模型。
+    static func resolve(configured: String, cached: [String]) -> String? {
+        if !isUnselected(configured) {
+            return configured.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return cached.first(where: { !isUnselected($0) })
+    }
+}
+
 /// 网关真实健康探测：并发池 `POOL = 3`，GET `{base}/models` 测延迟与短错误；
 /// 本机回环强制直连，远端网关支持代理 URL 与 Keychain Bearer。
 enum GatewayHealthProbe {
@@ -131,6 +177,43 @@ enum GatewayHealthProbe {
         }
     }
 
+    /// 拉取模型列表：GET `{base}/models` 解析 `data[].id` 并排序去重。
+    /// 本机回环强制直连，远端按需走 `proxyURL`；失败返回中文分类错误。
+    static func fetchModels(
+        baseURL: String,
+        apiKey: String? = nil,
+        proxyURL: String? = nil
+    ) async -> Result<GatewayModelsFetchResult, GatewayModelsFetchError> {
+        guard let url = modelsURL(from: baseURL) else { return .failure(.invalidURL) }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = timeout
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let key, !key.isEmpty {
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        }
+        let session = LocalGatewayProbe.makeSession(
+            targetURL: url,
+            proxyURL: LocalGatewayProbe.isLoopbackURL(url.absoluteString) ? nil : proxyURL,
+            timeout: timeout
+        )
+        let started = Date()
+        do {
+            let (data, response) = try await session.data(for: request)
+            let elapsed = Int(max(0, Date().timeIntervalSince(started) * 1000))
+            guard let http = response as? HTTPURLResponse else {
+                return .failure(.network("服务未返回 HTTP 响应"))
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                return .failure(.http(http.statusCode))
+            }
+            return .success(GatewayModelsFetchResult(models: parseModelIDs(data), latencyMs: elapsed))
+        } catch {
+            return .failure(.network("\(shortError(error)) · \(url.absoluteString)"))
+        }
+    }
+
     /// 归一化 `/models` 探测地址：裸 host 补 `/v1/models`，`/chat/completions` 自动替换。
     static func modelsURL(from raw: String) -> URL? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -162,15 +245,58 @@ enum GatewayHealthProbe {
         }
     }
 
-    private static func parseModelIDs(_ data: Data) -> [String] {
+    /// 解析 `/models` JSON：兼容 `data[].id` 与 `models[].name/model`，排序去重且容忍异常输入。
+    static func parseModelIDs(_ data: Data) -> [String] {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+        let raw: [String]
         if let rows = object["data"] as? [[String: Any]] {
-            return rows.compactMap { $0["id"] as? String }.filter { !$0.isEmpty }
+            raw = rows.compactMap { $0["id"] as? String }
+        } else if let rows = object["models"] as? [[String: Any]] {
+            raw = rows.compactMap { ($0["name"] as? String) ?? ($0["model"] as? String) }
+        } else {
+            raw = []
         }
-        if let rows = object["models"] as? [[String: Any]] {
-            return rows.compactMap { ($0["name"] as? String) ?? ($0["model"] as? String) }.filter { !$0.isEmpty }
+        let cleaned = raw.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        return Array(Set(cleaned)).sorted()
+    }
+}
+
+/// 派发默认路由：本地模型 / 在线网关 / 自动（本地优先，失败回退在线）。
+enum DispatchRouteMode: String, CaseIterable, Identifiable, Sendable {
+    case local
+    case online
+    case auto
+
+    var id: String { rawValue }
+
+    /// 设置页完整标签。
+    var title: String {
+        switch self {
+        case .local: return "本地模型"
+        case .online: return "在线网关"
+        case .auto: return "自动（本地优先，失败回退在线）"
         }
-        return []
+    }
+
+    /// 通道条短标签。
+    var shortTitle: String {
+        switch self {
+        case .local: return "本地模型"
+        case .online: return "在线网关"
+        case .auto: return "自动"
+        }
+    }
+
+    /// 从 UserDefaults 读取持久化路由模式，缺省自动。
+    static func load(from defaults: UserDefaults = .standard) -> DispatchRouteMode {
+        guard let raw = defaults.string(forKey: GatewayPreferences.routeModeKey),
+              let mode = DispatchRouteMode(rawValue: raw) else { return .auto }
+        return mode
+    }
+
+    /// 持久化路由模式。
+    func save(to defaults: UserDefaults = .standard) {
+        defaults.set(rawValue, forKey: GatewayPreferences.routeModeKey)
     }
 }
 
@@ -178,6 +304,12 @@ enum GatewayHealthProbe {
 enum GatewayPreferences {
     static let orderKey = "cf.gateway.order"
     static let disabledKey = "cf.gateway.disabled"
+    /// 本地模型默认网关 id（如 `ollama`）。
+    static let localEndpointKey = "cf.localModel.endpoint"
+    /// 本地模型默认模型名（如 `qwen3:4b`）。
+    static let localModelKey = "cf.localModel.model"
+    /// 派发默认路由模式。
+    static let routeModeKey = "cf.dispatch.route"
 
     /// 本机内置网关行 ID。
     static func localRowID(_ id: String) -> String { "local:\(id)" }

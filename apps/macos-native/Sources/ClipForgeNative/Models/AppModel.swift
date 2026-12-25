@@ -133,6 +133,18 @@ final class AppModel: ObservableObject {
     /// 本机能力探测结果：Ollama / LM Studio / Magpie。
     @Published var localGatewayStatuses: [LocalGatewayStatus] = []
     @Published var isProbingLocalCapabilities: Bool = false
+    /// 已拉取的在线网关模型缓存（gatewayID → 排序去重模型列表）。
+    @Published var availableModelsByGateway: [String: [String]] = [:]
+    /// 本机模型缓存（本机网关 baseURL → 排序去重模型列表）。
+    @Published var localModelsByEndpoint: [String: [String]] = [:]
+    /// 本地模型默认网关 id（`cf.localModel.endpoint`，默认 `ollama`）。
+    @Published var localModelEndpointID: String =
+        UserDefaults.standard.string(forKey: GatewayPreferences.localEndpointKey) ?? "ollama"
+    /// 本地模型默认模型名（`cf.localModel.model`）。
+    @Published var localModelName: String =
+        UserDefaults.standard.string(forKey: GatewayPreferences.localModelKey) ?? ""
+    /// 派发默认路由（`cf.dispatch.route`，默认自动：本地优先，失败回退在线）。
+    @Published var dispatchRouteMode: DispatchRouteMode = DispatchRouteMode.load()
     /// 翻译通道配置（顺序 + 启停，持久化到 `cf.translate.channels`）。
     @Published var translateChannels: [TranslateChannelConfig] = TranslateChannelStore.load()
     /// 翻译并发上限（1...16，持久化到 `cf.translate.maxConcurrency`）。

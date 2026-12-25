@@ -84,11 +84,20 @@ final class GatewayStreamRunner {
         keychain: KeychainStore = KeychainStore(),
         redactedCount: Int = 0,
         proxyURL: String? = nil,
+        fallbackModels: [String] = [],
         onEvent: @escaping (AgentStreamEvent) -> Void = { _ in }
     ) async -> AgentRunResultModel {
         let displayName = gateway.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "内置网关" : gateway.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let start = Date()
+        // 模型为空/占位时先用缓存第 1 个可用模型；仍无模型则拦截，绝不发出必然 HTTP 400 的请求。
+        guard let model = GatewayModelResolver.resolve(configured: gateway.model, cached: fallbackModels) else {
+            return Self.failure(
+                agent: displayName,
+                message: GatewayModelResolver.missingModelGuidance,
+                redactedCount: redactedCount
+            )
+        }
         let storedKey = keychain.apiKey(for: gateway.id)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if gateway.requiresKey && (storedKey?.isEmpty ?? true) {
@@ -100,10 +109,6 @@ final class GatewayStreamRunner {
         }
         guard let url = Self.chatCompletionsURL(from: gateway.url) else {
             return Self.failure(agent: displayName, message: "网关地址无效，请检查 Base URL（需以 http:// 或 https:// 开头）。", redactedCount: redactedCount)
-        }
-        let model = gateway.model.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !model.isEmpty else {
-            return Self.failure(agent: displayName, message: "未配置模型名称，请补全网关模型后重试。", redactedCount: redactedCount)
         }
 
         struct ChatRequest: Encodable {

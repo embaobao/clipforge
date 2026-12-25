@@ -21,7 +21,22 @@ extension AppModel {
             let statuses = await LocalGatewayProbe.probeAll(proxyURL: proxy)
             guard let self else { return }
             self.localGatewayStatuses = statuses
+            var cache = self.localModelsByEndpoint
+            for status in statuses where !status.models.isEmpty {
+                cache[status.baseURL] = Array(Set(status.models)).sorted()
+            }
+            self.localModelsByEndpoint = cache
+            if self.localModelName.isEmpty,
+               let preferred = statuses.first(where: { $0.id == self.localModelEndpointID && $0.online })
+                    ?? statuses.first(where: { $0.online }),
+               let first = (cache[preferred.baseURL] ?? preferred.models).first {
+                self.localModelEndpointID = preferred.id
+                self.localModelName = first
+                UserDefaults.standard.set(preferred.id, forKey: GatewayPreferences.localEndpointKey)
+                UserDefaults.standard.set(first, forKey: GatewayPreferences.localModelKey)
+            }
             self.isProbingLocalCapabilities = false
+            self.bump()
         }
     }
 

@@ -56,7 +56,8 @@ extension AppModel {
         systemPrompt: String,
         original: String,
         redactBeforeSend: Bool,
-        proxyURL: String? = nil
+        proxyURL: String? = nil,
+        allowAutoFallback: Bool = true
     ) async {
         var systemText = systemPrompt
         var userText = userPrompt
@@ -87,7 +88,8 @@ extension AppModel {
             messages: messages,
             keychain: keychain,
             redactedCount: redactedCount,
-            proxyURL: proxyURL
+            proxyURL: proxyURL,
+            fallbackModels: availableModelsByGateway[gateway.id] ?? []
         ) { [weak self] event in
             guard let self, self.activeRunID == runId else { return }
             switch event {
@@ -101,6 +103,21 @@ extension AppModel {
             }
         }
         guard activeRunID == runId else { return }
+        // 自动路由：本地模型失败且配置了「自动」时，回退到默认在线网关重跑一次。
+        let isLocal = LocalGatewayProbe.fallbackSpecs.contains(where: { $0.id == gateway.id })
+            || localGatewayStatuses.contains(where: { $0.id == gateway.id })
+        if !result.ok, allowAutoFallback, dispatchRouteMode == .auto, isLocal,
+           let online = preferredOnlineGateway() {
+            dispatchPhaseText = "本地模型不可用，自动切换到 \(online.name)…"
+            dispatchStreamingText = ""
+            bump()
+            await runGatewayStream(
+                runId: runId, gateway: online, clip: clip,
+                userPrompt: userPrompt, systemPrompt: systemPrompt, original: original,
+                redactBeforeSend: redactBeforeSend, proxyURL: proxyURL, allowAutoFallback: false
+            )
+            return
+        }
         gatewayStreamTask = nil
         finishDispatchRun(runId: runId, displayName: gateway.name, result: result, original: original)
     }

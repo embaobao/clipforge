@@ -1,128 +1,143 @@
 import SwiftUI
 
-/// 「外部 Agent」设置页：真实探测本机 CLI 状态 + 独立目录提示词模板管理。
+/// 「AI 助手与模板」设置页：常用模板、自动衔接开关、本机助手人话状态；
+/// 开发者高级选项（MCP / Skills / 运行日志）默认折叠，不打扰普通用户。
 struct SettingsAgentsSection: View {
     @EnvironmentObject private var model: AppModel
     let onPresent: (SettingsModal) -> Void
+    @State private var advancedExpanded = false
+
+    private let assistantOrder = ["claude", "codex", "omp", "pi"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
-            SettingsOnboardSection()
-            HStack(alignment: .top, spacing: 12) {
-                SettingsTitleBlock(
-                    title: "外部 Agent 直连",
-                    subtitle: "实时探测本机 omp / pi / Claude Code / Codex CLI；模板与策略统一由 app-config.json 单源托管，与 MCP 同源。"
-                )
+            SettingsTitleBlock(
+                title: "AI 助手与模板",
+                subtitle: "开箱即用的常用模板、自动衔接开关和本机已装助手；不懂脚本也能直接用。"
+            )
+            SettingsOnboardSection(onPresent: onPresent)
+            assistantsSection
+            advancedSection
+        }
+        .onAppear {
+            if model.detectedAgents.isEmpty { model.refreshDetectedAgents() }
+        }
+    }
+
+    // MARK: - 已检测到的本机助手
+
+    private var sortedAgents: [DetectedAgentInfo] {
+        model.detectedAgents.sorted { lhs, rhs in
+            let l = assistantOrder.firstIndex(of: lhs.id) ?? assistantOrder.count
+            let r = assistantOrder.firstIndex(of: rhs.id) ?? assistantOrder.count
+            return l < r
+        }
+    }
+
+    private var assistantsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                SectionLabel("已检测到的本机助手")
                 Spacer(minLength: 0)
-                CFButton("重新探测", height: 25) {
+                CFButton("重新探测", height: 24) {
                     model.refreshDetectedAgents()
                 }
             }
+            .padding(.horizontal, 2)
 
             PreferenceGroupCard {
-                if model.detectedAgents.isEmpty {
+                if sortedAgents.isEmpty {
                     HStack(spacing: 8) {
-                        ProgressView()
-                            .controlSize(.small)
-                            .scaleEffect(0.76)
-                        Text("正在探测本机 Agent…")
+                        ProgressView().controlSize(.small).scaleEffect(0.76)
+                        Text("正在探测本机助手…")
                             .font(.cfSans(12))
                             .foregroundStyle(CFColor.ink2)
                         Spacer(minLength: 0)
                     }
                     .padding(.vertical, 14)
                 } else {
-                    ForEach(Array(model.detectedAgents.enumerated()), id: \.element.id) { index, agent in
+                    ForEach(Array(sortedAgents.enumerated()), id: \.element.id) { index, info in
                         if index > 0 { RowDivider() }
-                        PreferenceRow(
-                            title: agent.label,
-                            subtitle: agent.binaryPath ?? "未在 PATH 中找到可执行文件",
-                            showsDot: true,
-                            dotOk: agent.available,
-                            subtitleTruncates: true
-                        ) {
-                            HStack(spacing: 5) {
-                                StatusPill(
-                                    text: agent.protocolBadge,
-                                    fg: CFColor.blueInk,
-                                    bg: CFColor.blueSoft
-                                )
-                                StatusPill(
-                                    text: agent.available ? "已就绪" : "未安装",
-                                    fg: agent.available ? CFColor.green : CFColor.ink2,
-                                    bg: agent.available ? CFColor.greenSoft : CFColor.well
-                                )
-                            }
-                        }
+                        assistantRow(info)
                     }
                 }
             }
+        }
+    }
 
-            HStack(spacing: 8) {
-                SectionLabel("提示词模板")
+    private func assistantRow(_ info: DetectedAgentInfo) -> some View {
+        let agent = externalAgent(for: info.id)
+        let selected = agent.map { model.selectedChannel == .agent($0) } ?? false
+        return HStack(spacing: 10) {
+            ChannelStatusMark(state: info.available ? .ready : .idle)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(friendlyName(info))
+                    .font(.cfSans(12.5, .semibold))
+                    .foregroundStyle(info.available ? CFColor.ink : CFColor.ink2)
+                    .lineLimit(1)
+                Text(info.available ? "已就绪 · 可一键打开" : "未安装")
+                    .font(.cfSans(11))
+                    .foregroundStyle(info.available ? CFColor.green : CFColor.ink3)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if selected {
+                StatusPill(text: "当前默认", fg: CFColor.blueInk, bg: CFColor.blueSoft)
+            }
+            TogglePill(isOn: Binding(
+                get: { selected },
+                set: { on in
+                    if on, let agent {
+                        model.setDefaultChannel(.agent(agent))
+                    } else if !on, selected {
+                        model.setDispatchRouteMode(.auto)
+                    }
+                }
+            ))
+            .disabled(!info.available)
+            .opacity(info.available ? 1 : 0.35)
+            .help(info.available ? "设为默认助手（AI 网关不可用时自动使用）" : "未安装，无法启用")
+        }
+        .padding(.vertical, 9)
+    }
+
+    private func friendlyName(_ info: DetectedAgentInfo) -> String {
+        switch info.id {
+        case "claude": return "Claude Code"
+        case "codex": return "Codex"
+        default: return info.label
+        }
+    }
+
+    private func externalAgent(for id: String) -> ExternalAgent? {
+        switch id {
+        case "claude": return .claudeCode
+        case "codex": return .codexCLI
+        case "omp": return .ompACP
+        case "pi": return .piCLI
+        default: return nil
+        }
+    }
+
+    // MARK: - 开发者高级选项（默认折叠）
+
+    private var advancedSection: some View {
+        DisclosureGroup(isExpanded: $advancedExpanded) {
+            SettingsDeveloperAdvancedView()
+                .padding(.top, 8)
+        } label: {
+            HStack(spacing: 6) {
+                Text("开发者高级选项（MCP 服务 · Skills 导入 · 运行日志）")
+                    .font(.cfSans(11.5, .medium))
+                    .foregroundStyle(CFColor.ink2)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
-                if let warning = model.promptConfigWarning {
-                    Text(warning)
-                        .font(.cfSans(10.5))
-                        .foregroundStyle(CFColor.amber)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                CFButton("+ 新建模板", height: 25) {
-                    onPresent(.addPreset)
-                }
+                Text("默认收起")
+                    .font(.cfSans(10))
+                    .foregroundStyle(CFColor.ink3)
+                    .lineLimit(1)
             }
             .padding(.horizontal, 2)
-            .padding(.top, 2)
-
-            PreferenceGroupCard {
-                if model.promptPresets.isEmpty {
-                    Text("暂无提示词模板")
-                        .font(.cfSans(12))
-                        .foregroundStyle(CFColor.ink3)
-                        .padding(.vertical, 14)
-                } else {
-                    ForEach(Array(model.promptPresets.enumerated()), id: \.element.id) { index, preset in
-                        if index > 0 { RowDivider() }
-                        let isCustom = model.customPresetIDs.contains(preset.id)
-                        PreferenceRow(
-                            title: preset.label,
-                            subtitle: "\(preset.description) · \(preset.kind.title)",
-                            showsDot: false
-                        ) {
-                            HStack(spacing: 4) {
-                                if isCustom {
-                                    StatusPill(
-                                        text: "自定义",
-                                        fg: CFColor.blueInk,
-                                        bg: CFColor.blueSoft
-                                    )
-                                }
-                                CFButton("编辑", height: 25) {
-                                    onPresent(.editPreset(preset))
-                                }
-                                if isCustom {
-                                    CFButton("删除", kind: .ghost, height: 25) {
-                                        model.deletePromptPreset(id: preset.id)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Text("配置文件：\(RustCoreClient.defaultAppConfigPath)")
-                .font(.cfMono(9.5))
-                .foregroundStyle(CFColor.ink3)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .padding(.horizontal, 2)
-        }
-        .onAppear {
-            if model.detectedAgents.isEmpty {
-                model.refreshDetectedAgents()
-            }
         }
     }
 }

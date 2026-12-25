@@ -23,6 +23,7 @@ struct CompanionDispatchPane: View {
                 templateStrip
                 promptComposer
                 channelBar
+                channelGuidanceCard
                 LocalCapabilityStatusView(compact: true)
                 liveFeedbackAndResult
                 Spacer(minLength: 0)
@@ -174,24 +175,13 @@ struct CompanionDispatchPane: View {
 
     private var channelBar: some View {
         HStack(spacing: 6) {
-            Menu {
-                ForEach(model.availableChannels) { channel in
-                    Button { model.selectChannel(channel) } label: {
-                        Label(
-                            model.friendlyChannelName(channel),
-                            systemImage: model.selectedChannel == channel
-                                ? "checkmark"
-                                : (model.isChannelAvailable(channel) ? "circle.fill" : "circle")
-                        )
-                    }
-                }
-            } label: {
+            Menu { channelMenuContent } label: {
                 let effective = model.effectiveDispatchChannel()
                 HStack(spacing: 5) {
                     Circle()
                         .fill(model.isChannelAvailable(effective) ? CFColor.green : CFColor.ink3)
                         .frame(width: 6, height: 6)
-                    Text(model.friendlyChannelName(effective))
+                    Text(channelLabel(effective))
                         .font(.cfSans(10.5, .semibold))
                         .foregroundStyle(CFColor.ink)
                         .lineLimit(1)
@@ -205,7 +195,7 @@ struct CompanionDispatchPane: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .help("选择本次优化使用的通道")
+            .help("选择本次优化使用的模型或助手")
 
             Button { model.toggleRedactBeforeSend() } label: {
                 HStack(spacing: 4) {
@@ -236,6 +226,191 @@ struct CompanionDispatchPane: View {
             .help("校验通过后自动写入剪贴板；告警 / 阻断绝不覆盖")
             Spacer(minLength: 0)
         }
+    }
+
+    // MARK: - 分组通道菜单（本地模型 / 在线网关 / 其他助手）
+
+    @ViewBuilder
+    private var channelMenuContent: some View {
+        Section("本地模型") {
+            let locals = model.localGatewayStatuses.filter {
+                $0.online && GatewayPreferences.isEnabled(GatewayPreferences.localRowID($0.id))
+            }
+            if locals.isEmpty {
+                Button("未检测到本地模型，去设置探测") { openGatewaySettings() }
+            } else {
+                ForEach(locals) { status in
+                    localMenuItem(status)
+                }
+            }
+        }
+        Section("在线网关") {
+            let gateways = model.configuredOnlineGateways
+            if gateways.isEmpty {
+                Button("还没有在线网关，去设置添加") { openGatewaySettings() }
+            } else {
+                ForEach(gateways) { gateway in
+                    onlineGatewayMenuItem(gateway)
+                }
+            }
+        }
+        Section("其他助手") {
+            ForEach([ExternalAgent.claudeCode, .codexCLI, .cursor, .appleNotes], id: \.self) { agent in
+                let channel = DispatchChannel.agent(agent)
+                Button {
+                    model.selectChannel(channel)
+                } label: {
+                    Label(
+                        model.friendlyChannelName(channel),
+                        systemImage: model.selectedChannel == channel
+                            ? "checkmark"
+                            : (model.isChannelAvailable(channel) ? "circle.fill" : "circle")
+                    )
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func localMenuItem(_ status: LocalGatewayStatus) -> some View {
+        let channel = DispatchChannel.gateway(id: status.id)
+        let current = model.resolvedLocalModel(for: status)
+        let models = model.localModels(for: status)
+        let title = "\(status.label) · \(current.isEmpty ? "未选模型" : current)"
+        if models.count > 1 {
+            Menu {
+                ForEach(models, id: \.self) { name in
+                    Button {
+                        model.selectLocalModel(endpointID: status.id, model: name)
+                        model.selectChannel(channel)
+                    } label: {
+                        Label(name, systemImage: current == name ? "checkmark" : "circle")
+                    }
+                }
+            } label: {
+                Label(title, systemImage: model.selectedChannel == channel ? "checkmark" : "circle")
+            }
+        } else {
+            Button {
+                model.selectChannel(channel)
+            } label: {
+                Label(title, systemImage: model.selectedChannel == channel ? "checkmark" : "circle")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func onlineGatewayMenuItem(_ gateway: GatewayConfigModel) -> some View {
+        let channel = DispatchChannel.gateway(id: gateway.id)
+        let current = model.resolvedModel(for: gateway)
+        let models = model.availableModelsByGateway[gateway.id] ?? []
+        let hasKey = !gateway.requiresKey || model.keychainHasKey(gateway.id)
+        let title = "\(gateway.name) · \(current ?? (hasKey ? "未选模型" : "缺 Key"))"
+        let symbol = model.selectedChannel == channel
+            ? "checkmark" : (hasKey ? "circle" : "exclamationmark.triangle")
+        if models.count > 1 && hasKey {
+            Menu {
+                ForEach(models, id: \.self) { name in
+                    Button {
+                        model.selectGatewayModel(gatewayID: gateway.id, model: name)
+                        model.selectChannel(channel)
+                    } label: {
+                        Label(name, systemImage: current == name ? "checkmark" : "circle")
+                    }
+                }
+            } label: {
+                Label(title, systemImage: symbol)
+            }
+        } else {
+            Button {
+                model.selectChannel(channel)
+            } label: {
+                Label(title, systemImage: symbol)
+            }
+        }
+    }
+
+    // MARK: - 未就绪引导卡（不发无效请求）
+
+    @ViewBuilder
+    private var channelGuidanceCard: some View {
+        let effective = model.effectiveDispatchChannel()
+        if case .gateway(let id) = effective {
+            let gateway = model.availableGateways.first(where: { $0.id == id })
+            let isLocal = model.localGatewayStatuses.contains(where: { $0.id == id })
+            if let gateway {
+                let needsKey = gateway.requiresKey && !model.keychainHasKey(id)
+                let current = model.currentModelName(for: effective) ?? ""
+                let needsModel = GatewayModelResolver.isUnselected(current)
+                if needsKey || needsModel {
+                    guidanceBox(
+                        title: needsKey ? "「\(gateway.name)」还没填 API Key" : "「\(gateway.name)」还没选模型",
+                        detail: needsKey ? "填一次 Key 就能直接用，密钥只存在 macOS 钥匙串。" : GatewayModelResolver.missingModelGuidance,
+                        gateway: gateway, isLocal: isLocal
+                    )
+                }
+            } else {
+                guidanceBox(
+                    title: "当前通道还没就绪",
+                    detail: "可能是本地服务未运行或网关已停用，去设置里重新检测即可。",
+                    gateway: nil, isLocal: isLocal
+                )
+            }
+        }
+    }
+
+    private func guidanceBox(
+        title: String, detail: String, gateway: GatewayConfigModel?, isLocal: Bool
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.cfSans(11.5, .semibold))
+                .foregroundStyle(CFColor.amber)
+                .lineLimit(1)
+            Text(detail)
+                .font(.cfSans(10.5))
+                .foregroundStyle(CFColor.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                CFButton("去设置配好", height: 24) { openGatewaySettings() }
+                CFButton(isLocal ? "重新检测" : "重试拉取模型", height: 24) {
+                    if isLocal {
+                        model.refreshLocalCapabilities(force: true)
+                        model.showToast("正在重新检测本地模型…")
+                    } else if let gateway {
+                        Task { @MainActor in
+                            let phase = await model.fetchModels(for: gateway)
+                            switch phase {
+                            case .ready(_, let list): model.showToast("已拉取 \(list.count) 个模型")
+                            case .failed(let short, _): model.showToast("拉取失败：\(short)")
+                            default: break
+                            }
+                        }
+                    } else {
+                        openGatewaySettings()
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(CFColor.amberSoft.opacity(0.55))
+        }
+    }
+
+    private func channelLabel(_ channel: DispatchChannel) -> String {
+        let name = model.friendlyChannelName(channel)
+        if let modelName = model.currentModelName(for: channel), !GatewayModelResolver.isUnselected(modelName) {
+            return "\(name) · \(modelName)"
+        }
+        return name
+    }
+
+    private func openGatewaySettings() {
+        model.prefsTab = .gateway
+        NotificationCenter.default.post(name: .cfOpenSettings, object: nil)
     }
 
     // MARK: - 5. 实时流式反馈与结果卡（编辑 / 校验 / 复制 / 回贴）

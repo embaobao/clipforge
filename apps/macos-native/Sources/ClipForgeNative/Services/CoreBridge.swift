@@ -35,6 +35,12 @@ protocol ClipForgeCoreProviding: AnyObject {
     @discardableResult func addGateway(name: String, model: String, url: String, requiresKey: Bool) -> GatewayItem
     func setDefaultGateway(id: String)
     func setGatewayLatency(id: String, latency: String)
+    /// 仅更新网关模型名（选模型后立即写回）。
+    @discardableResult func updateGatewayModel(id: String, model: String) -> Bool
+    /// 更新网关元数据（名称 / 模型 / 地址 / 是否需要 Key）。
+    @discardableResult func updateGateway(id: String, name: String, model: String, url: String, requiresKey: Bool) -> Bool
+    /// 删除网关元数据（API Key 由调用方另行从 Keychain 清理）。
+    @discardableResult func deleteGateway(id: String) -> Bool
 }
 
 /// 内存核心实现：1:1 复刻 clipforge-native-final.html 的种子数据与闭环行为（含可撤销历史）。
@@ -264,6 +270,34 @@ final class InMemoryCoreStore: ObservableObject, ClipForgeCoreProviding {
     func setGatewayLatency(id: String, latency: String) {
         guard let index = gateways.firstIndex(where: { $0.id == id }) else { return }
         gateways[index].latency = latency
+    }
+
+    @discardableResult
+    func updateGatewayModel(id: String, model: String) -> Bool {
+        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let index = gateways.firstIndex(where: { $0.id == id }) else { return false }
+        gateways[index].model = trimmed
+        return true
+    }
+
+    @discardableResult
+    func updateGateway(id: String, name: String, model: String, url: String, requiresKey: Bool) -> Bool {
+        guard let index = gateways.firstIndex(where: { $0.id == id }) else { return false }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedName.isEmpty { gateways[index].name = trimmedName }
+        if !trimmedModel.isEmpty { gateways[index].model = trimmedModel }
+        if !trimmedURL.isEmpty { gateways[index].url = trimmedURL }
+        gateways[index].requiresKey = requiresKey
+        return true
+    }
+
+    @discardableResult
+    func deleteGateway(id: String) -> Bool {
+        guard let index = gateways.firstIndex(where: { $0.id == id }) else { return false }
+        gateways.remove(at: index)
+        return true
     }
 
     // MARK: - 内部工具

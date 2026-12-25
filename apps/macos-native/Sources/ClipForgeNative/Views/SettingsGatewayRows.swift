@@ -1,57 +1,155 @@
 import SwiftUI
 
-/// 网关行视图模型（rowID 区分本机内置与已配置兼容网关）。
-struct GatewayRow: Identifiable, Equatable {
-    let id: String
-    let gatewayID: String
-    let isLocal: Bool
-    let name: String
-    let baseURL: String
-    let model: String
-    let requiresKey: Bool
+/// 本机模型行（Ollama / LM Studio / Magpie）：状态灯 + 延迟 + 真实模型下拉 + 设为默认。
+struct LocalGatewayRowView: View {
+    let spec: LocalGatewaySpecModel
+    let status: LocalGatewayStatus?
+    let models: [String]
+    let selectedModel: String
+    let isDefault: Bool
+    let onSelectModel: (String) -> Void
+    let onSetDefault: () -> Void
+
+    private var online: Bool { status?.online == true }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ChannelStatusMark(state: online ? .ready : .idle)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(spec.label)
+                        .font(.cfSans(12.5, .semibold))
+                        .foregroundStyle(CFColor.ink)
+                        .lineLimit(1)
+                    if isDefault {
+                        StatusPill(text: "默认", fg: CFColor.blueInk, bg: CFColor.blueSoft)
+                    }
+                }
+                Text(subtitle)
+                    .font(.cfMono(9.5))
+                    .foregroundStyle(CFColor.ink2)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            modelControl
+            if isDefault {
+                StatusPill(text: "已默认", fg: CFColor.green, bg: CFColor.greenSoft)
+            } else {
+                SilentOutlineButton(title: "设为默认", help: "设为派发默认本地模型") { onSetDefault() }
+                    .disabled(!online || models.isEmpty)
+                    .opacity(!online || models.isEmpty ? 0.4 : 1)
+            }
+        }
+        .padding(.vertical, 8)
+    }
+
+    private var subtitle: String {
+        guard let status, status.online else {
+            return "未检测到 · 装好 Ollama 或 LM Studio 后点「重新检测」"
+        }
+        let latency = status.latencyMs.map { " · \($0)ms" } ?? ""
+        let count = models.isEmpty ? "" : " · \(models.count) 个模型"
+        return "在线\(latency)\(count)"
+    }
+
+    @ViewBuilder
+    private var modelControl: some View {
+        if online && !models.isEmpty {
+            Menu {
+                ForEach(models, id: \.self) { name in
+                    Button {
+                        onSelectModel(name)
+                    } label: {
+                        Label(name, systemImage: selectedModel == name ? "checkmark" : "circle")
+                    }
+                }
+            } label: {
+                chip(text: selectedModel.isEmpty ? "选模型" : selectedModel, active: !selectedModel.isEmpty)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("从本机已拉取模型中选择")
+        } else {
+            chip(text: online ? "暂无模型" : "未运行", active: false)
+                .opacity(0.6)
+        }
+    }
+
+    private func chip(text: String, active: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(text)
+                .font(.cfMono(10, .medium))
+                .foregroundStyle(active ? CFColor.ink : CFColor.ink3)
+                .lineLimit(1)
+                .frame(maxWidth: 150, alignment: .leading)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 7.5, weight: .semibold))
+                .foregroundStyle(CFColor.ink3)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 24)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(CFColor.well))
+        .overlay {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(CFColor.hairline, lineWidth: 0.6)
+                .allowsHitTesting(false)
+        }
+    }
 }
 
-/// 单行优先级条目：pin/主力单选 + 状态灯 + 名称/URL/planFact + 静默描边操作。
-struct GatewayPriorityRow: View {
-    @EnvironmentObject private var model: AppModel
-    let row: GatewayRow
-    let index: Int
-    let isPrimary: Bool
+/// 在线兼容网关行：状态灯 + 行内模型下拉 + 测试并刷新 + 设为默认 + 编辑 + ⋯ 更多菜单。
+struct OnlineGatewayRowView: View {
+    let gateway: GatewayConfigModel
     let phase: GatewayProbePhase
+    let models: [String]
+    let currentModel: String?
+    let isDefault: Bool
+    let hasKey: Bool
     let canMoveUp: Bool
     let canMoveDown: Bool
-    let onPromote: () -> Void
+    let onSelectModel: (String) -> Void
+    let onTest: () -> Void
+    let onSetDefault: () -> Void
+    let onEdit: () -> Void
     let onMove: (Int) -> Void
     let onToggle: () -> Void
-    let onTest: () -> Void
-    let onEditKey: () -> Void
+    let onDelete: () -> Void
     let onCopyError: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 9) {
-                promoteButton
+                ChannelStatusMark(state: markState)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        ChannelStatusMark(state: markState)
-                        Text(row.name)
+                        Text(gateway.name)
                             .font(.cfSans(12.5, .semibold))
                             .foregroundStyle(CFColor.ink)
                             .lineLimit(1)
-                        Text(row.model)
-                            .font(.cfMono(9.5, .medium))
-                            .foregroundStyle(CFColor.ink3)
-                            .lineLimit(1)
+                        if isDefault {
+                            StatusPill(text: "默认", fg: CFColor.blueInk, bg: CFColor.blueSoft)
+                        }
+                        if gateway.requiresKey && !hasKey {
+                            StatusPill(text: "缺 Key", fg: CFColor.red, bg: CFColor.redSoft)
+                        }
                     }
-                    Text("\(row.baseURL) · \(planFact)")
+                    Text(subtitle)
                         .font(.cfMono(9.5))
                         .foregroundStyle(CFColor.ink2)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .help(planHelp)
                 }
                 Spacer(minLength: 8)
-                actions
+                modelMenu
+                SilentOutlineButton(title: "测试并刷新", help: "调用 /models 拉取真实模型列表") { onTest() }
+                if isDefault {
+                    StatusPill(text: "已默认", fg: CFColor.green, bg: CFColor.greenSoft)
+                } else {
+                    SilentOutlineButton(title: "设为默认", help: "设为在线网关默认主力") { onSetDefault() }
+                }
+                SilentOutlineButton(title: "编辑", help: "编辑名称 / 地址 / Key") { onEdit() }
+                moreMenu
             }
             if case .failed(_, let detail) = phase {
                 errorStrip(detail)
@@ -69,54 +167,81 @@ struct GatewayPriorityRow: View {
         }
     }
 
-    private var roleLabel: String { isPrimary ? "主力" : "降级 #\(index)" }
-
-    private var planFact: String {
+    private var subtitle: String {
         switch phase {
-        case .probing: return "探测中…"
-        case .ready(let ms, let models):
-            let count = models.isEmpty ? "" : " · \(models.count) 模型"
-            return "\(roleLabel) · \(ms)ms\(count)"
-        case .failed(let short, _): return "失败 · \(short)"
+        case .probing: return "\(gateway.url) · 拉取模型中…"
+        case .ready(let ms, let list):
+            let latency = ms > 0 ? "\(ms)ms · " : ""
+            return "\(gateway.url) · \(latency)\(list.count) 个模型"
+        case .failed(let short, _):
+            return "\(gateway.url) · 失败 · \(short)"
         case .idle:
-            if row.requiresKey {
-                return "\(roleLabel) · \(model.keychainHasKey(row.gatewayID) ? "Keychain" : "缺 Key")"
-            }
-            return "\(roleLabel) · \(row.isLocal ? "本机直连" : "未测速")"
+            if gateway.requiresKey && !hasKey { return "\(gateway.url) · 还没填 API Key" }
+            if currentModel == nil { return "\(gateway.url) · 还没选模型" }
+            return gateway.url
         }
     }
 
-    private var planHelp: String {
-        if case .failed(_, let detail) = phase { return detail }
-        return "\(row.name) · \(row.baseURL)"
-    }
-
-    private var promoteButton: some View {
-        Button(action: onPromote) {
-            ZStack {
-                Circle()
-                    .strokeBorder(CFColor.ink3.opacity(0.55), lineWidth: 1)
-                    .frame(width: 14, height: 14)
-                if isPrimary {
-                    Circle().fill(CFColor.blue).frame(width: 8, height: 8)
+    @ViewBuilder
+    private var modelMenu: some View {
+        Menu {
+            if models.isEmpty {
+                Button("先点「测试并刷新」拉取模型") {}
+                    .disabled(true)
+            } else {
+                ForEach(models, id: \.self) { name in
+                    Button {
+                        onSelectModel(name)
+                    } label: {
+                        Label(name, systemImage: currentModel == name ? "checkmark" : "circle")
+                    }
                 }
             }
-            .frame(width: 22, height: 22)
+        } label: {
+            HStack(spacing: 4) {
+                Text(currentModel ?? "选模型")
+                    .font(.cfMono(10, .medium))
+                    .foregroundStyle(currentModel == nil ? CFColor.amber : CFColor.ink)
+                    .lineLimit(1)
+                    .frame(maxWidth: 150, alignment: .leading)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 7.5, weight: .semibold))
+                    .foregroundStyle(CFColor.ink3)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(CFColor.well))
+            .overlay {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(currentModel == nil ? CFColor.amber.opacity(0.5) : CFColor.hairline, lineWidth: 0.6)
+                    .allowsHitTesting(false)
+            }
         }
-        .buttonStyle(NoChromeButtonStyle())
-        .help(isPrimary ? "当前主力" : "设为主力（置顶并启用）")
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("直接切换该网关的模型")
     }
 
-    private var actions: some View {
-        HStack(spacing: 4) {
-            SilentOutlineButton(title: "测试", help: "真实探测 \(row.baseURL)/models") { onTest() }
-            SilentOutlineIcon(system: "arrow.up", help: "上移", disabled: !canMoveUp) { onMove(-1) }
-            SilentOutlineIcon(system: "arrow.down", help: "下移", disabled: !canMoveDown) { onMove(1) }
-            if !row.isLocal && row.requiresKey {
-                SilentOutlineButton(title: "编辑 Key", help: "编辑 Keychain API Key") { onEditKey() }
-            }
-            SilentOutlineButton(title: "停用", help: "移到已停用区") { onToggle() }
+    private var moreMenu: some View {
+        Menu {
+            Button { onMove(-1) } label: { Label("上移", systemImage: "arrow.up") }
+                .disabled(!canMoveUp)
+            Button { onMove(1) } label: { Label("下移", systemImage: "arrow.down") }
+                .disabled(!canMoveDown)
+            Divider()
+            Button { onToggle() } label: { Label("停用", systemImage: "pause.circle") }
+            Divider()
+            Button(role: .destructive) { onDelete() } label: { Label("删除网关", systemImage: "trash") }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(CFColor.ink2)
+                .frame(width: 22, height: 22)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(CFColor.well))
         }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("上移 / 下移 / 停用 / 删除")
     }
 
     private func errorStrip(_ detail: String) -> some View {
@@ -135,7 +260,7 @@ struct GatewayPriorityRow: View {
         .background {
             RoundedRectangle(cornerRadius: 8, style: .continuous).fill(CFColor.redSoft.opacity(0.7))
         }
-        .padding(.leading, 31)
+        .padding(.leading, 21)
     }
 }
 

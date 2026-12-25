@@ -21,134 +21,6 @@ enum LocalDispatchTool: String, CaseIterable, Identifiable, Sendable {
 
 /// 「问 AI / 派发」面板的本地动作：通道选择、提示词组合、预设切换、流式启动与零延迟工具。
 extension AppModel {
-    // MARK: - 通道
-
-    /// 当前可用网关列表：`app-config.json` 为优先来源，并兼容既有核心网关。
-    var availableGateways: [GatewayConfigModel] {
-        var list = (appConfig?.gateways ?? []).filter { GatewayPreferences.isEnabled("cfg:\($0.id)") }
-        for item in gateways where !list.contains(where: { $0.id == item.id }) {
-            guard GatewayPreferences.isEnabled("cfg:\(item.id)") else { continue }
-            list.append(GatewayConfigModel(
-                id: item.id, name: item.name, model: item.model, url: item.url,
-                isDefault: item.isDefault, requiresKey: item.requiresKey
-            ))
-        }
-        // 本机探测在线的 Ollama / LM Studio / Magpie 作为免 Key 网关并入可选列表。
-        for local in localGatewayStatuses where local.online {
-            guard GatewayPreferences.isEnabled("local:\(local.id)") else { continue }
-            if !list.contains(where: { $0.id == local.id || $0.url == local.baseURL }) {
-                list.append(GatewayConfigModel(
-                    id: local.id, name: local.label,
-                    model: local.model.isEmpty ? "local-model" : local.model,
-                    url: local.baseURL, isDefault: false, requiresKey: false
-                ))
-            }
-        }
-        return list
-    }
-
-    /// 默认通道可选列表：网关列表在前，随后是外部 Agent（omp / pi / ...）。
-    var availableChannels: [DispatchChannel] {
-        var list: [DispatchChannel] = []
-        list += availableGateways.map { .gateway(id: $0.id) }
-        list += ExternalAgent.allCases.map { .agent($0) }
-        return list
-    }
-
-    /// 通道展示名称（网关取配置名，Agent 取显示名）。
-    func channelDisplayName(_ channel: DispatchChannel) -> String {
-        switch channel {
-        case .gateway(let id):
-            return availableGateways.first(where: { $0.id == id })?.name ?? id
-        case .agent(let agent):
-            return agent.displayName
-        }
-    }
-
-    /// 通道短名（用于状态文案）。
-    func shortDispatchChannelName(_ channel: DispatchChannel) -> String {
-        switch channel {
-        case .gateway(let id):
-            return availableGateways.first(where: { $0.id == id })?.name ?? "内置网关"
-        case .agent(let agent):
-            return shortDispatchAgentName(agent)
-        }
-    }
-
-    /// 面向「优化」面板的友好通道名：不暴露 ACP / MCP / Onboard 等术语。
-    func friendlyChannelName(_ channel: DispatchChannel) -> String {
-        switch channel {
-        case .gateway(let id):
-            return availableGateways.first(where: { $0.id == id })?.name ?? "内置模型"
-        case .agent(let agent):
-            switch agent {
-            case .ompACP: return "本机 omp"
-            case .piCLI: return "本机 pi"
-            case .claudeCode: return "Claude Code"
-            case .cursor: return "Cursor"
-            case .codexCLI: return "Codex CLI"
-            case .appleNotes: return "Apple 备忘录"
-            }
-        }
-    }
-
-    /// 通道当前是否可用：网关看 Keychain，本机 Agent 看真实探测结果。
-    func isChannelAvailable(_ channel: DispatchChannel) -> Bool {
-        switch channel {
-        case .gateway(let id):
-            guard let gateway = availableGateways.first(where: { $0.id == id }) else { return false }
-            return !gateway.requiresKey || keychainHasKey(id)
-        case .agent(let agent):
-            return isAgentAvailable(agent)
-        }
-    }
-
-    /// 默认派发优先级：首个在线本机小模型网关（Ollama / LM Studio / Magpie）→
-    /// 用户配置的默认兼容网关 → omp / pi；用户显式选择的其他通道始终优先。
-    func effectiveDispatchChannel() -> DispatchChannel {
-        if selectedChannel != .agent(.ompACP) {
-            return selectedChannel
-        }
-        if let local = localGatewayStatuses.first(where: {
-            $0.online && GatewayPreferences.isEnabled(GatewayPreferences.localRowID($0.id))
-        }),
-           let gateway = availableGateways.first(where: { $0.id == local.id || $0.url == local.baseURL }) {
-            return .gateway(id: gateway.id)
-        }
-        if let fallback = availableGateways.first(where: { $0.isDefault }),
-           isChannelAvailable(.gateway(id: fallback.id)) {
-            return .gateway(id: fallback.id)
-        }
-        if isAgentAvailable(.ompACP) { return .agent(.ompACP) }
-        if isAgentAvailable(.piCLI) { return .agent(.piCLI) }
-        return selectedChannel
-    }
-
-    /// 行内切换本次派发通道（不强制改写默认配置，保持外部配置同步可控）。
-    func selectChannel(_ channel: DispatchChannel) {
-        selectedChannel = channel
-        if let agent = channel.agent { selectedDispatchAgent = agent }
-    }
-
-    /// 设置页切换默认通道并写入 `app-config.json`。
-    func setDefaultChannel(_ channel: DispatchChannel) {
-        selectedChannel = channel
-        if let agent = channel.agent { selectedDispatchAgent = agent }
-        if patchAppConfig(["defaultChannel": channel.rawValue]) {
-            showToast("默认通道：\(channelDisplayName(channel))")
-        }
-    }
-
-    /// 行内「脱敏」胶囊：直接写回配置单源。
-    func toggleRedactBeforeSend() {
-        _ = patchAppConfig(["redactBeforeSend": !dispatchRedactEnabled])
-    }
-
-    /// 行内「自动复制」胶囊：直接写回配置单源。
-    func toggleAutoCopyResult() {
-        _ = patchAppConfig(["autoCopyResult": !(appConfig?.autoCopyResult ?? true)])
-    }
-
     // MARK: - 提示词组合
 
     /// 把用户输入指令（为空时回退预设说明 / 默认指令）与当前剪贴板正文结构化拼接。
@@ -238,6 +110,16 @@ extension AppModel {
             showToast("正在生成中，可按 Esc 停止")
             return
         }
+        if selectedChannel == .agent(.ompACP) {
+            if dispatchRouteMode == .local, preferredLocalGateway() == nil {
+                showToast("还没有可用的本地模型：请到设置 → 网关与模型 点「探测本地模型」")
+                return
+            }
+            if dispatchRouteMode == .online, preferredOnlineGateway() == nil {
+                showToast("还没有可用的在线网关：请到设置 → 网关与模型 添加网关并填入 API Key")
+                return
+            }
+        }
         guard let clip = displayedCompanionClip ?? currentClip else {
             showToast("没有可派发的剪贴板内容")
             return
@@ -288,10 +170,19 @@ extension AppModel {
                 bump()
                 return
             }
+            // 空模型 / 占位模型先尝试用已拉取缓存兜底，仍无可用模型则拦截，绝不发出必然 HTTP 400 的请求。
+            let cached = availableModelsByGateway[gateway.id] ?? []
+            guard let resolved = GatewayModelResolver.resolve(configured: gateway.model, cached: cached) else {
+                interceptMissingModel()
+                return
+            }
+            var resolvedGateway = gateway
+            resolvedGateway.model = resolved
+            if resolved != gateway.model { _ = updateGatewayModel(id: gateway.id, model: resolved) }
             gatewayStreamTask = Task { @MainActor [weak self] in
                 guard let self else { return }
                 await self.runGatewayStream(
-                    runId: runID, gateway: gateway, clip: clip,
+                    runId: runID, gateway: resolvedGateway, clip: clip,
                     userPrompt: userPrompt, systemPrompt: systemPrompt,
                     original: original, redactBeforeSend: redact,
                     proxyURL: self.appConfig?.proxyUrl
@@ -313,6 +204,19 @@ extension AppModel {
                 }
             }
         }
+    }
+
+    /// 未选模型拦截：停止计时、不发起网络请求，并给出可点击路径的中文引导。
+    private func interceptMissingModel() {
+        stopDispatchTimer()
+        activeRunID = nil
+        runningAgent = nil
+        dispatchPhaseText = nil
+        outputValidation = nil
+        autoCopyStatus = "请先选择模型后再试"
+        dispatchResult = DispatchResult(head: "还没选模型", body: GatewayModelResolver.missingModelGuidance)
+        bump()
+        showToast("还没选模型，请先选择模型")
     }
 
     /// 非 CLI 目标快速直连：停止计时器并复用现有派发实现。
@@ -396,74 +300,4 @@ extension AppModel {
         return "已保留占位符：\(variables.joined(separator: "、"))\n\n\(content)"
     }
 
-    // MARK: - 外部派发（由 AppModel 主文件迁入，保持单文件 ≤500 行）
-
-    /// 派发到指定外部 Agent：本机 CLI 走真实流式进程，Apple 备忘录走 NotesSync，其余走安全载荷。
-    func dispatch(to agent: ExternalAgent, clip overrideClip: ClipItem? = nil) {
-        guard let clip = overrideClip ?? currentClip else { return }
-        if agent.runsLiveCLI {
-            runLiveAgent(agent, clip: clip)
-            return
-        }
-        if agent == .appleNotes {
-            let archived = NotesSync.archiveNote(for: clip)
-            activeKey = "ext-\(agent.rawValue)"
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                guard let self else { return }
-                let outcome = self.notesSync.sync(note: archived)
-                DispatchQueue.main.async {
-                    switch outcome {
-                    case .success:
-                        self.applyDispatchResult(
-                            DispatchResult(
-                                head: "已派发 → Apple 备忘录",
-                                body: "已传递 \(clip.content.count) 字符上下文（HTML 安全转义 · 幂等归档至「ClipForge」文件夹）。"
-                            ),
-                            agent: agent,
-                            toast: "已连接并派发至 Apple 备忘录"
-                        )
-                    case .failure(let error):
-                        _ = self.copyToPasteboardMarked(clip.content)
-                        self.applyDispatchResult(
-                            DispatchResult(
-                                head: "已派发 → Apple 备忘录",
-                                body: "归档失败：\(error.localizedDescription)。已改为剪贴板安全载荷（\(clip.content.count) 字符）。"
-                            ),
-                            agent: agent,
-                            toast: "备忘录写入失败，已改为剪贴板载荷"
-                        )
-                    }
-                }
-            }
-            return
-        }
-        let outcome = dispatcher.dispatch(clip, to: agent)
-        clipboardWatcher?.markSelfWrite()
-        applyDispatchResult(DispatchResult(head: outcome.head, body: outcome.body), agent: agent, toast: outcome.toast)
-    }
-
-    func applyDispatchResult(_ result: DispatchResult, agent: ExternalAgent, toast message: String) {
-        outputValidation = nil; autoCopyStatus = nil; editingResult = false
-        dispatchResult = result
-        activeKey = "ext-\(agent.rawValue)"
-        bump()
-        showToast(message)
-    }
-
-    /// 复制当前优化结果并提示；写回剪贴板时跳过自身重复采集。
-    func pasteDispatchResult() {
-        guard let result = dispatchResult else { return }
-        _ = copyToPasteboardMarked(result.body)
-        showToast("已复制结果 · 可在原处粘贴")
-    }
-
-    /// 把当前优化结果存入随记并收藏对应条目。
-    func saveDispatchResultAsNote() {
-        guard let clip = displayedCompanionClip ?? currentClip, let result = dispatchResult else { return }
-        _ = core.addNote(title: "\(clip.app) · \(result.head)", body: result.body, category: .prompt)
-        setClipFavorite(clipID: clip.id, favorite: true)
-        syncPinnedSnapshotIfNeeded(clipID: clip.id, favorite: true)
-        bump()
-        showToast("已存入随记并收藏")
-    }
 }
