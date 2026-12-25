@@ -1,0 +1,4 @@
+module CClipForgeCore {
+    header "clipforge_core.h"
+    export *
+}

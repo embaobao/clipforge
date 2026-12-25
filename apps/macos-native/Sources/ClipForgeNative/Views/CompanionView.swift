@@ -1,0 +1,310 @@
+import SwiftUI
+
+/// Companion 外壳：极简顶栏（类型徽章 + #标签 + 悬浮图钉 + 关闭）+ 预览 / 编辑 / 优化三态 + 底栏。
+struct CompanionView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hoveredTab: CompanionMode?
+
+    var body: some View {
+        GlassWindowShell(blurRadius: model.blurPx) {
+            VStack(spacing: 0) {
+                header
+                tabs
+                if let clip = model.displayedCompanionClip {
+                    switch model.companionMode {
+                    case .preview:
+                        CompanionPreviewPane(clip: clip)
+                    case .edit:
+                        CompanionEditPane(clip: clip)
+                    case .dispatch:
+                        CompanionDispatchPane(clip: clip)
+                    }
+                } else {
+                    Spacer(minLength: 0)
+                }
+                footer
+            }
+        }
+        .overlay(alignment: .bottom) {
+            UndoToastBanner()
+                .padding(.horizontal, 16)
+                .padding(.bottom, DesignTokens.footHeight + 10)
+        }
+        .overlay {
+            if model.showGroupPicker && model.overlayHostOnCompanion {
+                GroupPickerOverlay()
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                    .zIndex(30)
+            }
+        }
+        .overlay {
+            if model.showShortcutHelp && model.overlayHostOnCompanion {
+                ShortcutHelpOverlay()
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                    .zIndex(31)
+            }
+        }
+        .animation(reduceMotion ? nil : DesignTokens.ease, value: model.showShortcutHelp)
+        .animation(reduceMotion ? nil : DesignTokens.ease, value: model.showGroupPicker)
+    }
+
+    // MARK: - 极简顶栏
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            if let clip = model.displayedCompanionClip {
+                Text(clip.kindBadge)
+                    .font(.cfMono(9, .semibold))
+                    .tracking(0.7)
+                    .foregroundStyle(CFColor.ink2)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(CFColor.well)
+                    }
+                ForEach(Array(clip.tags.prefix(2)), id: \.self) { tag in
+                    Text("#\(tag)")
+                        .font(.cfSans(10.5, .medium))
+                        .foregroundStyle(CFColor.ink2)
+                        .lineLimit(1)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule(style: .continuous).fill(CFColor.well))
+                }
+                if clip.isSensitive {
+                    Image(systemName: "lock.shield")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(CFColor.amber)
+                        .help("含疑似敏感信息")
+                }
+            }
+            Spacer(minLength: 4)
+            Button {
+                model.togglePinnedRef()
+            } label: {
+                Image(systemName: model.pinnedRef ? "pin.fill" : "pin")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(model.pinnedRef ? CFColor.ink : CFColor.ink3)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(model.pinnedRef ? CFColor.wellStrong : Color.clear))
+            }
+            .buttonStyle(NoChromeButtonStyle())
+            .help("悬浮参考 ⌘⇧P")
+            CFButton("✕", kind: .ghost, height: 26) {
+                model.companionOpen = false
+            }
+            .help("关闭 ⌘W")
+        }
+        .padding(.top, 12)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 6)
+    }
+
+    // MARK: - 三态 tab
+
+    private var tabs: some View {
+        HStack(spacing: 2) {
+            ForEach(CompanionMode.allCases) { mode in
+                let active = model.companionMode == mode
+                Button {
+                    withAnimation(reduceMotion ? nil : DesignTokens.ease) {
+                        model.companionMode = mode
+                    }
+                } label: {
+                    Text(mode.title)
+                        .font(.cfSans(11.5, active ? .semibold : .medium))
+                        .foregroundStyle(active ? CFColor.ink : CFColor.ink2)
+                        .lineLimit(1)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background {
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(active ? CFColor.wellStrong : (hoveredTab == mode ? CFColor.hover : Color.clear))
+                        }
+                }
+                .buttonStyle(NoChromeButtonStyle())
+                .onHover { hovering in
+                    if hovering {
+                        hoveredTab = mode
+                    } else if hoveredTab == mode {
+                        hoveredTab = nil
+                    }
+                }
+                .animation(DesignTokens.easeFast, value: hoveredTab)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    // MARK: - 底栏
+
+    private var footer: some View {
+        HStack(spacing: 0) {
+            Text("⌘S 保存 · ⌘/ 速查")
+                .font(.cfSans(10.5))
+                .foregroundStyle(CFColor.ink3)
+            Spacer()
+            CFButton("复制 ⌘C", kind: .primary) {
+                model.copyDisplayedClip()
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: DesignTokens.footHeight)
+        .background(LinearGradient(colors: [CFColor.well, Color.clear], startPoint: .bottom, endPoint: .top))
+    }
+}
+
+/// 预览态：全文卡片 + 可点即复制的提取字段 + 紧贴底部的 1 行 `<1ms` 剪贴板快捷动作胶囊。
+struct CompanionPreviewPane: View {
+    let clip: ClipItem
+    @EnvironmentObject private var model: AppModel
+    @State private var hoveredField: String?
+
+    private var isMono: Bool {
+        clip.kind == "CODE" || clip.kind == "JSON"
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if clip.isSensitive {
+                        HStack(spacing: 6) {
+                            Image(systemName: "lock.shield")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text("含疑似敏感信息 · 可点底部「脱敏」后再复制")
+                                .font(.cfSans(10.5, .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(CFColor.amber)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background {
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(CFColor.amberSoft)
+                        }
+                    }
+                    Text(RichText.highlight(clip.content))
+                        .font(isMono ? .cfMono(12, .regular) : .cfSans(12.8, .regular))
+                        .lineSpacing(isMono ? 3.5 : 4.8)
+                        .foregroundStyle(CFColor.ink)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                        .background {
+                            RoundedRectangle(cornerRadius: DesignTokens.rCard, style: .continuous)
+                                .fill(CFColor.well)
+                        }
+                    if !clip.fields.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            SectionLabel("提取字段（D）· 点即复制")
+                                .padding(.horizontal, 2)
+                            ForEach(Array(clip.fields.enumerated()), id: \.element.id) { index, field in
+                                FieldExtractRow(
+                                    field: field,
+                                    isActive: index == model.fieldIndex,
+                                    hovered: hoveredField == field.id
+                                ) {
+                                    model.copyField(at: index)
+                                }
+                                .onHover { hovering in
+                                    if hovering {
+                                        hoveredField = field.id
+                                    } else if hoveredField == field.id {
+                                        hoveredField = nil
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, 4)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            quickActionBar
+        }
+    }
+
+    /// 紧贴底部的 1 行 `<1ms` 剪贴板快捷操作胶囊：点击秒拷 / 收藏。
+    private var quickActionBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Text("<1ms")
+                    .font(.cfMono(8.5, .semibold))
+                    .foregroundStyle(CFColor.ink3)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .background(Capsule(style: .continuous).fill(CFColor.well))
+                ForEach(ClipQuickAction.allCases) { action in
+                    let activeFavorite = action == .favorite && clip.isFavorite
+                    Button {
+                        model.performQuickAction(action, clip: clip)
+                    } label: {
+                        HStack(spacing: 3) {
+                            if action == .favorite {
+                                Image(systemName: clip.isFavorite ? "star.fill" : "star")
+                                    .font(.system(size: 9, weight: .medium))
+                            }
+                            Text(action.title)
+                                .font(.cfSans(10.5, .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(activeFavorite ? CFColor.star : CFColor.ink2)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(Capsule(style: .continuous).fill(CFColor.well))
+                    }
+                    .buttonStyle(PressScaleStyle(scale: 0.95))
+                    .help(action.help)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+        }
+        .background(LinearGradient(colors: [CFColor.well, Color.clear], startPoint: .bottom, endPoint: .top))
+    }
+}
+
+private struct FieldExtractRow: View {
+    let field: ClipField
+    let isActive: Bool
+    let hovered: Bool
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(field.k)
+                        .font(.cfMono(9.5, .semibold))
+                        .tracking(0.76)
+                        .foregroundStyle(CFColor.ink3)
+                        .lineLimit(1)
+                    Text(field.v)
+                        .font(.cfMono(12.5, .medium))
+                        .foregroundStyle(CFColor.ink)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                KeyCap("↵")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(isActive ? CFColor.blueSoft : (hovered ? CFColor.wellStrong : CFColor.well))
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        }
+        .buttonStyle(NoChromeButtonStyle())
+    }
+}

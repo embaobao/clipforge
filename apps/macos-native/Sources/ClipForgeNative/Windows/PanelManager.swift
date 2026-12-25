@@ -1,0 +1,426 @@
+import AppKit
+import SwiftUI
+
+/// 窗口管理器：预热双 NSPanel、零遮挡贴边、三态形变、失焦自动收起、全局热键与本地键盘路由。
+final class PanelManager: NSObject, NSWindowDelegate {
+    let model: AppModel
+
+    var mainPanel: FloatingPanel?
+    var companionPanel: FloatingPanel?
+    var notesWindow: OverlayWindow?
+    var settingsWindow: OverlayWindow?
+    var previousApp: NSRunningApplication?
+
+    private var keyMonitor: Any?
+    private var resignObserver: NSObjectProtocol?
+    private var settingsAgentsObserver: NSObjectProtocol?
+    private var openSettingsObserver: NSObjectProtocol?
+    private var hotKeyCenter: GlobalHotKeyCenter?
+    private var isStarted = false
+    /// 主面板 / Companion 显隐动效代际号：新动画开始即打断旧动画，避免闪烁。
+    var mainHideGeneration = 0
+    var companionHideGeneration = 0
+    /// 最近一次主面板位置（供「记忆位置」模式恢复）。
+    var lastMainOrigin: CGPoint?
+
+    init(model: AppModel) {
+        self.model = model
+        super.init()
+    }
+
+    deinit {
+        stop()
+    }
+
+    // MARK: - 生命周期
+
+    func start() {
+        guard !isStarted else { return }
+        isStarted = true
+        setupPanels()
+        wireModel()
+        applyTheme(model.themeMode)
+        installKeyMonitor()
+        let center = GlobalHotKeyCenter { [weak self] in
+            self?.toggleMain()
+        }
+        hotKeyCenter = center
+        center.start()
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.handleAppResignActive()
+        }
+        settingsAgentsObserver = NotificationCenter.default.addObserver(
+            forName: .cfOpenSettingsAgents,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.openSettingsAgents()
+        }
+        openSettingsObserver = NotificationCenter.default.addObserver(
+            forName: .cfOpenSettings,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.showSettings()
+        }
+        showMain()
+    }
+
+    func stop() {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
+        hotKeyCenter?.stop()
+        hotKeyCenter = nil
+        if let resignObserver {
+            NotificationCenter.default.removeObserver(resignObserver)
+            self.resignObserver = nil
+        }
+        if let settingsAgentsObserver {
+            NotificationCenter.default.removeObserver(settingsAgentsObserver)
+            self.settingsAgentsObserver = nil
+        }
+        if let openSettingsObserver {
+            NotificationCenter.default.removeObserver(openSettingsObserver)
+            self.openSettingsObserver = nil
+        }
+        model.stopClipboardWatcher()
+        mainPanel?.orderOut(nil)
+        companionPanel?.orderOut(nil)
+        notesWindow?.orderOut(nil)
+        settingsWindow?.orderOut(nil)
+    }
+
+    private func wireModel() {
+        model.onCompanionLayout = { [weak self] in
+            self?.relayoutCompanion(animated: true)
+        }
+        model.onClipSwitch = { id in
+            ClipForgeSignposts.logger.debug("switchClip \(id, privacy: .public)")
+            ClipForgeSignposts.signposter.emitEvent("switchClip")
+        }
+        model.onThemeChanged = { [weak self] mode in
+            self?.applyTheme(mode)
+        }
+    }
+
+    // MARK: - 面板预热与配置
+
+    private func setupPanels() {
+        let main = FloatingPanel(
+            contentRect: NSRect(origin: .zero, size: DesignTokens.mainSize),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        configure(panel: main)
+        main.isMovableByWindowBackground = true
+        main.delegate = self
+        let mainHosting = NSHostingView(rootView: MainPanelView().environmentObject(model))
+        mainHosting.frame = NSRect(origin: .zero, size: DesignTokens.mainSize)
+        mainHosting.autoresizingMask = [.width, .height]
+        main.contentView = mainHosting
+        configureContentViewLayer(main)
+        main.setFrame(targetMainFrame(), display: false)
+        mainPanel = main
+
+        let companionSize = CGSize(width: CompanionMode.preview.width, height: DesignTokens.companionHeight)
+        let companion = FloatingPanel(
+            contentRect: NSRect(origin: .zero, size: companionSize),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        configure(panel: companion)
+        companion.isMovableByWindowBackground = false
+        companion.delegate = self
+        let companionHosting = NSHostingView(rootView: CompanionView().environmentObject(model))
+        companionHosting.frame = NSRect(origin: .zero, size: companionSize)
+        companionHosting.autoresizingMask = [.width, .height]
+        companion.contentView = companionHosting
+        configureContentViewLayer(companion)
+        companionPanel = companion
+
+        relayoutCompanion(animated: false)
+        companion.orderOut(nil)
+    }
+
+    private func configure(panel: NSPanel) {
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = false
+        panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none
+        panel.isExcludedFromWindowsMenu = true
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.isMovable = false
+        panel.worksWhenModal = true
+        configureContentViewLayer(panel)
+    }
+
+    /// 统一配置透明圆角窗壳，确保 WindowServer 按真实 Alpha 绘制系统阴影且不出现矩形黑角。
+    private func configureContentViewLayer(_ window: NSWindow) {
+        guard let contentView = window.contentView else { return }
+        contentView.wantsLayer = true
+        contentView.layer?.backgroundColor = NSColor.clear.cgColor
+        contentView.layer?.borderWidth = 0
+        contentView.layer?.borderColor = NSColor.clear.cgColor
+        contentView.layer?.cornerRadius = DesignTokens.rWindow
+        contentView.layer?.cornerCurve = .continuous
+        contentView.layer?.masksToBounds = true
+    }
+
+    func visibleFrame() -> NSRect {
+        if let frame = NSScreen.main?.visibleFrame { return frame }
+        if let frame = NSScreen.screens.first?.visibleFrame { return frame }
+        return NSRect(x: 0, y: 0, width: 1440, height: 900)
+    }
+
+    private func companionAnchor(width: CGFloat, mainFrame: NSRect) -> CompanionAnchor {
+        let screen = mainPanel?.screen
+            ?? NSScreen.screens.first(where: { $0.frame.intersects(mainFrame) })
+            ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? visibleFrame()
+        return computeCompanionFrame(
+            main: mainFrame,
+            visible: visible,
+            width: width,
+            gap: DesignTokens.companionGap
+        )
+    }
+
+    // MARK: - 显示 / 隐藏主面板与 Companion
+
+    /// 显示主面板、记录唤起前前台应用、预热 Companion，并异步聚焦搜索框。
+    func showMain() {
+        if mainPanel == nil { setupPanels() }
+        guard let main = mainPanel, let companion = companionPanel else { return }
+        let state = ClipForgeSignposts.signposter.beginInterval("showMain")
+        recordPreviousAppIfNeeded()
+        notesWindow?.orderOut(nil)
+        settingsWindow?.orderOut(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        // 每次唤起默认只开主列表；仅悬浮参考时保留详情。
+        model.collapseCompanionForNextShow()
+        let target = targetMainFrame()
+        if main.frame.size != DesignTokens.mainSize {
+            main.setFrame(target, display: false)
+        }
+        presentMainPanel(main, target: target)
+        main.invalidateShadow()
+        let previousVisible = companion.isVisible
+        relayoutCompanion(animated: true)
+        main.makeKey()
+        postFocusSearch(selectAll: false)
+        ClipForgeSignposts.signposter.endInterval("showMain", state)
+        ClipForgeSignposts.logger.info("showMain visible=\(main.isVisible, privacy: .public) companion=\(companion.isVisible, privacy: .public) prev=\(previousVisible, privacy: .public)")
+    }
+
+    /// 全局热键（⌥Space / 双击 Right ⌥）切换主面板。
+    func toggleMain() {
+        if let main = mainPanel, main.isVisible, NSApp.isActive {
+            hideQuickPanels()
+        } else {
+            showMain()
+        }
+    }
+
+    func hideQuickPanels() {
+        let state = ClipForgeSignposts.signposter.beginInterval("toggleCompanion")
+        model.collapseCompanionForNextShow()
+        hideMainPanel(animated: true)
+        relayoutCompanion(animated: true)
+        ClipForgeSignposts.signposter.endInterval("toggleCompanion", state)
+    }
+
+    /// 失焦自动收起：置顶参考时仅收起主面板，Companion 继续悬浮在桌面上。
+    private func handleAppResignActive() {
+        mainHideGeneration += 1
+        mainPanel?.orderOut(nil)
+        mainPanel?.alphaValue = 1
+        model.collapseCompanionForNextShow()
+        relayoutCompanion(animated: true)
+    }
+
+    /// 按当前 CompanionMode 宽度与 AnchorMath 结果重排 / 显隐 Companion（右 +10pt，溢出左翻 -10pt）。
+    func relayoutCompanion(animated: Bool) {
+        guard let main = mainPanel, let companion = companionPanel else { return }
+        let width = model.companionMode.width
+        let anchor = companionAnchor(width: width, mainFrame: main.frame)
+        if model.anchorFlipped != anchor.flipped {
+            model.anchorFlipped = anchor.flipped
+        }
+
+        let wasVisible = companion.isVisible
+        let previousWidth = companion.frame.width
+        let shouldShow = model.companionOpen && (main.isVisible || model.pinnedRef)
+
+        if shouldShow {
+            presentCompanion(companion, anchor: anchor, animated: animated)
+        } else {
+            dismissCompanion(companion, anchor: anchor, animated: animated)
+        }
+        companion.invalidateShadow()
+
+        let changed = (wasVisible != shouldShow) || (wasVisible && previousWidth != width)
+        if changed {
+            ClipForgeSignposts.logger.info("toggleCompanion visible=\(companion.isVisible, privacy: .public) mode=\(self.model.companionMode.rawValue, privacy: .public) flipped=\(anchor.flipped, privacy: .public)")
+            ClipForgeSignposts.signposter.emitEvent("toggleCompanion")
+        }
+    }
+
+    // MARK: - 独立按需窗口：随记中心 / 设置中心
+
+    private func makeAuxiliaryWindow<Content: View>(
+        title: String,
+        size: CGSize,
+        rootView: Content
+    ) -> OverlayWindow {
+        let window = OverlayWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = title
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
+        window.hidesOnDeactivate = false
+        window.isReleasedWhenClosed = false
+        window.isMovableByWindowBackground = true
+        window.animationBehavior = .none
+        window.isExcludedFromWindowsMenu = true
+        window.collectionBehavior = [.fullScreenAuxiliary]
+        let hosting = NSHostingView(rootView: rootView)
+        hosting.frame = NSRect(origin: .zero, size: size)
+        hosting.autoresizingMask = [.width, .height]
+        window.contentView = hosting
+        configureContentViewLayer(window)
+        window.setFrame(NSRect(origin: .zero, size: size), display: false)
+        return window
+    }
+
+    func showNotes() {
+        if notesWindow == nil {
+            let window = makeAuxiliaryWindow(
+                title: "随记与 Todo",
+                size: DesignTokens.notesSize,
+                rootView: NotesCenterView().environmentObject(model)
+            )
+            window.center()
+            notesWindow = window
+        }
+        recordPreviousAppIfNeeded()
+        NSApp.activate(ignoringOtherApps: true)
+        mainHideGeneration += 1
+        mainPanel?.orderOut(nil)
+        mainPanel?.alphaValue = 1
+        model.collapseCompanionForNextShow()
+        relayoutCompanion(animated: true)
+        notesWindow?.makeKeyAndOrderFront(nil)
+        notesWindow?.invalidateShadow()
+    }
+
+    func showSettings() {
+        if settingsWindow == nil {
+            let window = makeAuxiliaryWindow(
+                title: "偏好与网关",
+                size: DesignTokens.settingsSize,
+                rootView: SettingsCenterView().environmentObject(model)
+            )
+            window.center()
+            settingsWindow = window
+        }
+        recordPreviousAppIfNeeded()
+        NSApp.activate(ignoringOtherApps: true)
+        mainHideGeneration += 1
+        mainPanel?.orderOut(nil)
+        mainPanel?.alphaValue = 1
+        model.collapseCompanionForNextShow()
+        relayoutCompanion(animated: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+        settingsWindow?.invalidateShadow()
+    }
+
+    /// 打开设置中心并定位到「外部 Agent」分组；Companion 模板按钮通过通知转发到这里。
+    func openSettingsAgents() {
+        model.prefsTab = .agents
+        showSettings()
+    }
+
+    func toggleNotes() {
+        if let notes = notesWindow, notes.isVisible {
+            notes.orderOut(nil)
+            showMain()
+        } else {
+            showNotes()
+        }
+    }
+
+    func closeAuxiliaryWindow() {
+        guard let key = NSApp.keyWindow else { return }
+        if key === notesWindow {
+            notesWindow?.orderOut(nil)
+            showMain()
+        } else if key === settingsWindow {
+            settingsWindow?.orderOut(nil)
+            showMain()
+        }
+    }
+
+    func applyTheme(_ mode: ThemeMode) {
+        let appearance = NSAppearance(named: mode == .dark ? .darkAqua : .aqua)
+        NSApp.appearance = appearance
+        for window in [mainPanel, companionPanel, notesWindow, settingsWindow].compactMap({ $0 }) {
+            window.appearance = appearance
+        }
+    }
+
+    // MARK: - NSWindowDelegate
+
+    func windowDidMove(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === mainPanel else { return }
+        persistMainOrigin(window.frame.origin)
+        relayoutCompanion(animated: false)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === mainPanel else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let main = self.mainPanel, main.isVisible, !main.isKeyWindow else { return }
+            if self.companionPanel?.isKeyWindow == true { return }
+            if self.notesWindow?.isKeyWindow == true || self.settingsWindow?.isKeyWindow == true { return }
+            guard let key = NSApp.keyWindow else {
+                if !NSApp.isActive { self.handleAppResignActive() }
+                return
+            }
+            if key === self.companionPanel || key === self.notesWindow || key === self.settingsWindow { return }
+            self.mainHideGeneration += 1
+            main.orderOut(nil)
+            main.alphaValue = 1
+            self.model.collapseCompanionForNextShow()
+            self.relayoutCompanion(animated: false)
+        }
+    }
+
+    // MARK: - 本地键盘监听
+
+    private func installKeyMonitor() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            return self.handleKeyDown(event)
+        }
+    }
+}

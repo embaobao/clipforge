@@ -1,0 +1,253 @@
+import Foundation
+
+/// ⌘G 快速选择项：标签优先，随后是分组。
+struct ClipPickerOption: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let isTag: Bool
+}
+
+/// 剪贴板标签筛选、打标持久化与条目写操作（收藏 / 编辑 / 删除 / 回贴 / 预览）。
+extension AppModel {
+    // MARK: - 标签筛选与持久化
+
+    /// 与内置筛选（收藏 / 代码 / 链接 / 文本）语义重复的标签名，筛选条不再重复展示。
+    private static let builtinTagAliases: Set<String> = [
+        "收藏", "fav", "favorite", "star",
+        "代码", "code",
+        "链接", "link", "url",
+        "文本", "text"
+    ]
+
+    /// Tab 循环 / 筛选条展示的完整筛选 ID：内置筛选 + 自定义标签 + 分组。
+    var filterIDs: [String] {
+        ["all", "fav", "code", "link", "text"] + tagOptions.map { "tag:\($0)" } + groups.map(\.id)
+    }
+
+    /// 所有已知标签（自定义标签 + 当前列表出现的标签，大小写去重，过滤与内置筛选重复的名称）。
+    var tagOptions: [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for tag in customTags + clips.flatMap(\.tags) {
+            let clean = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = clean.lowercased()
+            guard !clean.isEmpty, !Self.builtinTagAliases.contains(key), seen.insert(key).inserted else { continue }
+            result.append(clean)
+        }
+        return result
+    }
+
+    /// 筛选条最多展示前 5 个标签，其余仍可在搜索框用 `#tag` 筛选。
+    var visibleTagOptions: [String] { Array(tagOptions.prefix(5)) }
+
+    /// ⌘G 浮层选项：已有标签在前，分组在后。
+    var pickerOptions: [ClipPickerOption] {
+        tagOptions.map { ClipPickerOption(id: "tag:\($0)", title: $0, isTag: true) }
+            + groups.map { ClipPickerOption(id: $0.id, title: $0.name, isTag: false) }
+    }
+
+    /// 当前筛选条（groupFilter）是否命中条目。
+    func matchesFilter(_ clip: ClipItem) -> Bool {
+        filterMatches(groupFilter, clip)
+    }
+
+    /// 纯筛选判断：内置语义 / `tag:xxx` / 旧分组 ID。
+    func filterMatches(_ id: String, _ clip: ClipItem) -> Bool {
+        switch id {
+        case "all": return true
+        case "fav": return clip.isFavorite
+        case "code": return ["CODE", "JSON"].contains(clip.kindBadge)
+        case "link": return clip.kindBadge == "LINK" || clip.url != nil || clip.content.hasPrefix("http")
+        case "text": return clip.kindBadge == "TEXT"
+        default:
+            if id.hasPrefix("tag:") {
+                let tag = String(id.dropFirst(4)).lowercased()
+                return clip.tags.contains { $0.lowercased() == tag }
+            }
+            return clip.groupID == id
+        }
+    }
+
+    /// 筛选条计数：按 revision 缓存并单次遍历统计内置 / 标签 / 分组，视图重绘零扫描。
+    func filterCount(_ id: String) -> Int {
+        if cachedFilterCountsRevision != revision {
+            let all = clips
+            var counts: [String: Int] = [:]
+            counts.reserveCapacity(8 + tagOptions.count + groups.count)
+            for clip in all {
+                counts["all", default: 0] += 1
+                if clip.isFavorite { counts["fav", default: 0] += 1 }
+                let badge = clip.kindBadge
+                if badge == "CODE" || badge == "JSON" { counts["code", default: 0] += 1 }
+                if badge == "LINK" || clip.url != nil || clip.content.hasPrefix("http") {
+                    counts["link", default: 0] += 1
+                }
+                if badge == "TEXT" { counts["text", default: 0] += 1 }
+                for tag in clip.tags { counts["tag:\(tag.lowercased())", default: 0] += 1 }
+                if let gid = clip.groupID { counts[gid, default: 0] += 1 }
+            }
+            cachedFilterCounts = counts
+            cachedFilterCountsRevision = revision
+        }
+        if id.hasPrefix("tag:") {
+            return cachedFilterCounts[id.lowercased()] ?? 0
+        }
+        return cachedFilterCounts[id] ?? 0
+    }
+
+    /// 拖条到标签/分组：标签走打标，分组走 assignGroup。
+    func assignClip(clipID: String, toFilter filterID: String) {
+        if filterID.hasPrefix("tag:") {
+            addTag(String(filterID.dropFirst(4)), to: clipID)
+        } else if filterID != "all" {
+            assignGroup(clipID: clipID, groupID: filterID)
+        }
+    }
+
+    /// 右侧 `+` 原地新建标签筛选并立即可用。
+    func createTagFilter(named name: String) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
+        guard !clean.isEmpty else { return }
+        if !tagOptions.contains(where: { $0.lowercased() == clean.lowercased() }) {
+            customTags.append(clean)
+        }
+        let existing = tagOptions.first(where: { $0.lowercased() == clean.lowercased() }) ?? clean
+        setGroupFilter("tag:\(existing)")
+        showToast("已新建标签 #\(existing)")
+    }
+
+    /// 双击标签重命名：同步写回所有命中条目的标签集合。
+    func renameTagFilter(from old: String, to new: String) {
+        let clean = new.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
+        guard !clean.isEmpty, old.caseInsensitiveCompare(clean) != .orderedSame else { return }
+        for clip in clips where clip.tags.contains(where: { $0.caseInsensitiveCompare(old) == .orderedSame }) {
+            setTags(clip.tags.map { $0.caseInsensitiveCompare(old) == .orderedSame ? clean : $0 }, clipID: clip.id)
+        }
+        customTags = customTags.map { $0.caseInsensitiveCompare(old) == .orderedSame ? clean : $0 }
+        if groupFilter.hasPrefix("tag:") { groupFilter = "tag:\(clean)" }
+        bump()
+        showToast("标签已重命名为 #\(clean)")
+    }
+
+    /// 覆盖条目标签（去重去空白）并持久化。
+    func setTags(_ raw: [String], clipID: String) {
+        var seen = Set<String>()
+        let tags = raw
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "") }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+        if nativeClipsMode {
+            if let index = nativeClips.firstIndex(where: { $0.id == clipID }) { nativeClips[index].tags = tags }
+            let dbPath = RustCoreClient.defaultClipsDBPath
+            DispatchQueue.global(qos: .utility).async {
+                _ = try? RustCoreClient.shared.clipsSetTags(dbPath: dbPath, id: clipID, tags: tags)
+            }
+        } else if let store = core as? InMemoryCoreStore {
+            store.setClipTags(clipID: clipID, tags: tags)
+        }
+        syncPinnedSnapshotIfNeeded(clipID: clipID, tags: tags)
+        bump()
+    }
+
+    /// 给条目追加一个标签。
+    func addTag(_ tag: String, to clipID: String) {
+        guard let clip = clips.first(where: { $0.id == clipID }) else { return }
+        setTags(clip.tags + [tag], clipID: clipID)
+        showToast("已打标 #\(tag)")
+    }
+
+    // MARK: - 收藏 / 编辑 / 删除 / 回贴
+
+    /// 收藏状态统一持久化入口（真实模式写 Rust SQLite，内存模式写核心）。
+    func setClipFavorite(clipID: String, favorite: Bool) {
+        if nativeClipsMode {
+            if let index = nativeClips.firstIndex(where: { $0.id == clipID }) { nativeClips[index].isFavorite = favorite }
+            let dbPath = RustCoreClient.defaultClipsDBPath
+            DispatchQueue.global(qos: .utility).async {
+                _ = try? RustCoreClient.shared.clipsSetFavorite(dbPath: dbPath, id: clipID, favorite: favorite)
+            }
+        } else {
+            core.setClipFavorite(clipID: clipID, favorite: favorite)
+        }
+    }
+
+    /// 正文持久化（`⌘S` 编辑保存 / 行内 Diff 共用）。
+    func persistClipContent(clipID: String, content: String) {
+        if nativeClipsMode {
+            if let index = nativeClips.firstIndex(where: { $0.id == clipID }) { nativeClips[index].content = content }
+            let dbPath = RustCoreClient.defaultClipsDBPath
+            DispatchQueue.global(qos: .utility).async {
+                _ = try? RustCoreClient.shared.clipsUpdateContent(dbPath: dbPath, id: clipID, content: content)
+            }
+        } else {
+            _ = core.updateClipContent(clipID: clipID, content: content)
+        }
+    }
+
+    /// 编辑态 `⌘S`：写回本地 SQLite / 核心并同步悬浮快照。
+    func saveClipContent(clipID: String, content: String) {
+        guard let clip = clips.first(where: { $0.id == clipID }), clip.content != content else { return }
+        persistClipContent(clipID: clipID, content: content)
+        syncPinnedSnapshotIfNeeded(clipID: clipID, content: content)
+        bump()
+    }
+
+    /// 删除条目：收藏受保护不可删；真实模式走 Rust SQLite。
+    @discardableResult
+    func deleteClip(_ clipID: String) -> Bool {
+        guard let clip = clips.first(where: { $0.id == clipID }) else { return false }
+        guard !clip.isFavorite else {
+            showToast("收藏条目受保护 · 先取消收藏再删")
+            return false
+        }
+        if nativeClipsMode {
+            nativeClips.removeAll { $0.id == clipID }
+            let dbPath = RustCoreClient.defaultClipsDBPath
+            DispatchQueue.global(qos: .utility).async {
+                _ = try? RustCoreClient.shared.clipsDelete(dbPath: dbPath, id: clipID)
+            }
+        } else if let store = core as? InMemoryCoreStore {
+            guard store.deleteClip(clipID: clipID) else { return false }
+        } else {
+            return false
+        }
+        if pinnedClipSnapshot?.id == clipID {
+            pinnedRef = false
+            pinnedClipSnapshot = nil
+        }
+        ensureSelectionVisible()
+        bump()
+        showToast("已删除")
+        return true
+    }
+
+    /// 删除当前选中条目（快捷键 ⌘⌫）。
+    func deleteCurrentClip() {
+        if let id = currentClip?.id { _ = deleteClip(id) }
+    }
+
+    /// 写剪贴板并标记自身写回，避免监听器把回贴记录成新条目。
+    @discardableResult
+    func copyToPasteboardMarked(_ text: String) -> Bool {
+        let ok = dispatcher.copyToPasteboard(text)
+        clipboardWatcher?.markSelfWrite()
+        return ok
+    }
+
+    /// 隐藏前收起详情（悬浮参考时保留），确保下次热键唤起只开主列表。
+    func collapseCompanionForNextShow() {
+        if !pinnedRef { companionOpen = false }
+    }
+
+    /// 打开指定条目的预览态（列表预览按钮 / 双击共用）。
+    func openPreview(clipID: String) {
+        selectClip(clipID, openCompanion: false)
+        companionMode = .preview
+        companionOpen = true
+    }
+
+    /// 列表 hover 复制按钮：写剪贴板并轻提示。
+    func copyClipAndToast(_ clip: ClipItem) {
+        _ = copyToPasteboardMarked(clip.content)
+        showToast("已复制「\(clip.title.prefix(18))」")
+    }
+}

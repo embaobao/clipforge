@@ -1,0 +1,62 @@
+#ifndef CLIPFORGE_CORE_H
+#define CLIPFORGE_CORE_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// ClipForge 纯 Rust 核心的稳定 JSON C ABI。
+/// 约定：接收 UTF-8 JSON 的 const char*，返回由 clipforge_core_string_free 释放的堆字符串；
+/// 空指针、非法 UTF-8、非法 JSON 与内部 panic 一律返回 {"ok":false,"error":"..."}。
+
+char *clipforge_core_version(void);
+char *clipforge_core_compute_anchor(const char *json);
+char *clipforge_core_inspect_prompt(const char *json);
+char *clipforge_core_diff(const char *json);
+char *clipforge_core_list_presets(void);
+char *clipforge_core_parse_todos(const char *json);
+char *clipforge_core_build_dispatch(const char *json);
+char *clipforge_core_detect_agents(void);
+char *clipforge_core_load_prompt_config(const char *json);
+char *clipforge_core_save_prompt_preset(const char *json);
+char *clipforge_core_delete_prompt_preset(const char *json);
+char *clipforge_core_run_acp_prompt(const char *json);
+char *clipforge_core_run_pi_prompt(const char *json);
+/// 流式运行回调：`event_json` 为单个事件 JSON（phase / delta / done），只在调用期间有效。
+typedef void (*clipforge_stream_callback)(void *ctx, const char *event_json);
+char *clipforge_core_run_acp_stream(const char *json, clipforge_stream_callback callback, void *ctx);
+char *clipforge_core_run_pi_stream(const char *json, clipforge_stream_callback callback, void *ctx);
+char *clipforge_core_cancel_run(const char *run_id);
+/// Agent Onboard 统一配置单源：读取 / 原子补丁更新 `app-config.json`，返回 `{ok, config, presets}`。
+char *clipforge_core_load_app_config(const char *json);
+char *clipforge_core_patch_app_config(const char *json);
+/// 本地 Skills：只读扫描（深度 ≤2）与安装为模板（返回 config / presets / installed）。
+char *clipforge_core_scan_skills(const char *json);
+char *clipforge_core_install_skills(const char *json);
+/// 输出反吐校验：返回 `{ok, validation}`，绝不回显完整密钥。
+char *clipforge_core_validate_output(const char *json);
+/// 标准 MCP 注册表与 JSON-RPC 2.0 分发（与 stdio `clipforge-mcp` 同源）。
+char *clipforge_core_mcp_list_tools(void);
+char *clipforge_core_mcp_handle(const char *json);
+/// 剪贴板存储与老版只读迁移（`~/Library/Application Support/ClipForge/clipforge.sqlite` 只读读取，绝不写老库）。
+/// `clips_init`：`{"dbPath"?,"legacyPath"?}` -> `{ok, imported, total, favorites, alreadyImported}`。
+char *clipforge_core_clips_init(const char *json);
+/// `clips_list`：`{"dbPath"?,"query"?,"tag"?,"favoriteOnly"?,"limit"?,"offset"?}` -> `{ok, total, clips:[NativeClip]}`。
+char *clipforge_core_clips_list(const char *json);
+/// `clips_upsert`：`{"dbPath"?,"content","appName"?,"kind"?,"url"?,"tags"?,"isSensitive"?}` -> `{ok, clip, inserted}`。
+char *clipforge_core_clips_upsert(const char *json);
+/// `clips_set_favorite`：`{"dbPath"?,"id","favorite"}` -> `{ok}`。
+char *clipforge_core_clips_set_favorite(const char *json);
+/// `clips_set_tags`：`{"dbPath"?,"id","tags"}` -> `{ok}`。
+char *clipforge_core_clips_set_tags(const char *json);
+/// `clips_update_content`：`{"dbPath"?,"id","content"}` -> `{ok}`。
+char *clipforge_core_clips_update_content(const char *json);
+/// `clips_delete`：`{"dbPath"?,"id"}` -> `{ok, deleted, reason?}`。
+char *clipforge_core_clips_delete(const char *json);
+void clipforge_core_string_free(char *ptr);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* CLIPFORGE_CORE_H */
