@@ -23,17 +23,21 @@ struct ShortcutHelpOverlay: View {
     private static let groups: [ShortcutHelpGroup] = [
         ShortcutHelpGroup(title: "导航与筛选", items: [
             ShortcutHelpItem(keys: "↑ ↓", label: "上下切条"),
-            ShortcutHelpItem(keys: "Tab / ⇧Tab", label: "切换筛选"),
+            ShortcutHelpItem(keys: "PgUp / PgDn", label: "上一页 / 下一页"),
+            ShortcutHelpItem(keys: "← / →", label: "无搜索词时翻页"),
+            ShortcutHelpItem(keys: "Tab / ⇧Tab", label: "切换分组"),
+            ShortcutHelpItem(keys: "⌃1–9", label: "直达分组（1 全部 / 2 收藏）"),
+            ShortcutHelpItem(keys: "#标签", label: "搜索框内高级筛选"),
             ShortcutHelpItem(keys: "F / ⌘F", label: "聚焦搜索"),
             ShortcutHelpItem(keys: "Space", label: "预览开关"),
             ShortcutHelpItem(keys: "⌘[ / ⌘]", label: "预览 · 编辑 · 优化")
         ]),
         ShortcutHelpGroup(title: "剪贴板动作", items: [
             ShortcutHelpItem(keys: "↵", label: "粘贴当前条"),
-            ShortcutHelpItem(keys: "⌘1–9", label: "粘贴第 N 条"),
+            ShortcutHelpItem(keys: "⌘1–9", label: "粘贴当前页第 N 条"),
             ShortcutHelpItem(keys: "⌘C", label: "复制当前条"),
             ShortcutHelpItem(keys: "⌘⇧F", label: "收藏 / 取消收藏"),
-            ShortcutHelpItem(keys: "⌘G", label: "按 #标签 打标"),
+            ShortcutHelpItem(keys: "⌘G", label: "打标签 / 归组"),
             ShortcutHelpItem(keys: "⌘⌫", label: "删除条目（跳过收藏）")
         ]),
         ShortcutHelpGroup(title: "更多", items: [

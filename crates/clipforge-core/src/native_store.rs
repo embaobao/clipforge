@@ -9,6 +9,11 @@ use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{params, params_from_iter, Connection, OpenFlags, OptionalExtension, Row, Transaction};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value as JsonValue;
+pub use crate::native_store_helpers::auto_tags;
+use crate::native_store_helpers::{
+    decode_tags, encode_tags, ensure_group_column, escape_like, fts_ids, normalize_tags,
+    priority_hit, ranking_sql, split_query, tag_filter_sql, truncate_chars,
+};
 use crate::store::split_cjk_chars;
 /// 写入或去重更新剪贴板条目的请求（缺省字段由 `upsert_clip` 自动归一化）。
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -28,6 +33,8 @@ pub struct NativeClip {
     pub id: String, pub content: String, pub kind: String, pub title: String, pub app_name: String, pub tags: Vec<String>,
     pub favorite: bool, pub copy_count: i64, pub created_at: i64, pub last_seen_at: i64, pub url: Option<String>,
     pub note: String, pub is_sensitive: bool, pub image_file: Option<String>,
+    #[serde(default)] pub group_id: Option<String>,
+    #[serde(default)] pub in_priority_group: bool,
 }
 /// 初始化 + 一次性迁移的报告。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,13 +45,13 @@ pub struct InitReport { pub imported: usize, pub total: usize, pub favorites: us
 #[serde(rename_all = "camelCase")]
 pub struct DeleteOutcome { pub deleted: bool, pub reason: String }
 const SCHEMA_SQL: &str = "
-CREATE TABLE IF NOT EXISTS clips (id TEXT PRIMARY KEY, content TEXT NOT NULL, content_hash TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, title TEXT NOT NULL, app_name TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]', favorite INTEGER NOT NULL DEFAULT 0, copy_count INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, url TEXT, note TEXT NOT NULL DEFAULT '', is_sensitive INTEGER NOT NULL DEFAULT 0, image_file TEXT, deleted_at INTEGER);
+CREATE TABLE IF NOT EXISTS clips (id TEXT PRIMARY KEY, content TEXT NOT NULL, content_hash TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, title TEXT NOT NULL, app_name TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]', favorite INTEGER NOT NULL DEFAULT 0, copy_count INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, url TEXT, note TEXT NOT NULL DEFAULT '', is_sensitive INTEGER NOT NULL DEFAULT 0, image_file TEXT, group_id TEXT, deleted_at INTEGER);
 CREATE INDEX IF NOT EXISTS idx_nclips_recent ON clips(deleted_at, last_seen_at DESC);
 CREATE INDEX IF NOT EXISTS idx_nclips_fav ON clips(favorite DESC, last_seen_at DESC);
 CREATE VIRTUAL TABLE IF NOT EXISTS clips_fts USING fts5(id UNINDEXED, content, title, app_name, tags, note);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ";
-const CLIP_COLS: &str = "id, content, kind, title, app_name, tags, favorite, copy_count, created_at, last_seen_at, url, note, is_sensitive, image_file";
+const CLIP_COLS: &str = "id, content, kind, title, app_name, tags, favorite, copy_count, created_at, last_seen_at, url, note, is_sensitive, image_file, group_id";
 const MAX_FTS_CONTENT: usize = 16_384;
 const MAX_FTS_META: usize = 4_096;
 fn sql_err(error: rusqlite::Error) -> String { error.to_string() }
@@ -121,9 +128,6 @@ pub fn normalize_kind(raw_kind: &str, content: &str, url: Option<&str>) -> Strin
     if looks_like_code(content) { return "CODE".into(); }
     "TEXT".into()
 }
-fn truncate_chars(text: &str, max_chars: usize) -> String {
-    if text.chars().count() <= max_chars { text.to_string() } else { text.chars().take(max_chars).collect() }
-}
 /// 推导标题：优先已有非空标题；否则取首个非空行截断 80 字符；空文本附件取文件名或「图片/附件」。
 pub fn derive_title(title: &str, content: &str, kind: &str, image_file: Option<&str>) -> String {
     let existing = title.trim();
@@ -136,42 +140,12 @@ pub fn derive_title(title: &str, content: &str, kind: &str, image_file: Option<&
     }
     match kind { "IMAGE" => "图片".into(), "FILE" => "附件".into(), _ => "空文本".into() }
 }
-fn push_unique(tags: &mut Vec<String>, tag: &str) {
-    let cleaned = tag.trim().trim_start_matches('#').trim();
-    if !cleaned.is_empty() && !tags.iter().any(|existing| existing.eq_ignore_ascii_case(cleaned)) { tags.push(cleaned.to_string()); }
-}
-/// 归一化标签：拆分已有标签（JSON 数组或逗号/空格分隔），去重去 #，
-/// 按 kind 补中文标签（代码/链接/JSON/图片/文件/MD/表格），收藏补「收藏」。
-pub fn auto_tags(kind: &str, favorite: bool, existing: &str) -> Vec<String> {
-    let mut tags = Vec::new();
-    let trimmed = existing.trim();
-    if trimmed.starts_with('[') && trimmed.ends_with(']') {
-        for tag in serde_json::from_str::<Vec<String>>(trimmed).unwrap_or_default() { push_unique(&mut tags, &tag); }
-    } else {
-        for tag in trimmed.split(|ch: char| ch == ',' || ch == '，' || ch.is_whitespace()) { push_unique(&mut tags, tag); }
-    }
-    let kind_tag = match kind { "CODE" => Some("代码"), "LINK" => Some("链接"), "JSON" => Some("JSON"), "IMAGE" => Some("图片"), "FILE" => Some("文件"), "MD" => Some("MD"), "TABLE" => Some("表格"), _ => None };
-    if let Some(tag) = kind_tag { push_unique(&mut tags, tag); }
-    if favorite { push_unique(&mut tags, "收藏"); }
-    tags
-}
-fn normalize_tags(tags: &[String]) -> Vec<String> {
-    let mut out = Vec::new();
-    for tag in tags { push_unique(&mut out, tag); }
-    out
-}
-fn encode_tags(tags: &[String]) -> String { serde_json::to_string(tags).unwrap_or_else(|_| "[]".to_string()) }
-fn decode_tags(raw: &str) -> Vec<String> {
-    let trimmed = raw.trim();
-    if trimmed.starts_with('[') { if let Ok(tags) = serde_json::from_str::<Vec<String>>(trimmed) { return tags; } }
-    trimmed.split(|ch: char| ch == ',' || ch == '，' || ch.is_whitespace())
-        .map(|tag| tag.trim().trim_start_matches('#').trim().to_string()).filter(|tag| !tag.is_empty()).collect()
-}
 fn open_db(path: &Path) -> Result<Connection, String> {
     if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) { fs::create_dir_all(parent).map_err(|e| format!("create db dir failed: {e}"))?; }
     let conn = Connection::open(path).map_err(|e| format!("open native db failed: {e}"))?;
     conn.busy_timeout(std::time::Duration::from_millis(3000)).ok();
     conn.execute_batch(SCHEMA_SQL).map_err(|e| format!("init native schema failed: {e}"))?;
+    ensure_group_column(&conn)?;
     Ok(conn)
 }
 fn map_clip(row: &Row<'_>) -> rusqlite::Result<NativeClip> {
@@ -181,6 +155,7 @@ fn map_clip(row: &Row<'_>) -> rusqlite::Result<NativeClip> {
         tags: decode_tags(&tags), favorite: row.get::<_, i64>(6)? != 0, copy_count: row.get(7)?,
         created_at: row.get(8)?, last_seen_at: row.get(9)?, url: row.get(10)?, note: row.get(11)?,
         is_sensitive: row.get::<_, i64>(12)? != 0, image_file: row.get(13)?,
+        group_id: row.get(14)?, in_priority_group: false,
     })
 }
 fn get_clip(conn: &Connection, id: &str) -> Result<Option<NativeClip>, String> {
@@ -279,7 +254,7 @@ fn import_legacy(tx: &Transaction<'_>, legacy: &Connection) -> Result<usize, Str
         ).map_err(sql_err)?;
         if inserted > 0 {
             imported += 1;
-            let clip = NativeClip { id, content, kind, title, app_name, tags, favorite, copy_count, created_at, last_seen_at, url, note, is_sensitive, image_file };
+            let clip = NativeClip { id, content, kind, title, app_name, tags, favorite, copy_count, created_at, last_seen_at, url, note, is_sensitive, image_file, group_id: None, in_priority_group: false };
             fts_put(tx, &clip)?;
         }
     }
@@ -331,6 +306,7 @@ pub fn upsert_clip(db_path: &Path, req: UpsertClip) -> Result<(NativeClip, bool)
         id: format!("{}-{}", now, &hash[..12.min(hash.len())]), content, kind, title, app_name, tags,
         favorite: false, copy_count: 1, created_at: now, last_seen_at: now,
         url, note: req.note.unwrap_or_default(), is_sensitive: req.is_sensitive.unwrap_or(false), image_file,
+        group_id: None, in_priority_group: false,
     };
     tx.execute(
         "INSERT INTO clips (id, content, content_hash, kind, title, app_name, tags, favorite, copy_count, created_at, last_seen_at, url, note, is_sensitive, image_file) VALUES (?1,?2,?3,?4,?5,?6,?7,0,?8,?9,?10,?11,?12,?13,?14)",
@@ -389,52 +365,89 @@ pub fn delete_clip(db_path: &Path, id: &str) -> Result<DeleteOutcome, String> {
         }
     }
 }
-fn escape_like(input: &str) -> String {
-    let mut out = String::with_capacity(input.len() + 2);
-    for ch in input.chars() { if matches!(ch, '\\' | '%' | '_') { out.push('\\'); } out.push(ch); }
-    out
-}
-fn fts_term_query(term: &str) -> String { format!("\"{}\"*", split_cjk_chars(term).replace('"', "\"\"")) }
-fn fts_ids(conn: &Connection, term: &str) -> Vec<String> {
-    let Ok(mut stmt) = conn.prepare("SELECT id FROM clips_fts WHERE clips_fts MATCH ?1 LIMIT 2000") else { return Vec::new(); };
-    let Ok(rows) = stmt.query_map(params![fts_term_query(term)], |row| row.get::<_, String>(0)) else { return Vec::new(); };
-    rows.filter_map(Result::ok).collect()
-}
-fn split_query(query: &str, explicit_tag: Option<&str>) -> (Option<String>, Vec<String>) {
-    let mut tag = explicit_tag.map(str::trim).filter(|tag| !tag.is_empty()).map(|tag| tag.trim_start_matches('#').to_string());
-    let mut terms = Vec::new();
-    for token in query.split_whitespace() {
-        if let Some(raw) = token.strip_prefix('#') {
-            let cleaned = raw.trim();
-            if !cleaned.is_empty() { if tag.is_none() { tag = Some(cleaned.to_string()); } continue; }
-        }
-        terms.push(token.to_string());
-    }
-    (tag, terms)
-}
-/// 列出剪贴板条目：支持搜索词内 `#标签` 语法、FTS/LIKE 混合检索（中文单字、英文子串、
-/// app_name/title 均可命中）、收藏筛选与分页；返回 `(命中总数, 当前页记录)`。
-pub fn list_clips(db_path: &Path, query: &str, tag: Option<&str>, favorite_only: bool, limit: i64, offset: i64) -> Result<(usize, Vec<NativeClip>), String> {
+/// 设置或清空条目的分组归属；条目不存在或已删除时报错。
+pub fn set_group(db_path: &Path, id: &str, group_id: Option<&str>) -> Result<(), String> {
     let conn = open_db(db_path)?;
-    let (tag, terms) = split_query(query, tag);
+    let group = group_id.map(str::trim).filter(|value| !value.is_empty());
+    let changed = conn.execute(
+        "UPDATE clips SET group_id = ?1 WHERE id = ?2 AND deleted_at IS NULL",
+        params![group, id],
+    ).map_err(sql_err)?;
+    if changed == 0 { return Err(format!("clip not found: {id}")); }
+    Ok(())
+}
+/// 列表查询选项：支持标签/收藏/分组严格过滤、全局搜索的优先级置顶与分页。
+#[derive(Clone, Debug, Default)]
+pub struct ListOptions {
+    pub query: String,
+    pub tag: Option<String>,
+    pub favorite_only: bool,
+    /// 无关键词时严格限定分组（当前分组条目才展示）。
+    pub group_id: Option<String>,
+    /// 有关键词时把收藏条目优先置顶（不丢弃其他匹配）。
+    pub priority_favorite: bool,
+    /// 有关键词时把指定条目 ID 优先置顶。
+    pub priority_ids: Vec<String>,
+    /// 有关键词时把当前分组条目优先置顶。
+    pub priority_group_id: Option<String>,
+    /// 有关键词时把命中该标签的条目优先置顶。
+    pub priority_group_tag: Option<String>,
+    pub limit: i64,
+    pub offset: i64,
+}
+/// 列出剪贴板条目：兼容旧调用签名（无优先级、无分组严格过滤）。
+pub fn list_clips(db_path: &Path, query: &str, tag: Option<&str>, favorite_only: bool, limit: i64, offset: i64) -> Result<(usize, Vec<NativeClip>), String> {
+    list_clips_with_options(db_path, ListOptions {
+        query: query.to_string(), tag: tag.map(str::to_string), favorite_only, limit, offset,
+        ..Default::default()
+    })
+}
+/// 列出剪贴板条目：支持 `#标签` 语义过滤、FTS/LIKE 混合检索、当前分组优先置顶、
+/// 严格分组/收藏过滤与分页；先算 `COUNT(*)` 再按 `LIMIT/OFFSET` 取当前页。
+pub fn list_clips_with_options(db_path: &Path, options: ListOptions) -> Result<(usize, Vec<NativeClip>), String> {
+    let conn = open_db(db_path)?;
+    let (tag, terms) = split_query(&options.query, options.tag.as_deref());
     let mut filters: Vec<String> = vec!["deleted_at IS NULL".into()];
     let mut values: Vec<SqlValue> = Vec::new();
-    if favorite_only { filters.push("favorite = 1".into()); }
-    if let Some(tag) = tag { filters.push("EXISTS (SELECT 1 FROM json_each(clips.tags) WHERE json_each.value = ?)".into()); values.push(SqlValue::Text(tag)); }
+    if options.favorite_only { filters.push("favorite = 1".into()); }
+    if let Some(group_id) = options.group_id.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+        filters.push("group_id = ?".into());
+        values.push(SqlValue::Text(group_id.to_string()));
+    }
+    if let Some(tag) = tag { filters.push(tag_filter_sql(&tag, &mut values)); }
     for term in &terms {
         let ids = fts_ids(&conn, term);
         let pattern = format!("%{}%", escape_like(&term.to_lowercase()));
         let mut conditions: Vec<String> = Vec::new();
-        if !ids.is_empty() { conditions.push(format!("id IN ({})", vec!["?"; ids.len()].join(","))); values.extend(ids.into_iter().map(SqlValue::Text)); }
-        for column in ["content", "title", "app_name", "tags", "note"] { conditions.push(format!("lower({column}) LIKE ? ESCAPE '\\'")); values.push(SqlValue::Text(pattern.clone())); }
+        if !ids.is_empty() {
+            conditions.push(format!("id IN ({})", vec!["?"; ids.len()].join(",")));
+            values.extend(ids.into_iter().map(SqlValue::Text));
+        }
+        for column in ["content", "title", "app_name", "tags", "note"] {
+            conditions.push(format!("lower({column}) LIKE ? ESCAPE '\\'"));
+            values.push(SqlValue::Text(pattern.clone()));
+        }
         filters.push(format!("({})", conditions.join(" OR ")));
     }
     let where_sql = filters.join(" AND ");
     let total: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM clips WHERE {where_sql}"), params_from_iter(values.iter()), |row| row.get(0)).map_err(sql_err)?;
-    let mut page_values = values; page_values.extend([SqlValue::Integer(limit), SqlValue::Integer(offset)]);
-    let sql = format!("SELECT {CLIP_COLS} FROM clips WHERE {where_sql} ORDER BY last_seen_at DESC, id DESC LIMIT ? OFFSET ?");
+    let mut page_values = values;
+    let (priority_sql, match_sql) = ranking_sql(&terms, &options, &mut page_values);
+    let mut order: Vec<String> = Vec::new();
+    if let Some(priority_sql) = priority_sql { order.push(priority_sql); }
+    if let Some(match_sql) = match_sql { order.push(match_sql); }
+    order.push("last_seen_at DESC".into());
+    order.push("id DESC".into());
+    page_values.push(SqlValue::Integer(options.limit.max(0)));
+    page_values.push(SqlValue::Integer(options.offset.max(0)));
+    let sql = format!("SELECT {CLIP_COLS} FROM clips WHERE {where_sql} ORDER BY {} LIMIT ? OFFSET ?", order.join(", "));
     let mut stmt = conn.prepare(&sql).map_err(sql_err)?;
-    let clips = stmt.query_map(params_from_iter(page_values.iter()), map_clip).map_err(sql_err)?
+    let mut clips = stmt.query_map(params_from_iter(page_values.iter()), map_clip).map_err(sql_err)?
         .collect::<rusqlite::Result<Vec<_>>>().map_err(sql_err)?;
+    let has_priority = options.priority_favorite || !options.priority_ids.is_empty()
+        || options.priority_group_id.is_some() || options.priority_group_tag.is_some();
+    if has_priority {
+        for clip in &mut clips { clip.in_priority_group = priority_hit(clip, &options); }
+    }
     Ok((total as usize, clips))
 }

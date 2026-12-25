@@ -7,7 +7,8 @@ use serde_json::{json, Value};
 use crate::ffi::{guard, read_json_input};
 use crate::native_store::{
     default_legacy_db_path, default_native_db_path, de_tags, delete_clip, init_and_import,
-    list_clips, set_favorite, set_tags, update_content, upsert_clip, UpsertClip,
+    list_clips_with_options, set_favorite, set_group, set_tags, update_content, upsert_clip,
+    ListOptions, UpsertClip,
 };
 
 fn resolve_db_path(value: Option<String>) -> PathBuf {
@@ -30,6 +31,11 @@ struct ListRequest {
     #[serde(default)] query: Option<String>,
     #[serde(default)] tag: Option<String>,
     #[serde(default)] favorite_only: bool,
+    #[serde(default)] group_id: Option<String>,
+    #[serde(default)] priority_favorite: bool,
+    #[serde(default)] priority_ids: Vec<String>,
+    #[serde(default)] priority_group_id: Option<String>,
+    #[serde(default)] priority_group_tag: Option<String>,
     #[serde(default)] limit: Option<i64>,
     #[serde(default)] offset: Option<i64>,
 }
@@ -66,6 +72,13 @@ struct IdRequest {
     #[serde(default)] db_path: Option<String>,
     id: String,
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GroupRequest {
+    #[serde(default)] db_path: Option<String>,
+    id: String,
+    #[serde(default)] group_id: Option<String>,
+}
 
 /// 初始化原生库并一次性只读导入老版剪贴板数据（已导入则幂等返回当前统计）。
 /// 输入：`{dbPath?, legacyPath?}`（缺省分别走 `default_native_db_path` / `default_legacy_db_path`）；
@@ -85,19 +98,25 @@ pub extern "C" fn clipforge_core_clips_init(json: *const c_char) -> *mut c_char 
 }
 
 /// 列出/搜索剪贴板条目（`query` 支持内嵌 `#标签`，`tag` 为显式标签过滤）。
-/// 输入：`{dbPath?, query?, tag?, favoriteOnly?, limit?, offset?}`；输出：`{ok, total, clips}`。
+/// 输入：`{dbPath?, query?, tag?, favoriteOnly?, groupId?, priorityFavorite?, priorityIds?,
+/// priorityGroupId?, priorityGroupTag?, limit?, offset?}`；输出：`{ok, total, clips}`。
 #[no_mangle]
 pub extern "C" fn clipforge_core_clips_list(json: *const c_char) -> *mut c_char {
     guard(|| {
         let req: ListRequest = parse_req(read_json_input(json)?)?;
-        let (total, clips) = list_clips(
-            &resolve_db_path(req.db_path),
-            req.query.as_deref().unwrap_or(""),
-            req.tag.as_deref(),
-            req.favorite_only,
-            req.limit.unwrap_or(100),
-            req.offset.unwrap_or(0),
-        )?;
+        let options = ListOptions {
+            query: req.query.unwrap_or_default(),
+            tag: req.tag,
+            favorite_only: req.favorite_only,
+            group_id: req.group_id,
+            priority_favorite: req.priority_favorite,
+            priority_ids: req.priority_ids,
+            priority_group_id: req.priority_group_id,
+            priority_group_tag: req.priority_group_tag,
+            limit: req.limit.unwrap_or(100),
+            offset: req.offset.unwrap_or(0),
+        };
+        let (total, clips) = list_clips_with_options(&resolve_db_path(req.db_path), options)?;
         Ok(json!({ "ok": true, "total": total, "clips": clips }))
     })
 }
@@ -151,5 +170,15 @@ pub extern "C" fn clipforge_core_clips_delete(json: *const c_char) -> *mut c_cha
         let req: IdRequest = parse_req(read_json_input(json)?)?;
         let outcome = delete_clip(&resolve_db_path(req.db_path), &req.id)?;
         Ok(json!({ "ok": true, "deleted": outcome.deleted, "reason": outcome.reason }))
+    })
+}
+
+/// 设置或清空条目的分组归属。输入：`{dbPath?, id, groupId?}`；输出：`{ok}`。
+#[no_mangle]
+pub extern "C" fn clipforge_core_clips_set_group(json: *const c_char) -> *mut c_char {
+    guard(|| {
+        let req: GroupRequest = parse_req(read_json_input(json)?)?;
+        set_group(&resolve_db_path(req.db_path), &req.id, req.group_id.as_deref())?;
+        Ok(json!({ "ok": true }))
     })
 }

@@ -10,9 +10,9 @@ struct SegmentItem: Identifiable, Equatable {
     let title: String
     var count: Int?
 
-    /// 内置快捷筛选（全部 / 收藏 / 代码 / 链接 / 文本）：不可重命名、不可拖入。
+    /// 内置快捷筛选（全部 / 收藏）：不可重命名、不可拖入。
     var isBuiltin: Bool {
-        id == "all" || ["fav", "code", "link", "text"].contains(id)
+        id == "all" || id == "fav"
     }
 }
 
@@ -119,7 +119,7 @@ private struct SegmentPillButton: View {
         .animation(reduceMotion ? nil : DesignTokens.ease, value: isTargeted)
         .animation(reduceMotion ? nil : DesignTokens.ease, value: isActive)
         .animation(reduceMotion ? nil : DesignTokens.ease, value: isBump)
-        .help(item.isBuiltin ? "快捷筛选" : "双击改名 · 拖入条目打标")
+        .help(item.isBuiltin ? "快捷筛选" : "双击改名 · 拖入条目归组")
         .onDrop(
             of: [UTType.plainText.identifier, UTType.utf8PlainText.identifier],
             isTargeted: $isTargeted

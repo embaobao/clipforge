@@ -16,12 +16,15 @@ final class AppModel: ObservableObject {
     var onCompanionLayout: (() -> Void)?
     var onClipSwitch: ((String) -> Void)?
     var onThemeChanged: ((ThemeMode) -> Void)?
+    var onHotKeyChanged: ((HotKeyPreset) -> Void)?
 
     // MARK: - UI 状态
 
     @Published var query: String = "" {
         didSet {
             guard oldValue != query else { return }
+            currentPage = 0
+            refreshTotalForMemoryMode()
             ensureSelectionVisible()
             scheduleNativeClipsSearch()
         }
@@ -60,10 +63,18 @@ final class AppModel: ObservableObject {
     @Published var blurPx: Double
     /// 主面板唤起位置（`cf.placement` 持久化，默认跟随鼠标）。
     @Published var panelPlacement: PanelPlacement
+    /// 全局唤起快捷键预设（`cf.hotkey` 持久化，默认 ⌃V）。
+    @Published var hotKeyPreset: HotKeyPreset
     /// Rust SQLite 剪贴板库当前列表（仅在 nativeClipsMode 生效）。
     @Published var nativeClips: [ClipItem] = [] {
         didSet { invalidateFilterCache() }
     }
+    /// 当前页（0-based）与全库命中总数；固定每页 20 条，翻页覆盖全库。
+    @Published var currentPage: Int = 0
+    @Published var totalClips: Int = 0
+    let pageSize: Int = 20
+    /// 搜索代际号：每次输入 / 翻页 / 切分组递增，用于丢弃过期 Rust 回调。
+    var searchGeneration: UInt64 = 0
     /// 是否已成功接入 Rust 剪贴板库；false 时回退内存种子。
     @Published var nativeClipsMode: Bool = false
     /// 自定义标签筛选名（空标签也保留在筛选条中）。
@@ -112,10 +123,10 @@ final class AppModel: ObservableObject {
     var gatewayStreamTask: Task<Void, Never>?
     /// 实时系统剪贴板监听器（0.25s 轮询 changeCount）。
     var clipboardWatcher: ClipboardWatcher?
-    /// 搜索输入 40ms 防抖任务。
+    /// 搜索输入 70ms 防抖任务。
     var searchWorkItem: DispatchWorkItem?
-    /// 列表筛选缓存：query / groupFilter / revision / nativeClipsMode 不变时复用过滤结果。
-    private var filteredClipsCache: (query: String, filter: String, revision: Int, nativeMode: Bool, items: [ClipItem])?
+    /// 列表筛选缓存：query / groupFilter / revision / nativeClipsMode / page 不变时复用结果。
+    private var filteredClipsCache: (query: String, filter: String, revision: Int, nativeMode: Bool, page: Int, items: [ClipItem])?
     /// 筛选条计数缓存（按 revision 失效，单次遍历统计内置 / 标签 / 分组）。
     var cachedFilterCounts: [String: Int] = [:]
     var cachedFilterCountsRevision: Int = -1
@@ -133,6 +144,7 @@ final class AppModel: ObservableObject {
         self.themeMode = ThemeMode(rawValue: UserDefaults.standard.string(forKey: "cf.theme") ?? "") ?? .light
         self.blurPx = (UserDefaults.standard.object(forKey: "cf.blurPx") as? Double) ?? 42
         self.panelPlacement = PanelPlacement(rawValue: UserDefaults.standard.string(forKey: "cf.placement") ?? "") ?? .followMouse
+        self.hotKeyPreset = HotKeyPreset.load()
 
         // 核心状态变化或提醒事项授权变化时统一刷新 SwiftUI
         if let store = core as? InMemoryCoreStore {
@@ -143,12 +155,14 @@ final class AppModel: ObservableObject {
         // 启动即读取统一配置单源、启动目录热同步并异步探测本机 Agent CLI。
         installOnboard()
         installClipsSync()
+        refreshTotalForMemoryMode()
         refreshDetectedAgents()
     }
 
     func bump() {
         revision &+= 1
         invalidateFilterCache()
+        if !nativeClipsMode { refreshTotalForMemoryMode() }
     }
 
     private func invalidateFilterCache() {
@@ -176,18 +190,21 @@ final class AppModel: ObservableObject {
         renamingGroupID != nil || isCreatingGroup
     }
 
-    /// 当前查询 + 筛选条命中的条目（按查询条件与数据版本缓存，滚动 / hover 零重算）。
+    /// 当前页条目（内存模式按查询/分组缓存切片；真实模式直接使用 Rust 返回的当前页）。
     var filteredClips: [ClipItem] {
+        if nativeClipsMode { return nativeClips }
         if let cache = filteredClipsCache,
            cache.query == query,
            cache.filter == groupFilter,
            cache.revision == revision,
-           cache.nativeMode == nativeClipsMode {
+           cache.nativeMode == nativeClipsMode,
+           cache.page == currentPage {
             return cache.items
         }
-        let parsed = ClipSearchQuery.parse(query)
-        let result = clips.filter { matchesFilter($0) && parsed.matches($0) }
-        filteredClipsCache = (query, groupFilter, revision, nativeClipsMode, result)
+        let full = memorySearchResult()
+        let start = currentPage * pageSize
+        let result = start < full.count ? Array(full[start..<min(start + pageSize, full.count)]) : []
+        filteredClipsCache = (query, groupFilter, revision, nativeClipsMode, currentPage, result)
         return result
     }
 
@@ -213,26 +230,29 @@ final class AppModel: ObservableObject {
         gateways.first(where: { $0.isDefault }) ?? gateways.first
     }
 
-    func groupName(_ id: String?) -> String {
-        guard let id else { return "未分组" }
-        return groups.first(where: { $0.id == id })?.name ?? "未分组"
-    }
-
-    func groupCount(_ id: String) -> Int {
-        clips.filter { $0.groupID == id }.count
-    }
-
     // MARK: - 选择 / 搜索 / 分组
 
     func setGroupFilter(_ id: String) {
         groupFilter = id
+        currentPage = 0
+        refreshTotalForMemoryMode()
         ensureSelectionVisible()
+        if nativeClipsMode { reloadNativeClips() }
     }
 
     /// 切换主面板唤起位置并实时持久化到 `cf.placement`。
     func setPanelPlacement(_ placement: PanelPlacement) {
         panelPlacement = placement
         UserDefaults.standard.set(placement.rawValue, forKey: "cf.placement")
+    }
+
+    /// 切换并持久化全局唤起快捷键；PanelManager 监听后热切换 Carbon 热键。
+    func setHotKeyPreset(_ preset: HotKeyPreset) {
+        guard hotKeyPreset != preset else { return }
+        hotKeyPreset = preset
+        preset.save()
+        onHotKeyChanged?(preset)
+        showToast("唤起快捷键已切换为 \(preset.title)")
     }
 
     func selectClip(_ id: String, openCompanion: Bool = true, anchor: Bool = false) {
@@ -262,88 +282,6 @@ final class AppModel: ObservableObject {
         let current = list.firstIndex(where: { $0.id == selectedClipID }) ?? (delta > 0 ? -1 : 0)
         let next = list[(current + delta + list.count * 2) % list.count]
         selectClip(next.id, openCompanion: false)
-    }
-
-    func assignGroup(clipID: String, groupID: String?) {
-        guard let clip = clips.first(where: { $0.id == clipID }), clip.groupID != groupID else { return }
-        let old = core.assignGroup(clipID: clipID, groupID: groupID)
-        bump()
-        ensureSelectionVisible()
-        if let groupID { bumpGroup(groupID) }
-        let message = groupID == nil ? "已移出分组" : "已归入「\(groupName(groupID))」"
-        showToast(message) { [weak self] in
-            guard let self else { return }
-            _ = self.core.assignGroup(clipID: clipID, groupID: old)
-            self.bump()
-        }
-    }
-
-    func cycleGroupForCurrentClip() {
-        guard let clip = currentClip, !groups.isEmpty else { return }
-        let index = groups.firstIndex(where: { $0.id == clip.groupID }) ?? -1
-        let next = groups[(index + 1) % groups.count]
-        assignGroup(clipID: clip.id, groupID: next.id)
-    }
-
-    @discardableResult
-    func createGroup(named name: String) -> ClipGroup? {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        let group = core.createGroup(name: trimmed, rule: "手动归组")
-        groupFilter = group.id
-        bump()
-        showToast("已新建「\(group.name)」")
-        return group
-    }
-
-    func beginRenameGroup(_ id: String) {
-        guard id != "all", !id.hasPrefix("builtin:"), !["fav", "code", "link", "text"].contains(id) else { return }
-        guard id.hasPrefix("tag:") || groups.contains(where: { $0.id == id }) else { return }
-        renamingGroupID = id
-    }
-
-    func commitRenameGroup(name: String) {
-        guard let id = renamingGroupID else { return }
-        renamingGroupID = nil
-        if id.hasPrefix("tag:") {
-            renameTagFilter(from: String(id.dropFirst(4)), to: name)
-        } else if core.renameGroup(id: id, name: name) {
-            bump()
-        }
-    }
-
-    func cancelRenameGroup() {
-        renamingGroupID = nil
-    }
-
-    func updateGroup(id: String, name: String, rule: String) {
-        if core.updateGroup(id: id, name: name, rule: rule) {
-            bump()
-            showToast("已更新「\(name)」规则")
-        }
-    }
-
-    /// 解散分组：只移除分组并保留所有条目，可撤销恢复。
-    func dissolveGroup(_ id: String) {
-        guard let group = groups.first(where: { $0.id == id }) else { return }
-        let memberIDs = clips.filter { $0.groupID == id }.map(\.id)
-        _ = core.dissolveGroup(id: id)
-        if groupFilter == id { groupFilter = "all" }
-        if renamingGroupID == id { renamingGroupID = nil }
-        bump()
-        showToast("已解散「\(group.name)」· 条目已保留") { [weak self] in
-            guard let self else { return }
-            self.core.restoreGroup(group, clipIDs: memberIDs)
-            self.bump()
-        }
-    }
-
-    private func bumpGroup(_ gid: String) {
-        bumpGroupID = gid
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { [weak self] in
-            guard let self, self.bumpGroupID == gid else { return }
-            self.bumpGroupID = nil
-        }
     }
 
     // MARK: - Companion / 预览 / 字段

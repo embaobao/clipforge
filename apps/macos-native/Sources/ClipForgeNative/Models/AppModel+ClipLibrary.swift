@@ -19,9 +19,21 @@ extension AppModel {
         "文本", "text"
     ]
 
-    /// Tab 循环 / 筛选条展示的完整筛选 ID：内置筛选 + 自定义标签 + 分组。
+    /// 筛选条常驻用户分组：全部 + 收藏 + 最多 4 个用户分组（总数 ≤ 6，快捷键循环轻松）。
+    var visibleGroups: [ClipGroup] {
+        let limit = 4
+        guard groups.count > limit else { return groups }
+        let base = Array(groups.prefix(limit))
+        if let active = groups.first(where: { $0.id == groupFilter }),
+           !base.contains(where: { $0.id == active.id }) {
+            return Array(base.prefix(limit - 1)) + [active]
+        }
+        return base
+    }
+
+    /// Tab 循环 / 筛选条展示的筛选 ID：全部、收藏 + 用户自定义分组；绝不自动塞入 #tag 胶囊。
     var filterIDs: [String] {
-        ["all", "fav", "code", "link", "text"] + tagOptions.map { "tag:\($0)" } + groups.map(\.id)
+        ["all", "fav"] + visibleGroups.map(\.id)
     }
 
     /// 所有已知标签（自定义标签 + 当前列表出现的标签，大小写去重，过滤与内置筛选重复的名称）。
@@ -37,13 +49,10 @@ extension AppModel {
         return result
     }
 
-    /// 筛选条最多展示前 5 个标签，其余仍可在搜索框用 `#tag` 筛选。
-    var visibleTagOptions: [String] { Array(tagOptions.prefix(5)) }
-
-    /// ⌘G 浮层选项：已有标签在前，分组在后。
+    /// ⌘G 浮层选项：用户分组在前（1–9 直达），标签在后。
     var pickerOptions: [ClipPickerOption] {
-        tagOptions.map { ClipPickerOption(id: "tag:\($0)", title: $0, isTag: true) }
-            + groups.map { ClipPickerOption(id: $0.id, title: $0.name, isTag: false) }
+        groups.map { ClipPickerOption(id: $0.id, title: $0.name, isTag: false) }
+            + tagOptions.map { ClipPickerOption(id: "tag:\($0)", title: $0, isTag: true) }
     }
 
     /// 当前筛选条（groupFilter）是否命中条目。
@@ -104,18 +113,6 @@ extension AppModel {
         }
     }
 
-    /// 右侧 `+` 原地新建标签筛选并立即可用。
-    func createTagFilter(named name: String) {
-        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
-        guard !clean.isEmpty else { return }
-        if !tagOptions.contains(where: { $0.lowercased() == clean.lowercased() }) {
-            customTags.append(clean)
-        }
-        let existing = tagOptions.first(where: { $0.lowercased() == clean.lowercased() }) ?? clean
-        setGroupFilter("tag:\(existing)")
-        showToast("已新建标签 #\(existing)")
-    }
-
     /// 双击标签重命名：同步写回所有命中条目的标签集合。
     func renameTagFilter(from old: String, to new: String) {
         let clean = new.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
@@ -162,8 +159,9 @@ extension AppModel {
         if nativeClipsMode {
             if let index = nativeClips.firstIndex(where: { $0.id == clipID }) { nativeClips[index].isFavorite = favorite }
             let dbPath = RustCoreClient.defaultClipsDBPath
-            DispatchQueue.global(qos: .utility).async {
+            DispatchQueue.global(qos: .utility).async { [weak self] in
                 _ = try? RustCoreClient.shared.clipsSetFavorite(dbPath: dbPath, id: clipID, favorite: favorite)
+                DispatchQueue.main.async { self?.reloadNativeClips() }
             }
         } else {
             core.setClipFavorite(clipID: clipID, favorite: favorite)
@@ -201,9 +199,11 @@ extension AppModel {
         }
         if nativeClipsMode {
             nativeClips.removeAll { $0.id == clipID }
+            totalClips = max(0, totalClips - 1)
             let dbPath = RustCoreClient.defaultClipsDBPath
-            DispatchQueue.global(qos: .utility).async {
+            DispatchQueue.global(qos: .utility).async { [weak self] in
                 _ = try? RustCoreClient.shared.clipsDelete(dbPath: dbPath, id: clipID)
+                DispatchQueue.main.async { self?.reloadNativeClips() }
             }
         } else if let store = core as? InMemoryCoreStore {
             guard store.deleteClip(clipID: clipID) else { return false }

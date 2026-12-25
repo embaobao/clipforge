@@ -41,7 +41,8 @@ char *clipforge_core_mcp_handle(const char *json);
 /// 剪贴板存储与老版只读迁移（`~/Library/Application Support/ClipForge/clipforge.sqlite` 只读读取，绝不写老库）。
 /// `clips_init`：`{"dbPath"?,"legacyPath"?}` -> `{ok, imported, total, favorites, alreadyImported}`。
 char *clipforge_core_clips_init(const char *json);
-/// `clips_list`：`{"dbPath"?,"query"?,"tag"?,"favoriteOnly"?,"limit"?,"offset"?}` -> `{ok, total, clips:[NativeClip]}`。
+/// `clips_list`：`{"dbPath"?,"query"?,"tag"?,"favoriteOnly"?,"groupId"?,"priorityFavorite"?,
+/// "priorityIds"?,"priorityGroupId"?,"priorityGroupTag"?,"limit"?,"offset"?}` -> `{ok, total, clips:[NativeClip]}`。
 char *clipforge_core_clips_list(const char *json);
 /// `clips_upsert`：`{"dbPath"?,"content","appName"?,"kind"?,"url"?,"tags"?,"isSensitive"?}` -> `{ok, clip, inserted}`。
 char *clipforge_core_clips_upsert(const char *json);
@@ -53,6 +54,8 @@ char *clipforge_core_clips_set_tags(const char *json);
 char *clipforge_core_clips_update_content(const char *json);
 /// `clips_delete`：`{"dbPath"?,"id"}` -> `{ok, deleted, reason?}`。
 char *clipforge_core_clips_delete(const char *json);
+/// `clips_set_group`：`{"dbPath"?,"id","groupId"?}` -> `{ok}`。
+char *clipforge_core_clips_set_group(const char *json);
 void clipforge_core_string_free(char *ptr);
 
 #ifdef __cplusplus

@@ -41,7 +41,7 @@ final class PanelManager: NSObject, NSWindowDelegate {
         wireModel()
         applyTheme(model.themeMode)
         installKeyMonitor()
-        let center = GlobalHotKeyCenter { [weak self] in
+        let center = GlobalHotKeyCenter(preset: model.hotKeyPreset) { [weak self] in
             self?.toggleMain()
         }
         hotKeyCenter = center
@@ -106,6 +106,9 @@ final class PanelManager: NSObject, NSWindowDelegate {
         }
         model.onThemeChanged = { [weak self] mode in
             self?.applyTheme(mode)
+        }
+        model.onHotKeyChanged = { [weak self] preset in
+            self?.hotKeyCenter?.updatePreset(preset)
         }
     }
 
@@ -227,7 +230,7 @@ final class PanelManager: NSObject, NSWindowDelegate {
         ClipForgeSignposts.logger.info("showMain visible=\(main.isVisible, privacy: .public) companion=\(companion.isVisible, privacy: .public) prev=\(previousVisible, privacy: .public)")
     }
 
-    /// 全局热键（⌥Space / 双击 Right ⌥）切换主面板。
+    /// 全局热键（按设置预设：⌃V / ⌥Space / 双击 Right ⌥）切换主面板。
     func toggleMain() {
         if let main = mainPanel, main.isVisible, NSApp.isActive {
             hideQuickPanels()

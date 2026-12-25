@@ -1,5 +1,6 @@
 //! 精简原生存储 + 老版只读迁移集成测试：覆盖只读迁移、幂等、搜索、CRUD、收藏保护与 7 个 FFI。
 use std::ffi::{CStr, CString};
+use std::collections::HashSet;
 use std::fs;
 use std::os::raw::c_char;
 use std::path::{Path, PathBuf};
@@ -236,6 +237,85 @@ fn normalization_helpers_cover_edges() {
     assert_eq!(auto_tags("CODE", true, "work,#code,work"), vec!["work", "code", "代码", "收藏"]);
 }
 
+#[test]
+fn native_list_paging_returns_exact_total_without_overlap() {
+    let dir = TempDir::new("paging");
+    let legacy = dir.path().join("legacy.sqlite");
+    let native = dir.path().join("native.db");
+    create_legacy(&legacy);
+    init_and_import(&native, Some(&legacy)).unwrap();
+
+    let (all_total, all) = list_clips(&native, "", None, false, 100, 0).unwrap();
+    assert_eq!(all_total, 8);
+    let expected: Vec<String> = all.iter().take(6).map(|clip| clip.id.clone()).collect();
+    let mut seen = HashSet::new();
+    let mut ordered = Vec::new();
+    for offset in [0, 2, 4] {
+        let (total, page) = list_clips(&native, "", None, false, 2, offset).unwrap();
+        assert_eq!(total, 8, "每页 total 都必须精确返回全库命中数");
+        assert_eq!(page.len(), 2);
+        for clip in page {
+            assert!(seen.insert(clip.id.clone()), "分页结果不得重叠");
+            ordered.push(clip.id);
+        }
+    }
+    assert_eq!(ordered, expected);
+}
+
+#[test]
+fn native_search_prioritizes_favorite_and_ranks_title_prefix_before_content() {
+    let dir = TempDir::new("ranking");
+    let native = dir.path().join("native.db");
+    let make = |title: &str, content: &str, app: &str| {
+        let (clip, _) = upsert_clip(&native, UpsertClip {
+            content: content.into(),
+            title: Some(title.into()),
+            app_name: Some(app.into()),
+            ..Default::default()
+        }).unwrap();
+        clip.id
+    };
+    let fav = make("普通收藏标题", "正文包含 needle 的收藏", "Notes");
+    let title_prefix = make("needle 前缀标题", "普通正文一", "Notes");
+    let title_contains = make("包含 needle 的标题", "普通正文二", "Notes");
+    let app_match = make("普通应用标题", "普通正文三", "needleApp");
+    let content_match = make("普通正文标题", "正文包含 needle 的普通条目", "Notes");
+    set_favorite(&native, &fav, true).unwrap();
+
+    let (total, clips) = list_clips_with_options(&native, ListOptions {
+        query: "needle".into(), priority_favorite: true, limit: 20, ..Default::default()
+    }).unwrap();
+    assert_eq!(total, 5, "全局搜索不得丢失非收藏匹配");
+    let ids: Vec<&str> = clips.iter().map(|clip| clip.id.as_str()).collect();
+    assert_eq!(ids, vec![
+        fav.as_str(), title_prefix.as_str(), title_contains.as_str(), app_match.as_str(), content_match.as_str()
+    ]);
+    assert!(clips[0].in_priority_group);
+    assert!(!clips[1].in_priority_group);
+
+    let (_, by_id) = list_clips_with_options(&native, ListOptions {
+        query: "needle".into(), priority_ids: vec![content_match.clone()], limit: 20, ..Default::default()
+    }).unwrap();
+    assert_eq!(by_id.len(), 5);
+    assert_eq!(by_id[0].id, content_match);
+    assert!(by_id[0].in_priority_group);
+
+    set_group(&native, &content_match, Some("work")).unwrap();
+    let (group_total, group_clips) = list_clips_with_options(&native, ListOptions {
+        group_id: Some("work".into()), limit: 20, ..Default::default()
+    }).unwrap();
+    assert_eq!((group_total, group_clips.len()), (1, 1));
+    assert_eq!(group_clips[0].id, content_match);
+    assert_eq!(group_clips[0].group_id.as_deref(), Some("work"));
+
+    let (_, prioritized) = list_clips_with_options(&native, ListOptions {
+        query: "needle".into(), priority_group_id: Some("work".into()), limit: 20, ..Default::default()
+    }).unwrap();
+    assert_eq!(prioritized.len(), 5);
+    assert_eq!(prioritized[0].id, content_match);
+    assert!(prioritized[0].in_priority_group);
+}
+
 fn take_c(ptr: *mut c_char) -> Value {
     unsafe {
         let text = CStr::from_ptr(ptr).to_str().unwrap().to_string();
@@ -253,10 +333,10 @@ fn c_json(func: extern "C" fn(*const c_char) -> *mut c_char, value: Value) -> Va
 
 #[test]
 fn clips_ffi_endpoints_and_bad_input_safety() {
-    let funcs: [extern "C" fn(*const c_char) -> *mut c_char; 7] = [
+    let funcs: [extern "C" fn(*const c_char) -> *mut c_char; 8] = [
         clipforge_core_clips_init, clipforge_core_clips_list, clipforge_core_clips_upsert,
         clipforge_core_clips_set_favorite, clipforge_core_clips_set_tags,
-        clipforge_core_clips_update_content, clipforge_core_clips_delete,
+        clipforge_core_clips_update_content, clipforge_core_clips_delete, clipforge_core_clips_set_group,
     ];
     for func in funcs {
         assert_eq!(take_c(func(std::ptr::null()))["ok"], false);
@@ -297,6 +377,12 @@ fn clips_ffi_endpoints_and_bad_input_safety() {
     assert_eq!(c_json(clipforge_core_clips_update_content, json!({"dbPath": db, "id": id, "content": "FFI 更新后的正文"}))["ok"], true);
     let after = c_json(clipforge_core_clips_list, json!({"dbPath": db, "query": "更新后的正文"}));
     assert!(after["clips"].as_array().unwrap().iter().any(|clip| clip["id"].as_str() == Some(id.as_str())));
+    let prioritized = c_json(clipforge_core_clips_list, json!({"dbPath": db, "query": "FFI", "priorityFavorite": true}));
+    assert_eq!(prioritized["ok"], true);
+    assert_eq!(c_json(clipforge_core_clips_set_group, json!({"dbPath": db, "id": id, "groupId": "work"}))["ok"], true);
+    let grouped = c_json(clipforge_core_clips_list, json!({"dbPath": db, "groupId": "work"}));
+    assert_eq!(grouped["total"], 1);
+    assert_eq!(grouped["clips"][0]["groupId"], "work");
     let deleted = c_json(clipforge_core_clips_delete, json!({"dbPath": db, "id": id}));
     assert_eq!(deleted["deleted"], true);
     assert_eq!(deleted["reason"], "");

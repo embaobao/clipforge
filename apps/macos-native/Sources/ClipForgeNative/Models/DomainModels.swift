@@ -124,6 +124,8 @@ struct ClipItem: Identifiable, Equatable, Sendable {
     var isSensitive: Bool = false
     /// 链接类型条目的 URL。
     var url: String? = nil
+    /// 全局搜索时是否命中当前分组 / 收藏优先级（Rust 排序结果标记）。
+    var isInPriorityGroup: Bool = false
 
     /// 列表类型微章：统一收敛为 TEXT / CODE / LINK / FILE / IMG / JSON / MD。
     var kindBadge: String {
@@ -296,7 +298,7 @@ extension NativeClip {
         return ClipItem(
             id: id,
             kind: badge,
-            groupID: nil,
+            groupID: groupId,
             app: appName.isEmpty ? "剪贴板" : appName,
             time: ClipStyle.relativeTime(timestamp, now: now),
             isFavorite: favorite,
@@ -307,7 +309,8 @@ extension NativeClip {
             diffAfter: "",
             tags: tags,
             isSensitive: isSensitive,
-            url: url
+            url: url,
+            isInPriorityGroup: inPriorityGroup ?? false
         )
     }
 }

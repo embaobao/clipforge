@@ -347,7 +347,7 @@ struct SettingsGeneralSection: View {
         VStack(alignment: .leading, spacing: 15) {
             SettingsTitleBlock(
                 title: "通用与热键",
-                subtitle: "单/双击修饰键快唤、主面板唤起位置与本地每日自动备份。"
+                subtitle: "全局唤起快捷键、主面板唤起位置与本地每日自动备份。"
             )
             PreferenceGroupCard {
                 PreferenceRow(title: "唤起位置", subtitle: "跟随鼠标在指针所在屏幕弹出，或固定居中 / 记住上次拖动位置") {
@@ -375,8 +375,29 @@ struct SettingsGeneralSection: View {
                     }
                 }
                 RowDivider()
-                PreferenceRow(title: "全局唤起", subtitle: "支持双击 Right ⌥ · 当前兜底 ⌥Space") {
-                    KeyCap("Right ⌥ ×2")
+                PreferenceRow(title: "唤起快捷键", subtitle: hotKeySubtitle) {
+                    HStack(spacing: 4) {
+                        ForEach(HotKeyPreset.allCases) { preset in
+                            let active = model.hotKeyPreset == preset
+                            Button {
+                                model.setHotKeyPreset(preset)
+                            } label: {
+                                Text(preset.title)
+                                    .font(.cfSans(11.5, active ? .semibold : .medium))
+                                    .foregroundStyle(active ? CFColor.ink : CFColor.ink2)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 6)
+                                    .background {
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(active ? CFColor.elevated : CFColor.well)
+                                            .shadow(color: active ? CFColor.shadowSoft : .clear, radius: 3, x: 0, y: 1)
+                                    }
+                            }
+                            .buttonStyle(NoChromeButtonStyle())
+                            .help(preset.detail)
+                        }
+                    }
                 }
                 RowDivider()
                 PreferenceRow(title: "敏感 Key 自动拦截", subtitle: "派发外部 Agent 前提示脱敏") {
@@ -388,6 +409,14 @@ struct SettingsGeneralSection: View {
                 }
             }
         }
+    }
+
+    /// 当前预设说明：默认 ⌃V 时提醒终端翻页冲突可切回 ⌥Space。
+    private var hotKeySubtitle: String {
+        if model.hotKeyPreset == .controlV {
+            return "默认 ⌃V；若终端里 ⌃V 用于翻页，可切回 ⌥Space"
+        }
+        return model.hotKeyPreset.detail
     }
 }
 

@@ -20,6 +20,7 @@ pub mod groups;
 pub mod guard;
 pub mod mcp_registry;
 pub mod native_store;
+mod native_store_helpers;
 pub mod notes_todo;
 pub mod output_guard;
 pub mod pi_runner;

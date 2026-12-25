@@ -340,10 +340,12 @@ struct NativeClip: Decodable, Equatable, Identifiable, Sendable {
     let note: String
     let isSensitive: Bool
     let imageFile: String?
+    let groupId: String?
+    let inPriorityGroup: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id, content, kind, title, appName, tags, favorite, copyCount
-        case createdAt, lastSeenAt, url, note, isSensitive, imageFile
+        case createdAt, lastSeenAt, url, note, isSensitive, imageFile, groupId, inPriorityGroup
     }
 
     /// 宽容解码：核心缺省字段时回退安全默认值，避免单条脏数据阻断整批列表。
@@ -363,6 +365,8 @@ struct NativeClip: Decodable, Equatable, Identifiable, Sendable {
         note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
         isSensitive = try c.decodeIfPresent(Bool.self, forKey: .isSensitive) ?? false
         imageFile = try c.decodeIfPresent(String.self, forKey: .imageFile)
+        groupId = try c.decodeIfPresent(String.self, forKey: .groupId)
+        inPriorityGroup = try c.decodeIfPresent(Bool.self, forKey: .inPriorityGroup)
     }
 }
 

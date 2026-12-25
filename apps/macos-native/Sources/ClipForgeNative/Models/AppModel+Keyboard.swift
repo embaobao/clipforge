@@ -19,7 +19,7 @@ extension AppModel {
         activeKey = nil
     }
 
-    /// Tab / Shift+Tab：在「全部 / 收藏 / 代码 / 链接 / 文本 / 标签 / 分组」之间循环切换。
+    /// Tab / Shift+Tab：在「全部 / 收藏 / 用户分组」之间循环切换。
     func cycleGroupFilter(step: Int) {
         let ids = filterIDs
         setGroupFilter(KeyboardSemantics.cycledFilter(current: groupFilter, ids: ids, step: step))
@@ -85,7 +85,7 @@ extension AppModel {
         executeDispatchOption(at: selectedActionIndex)
     }
 
-    /// ⌘G：打开 / 关闭快速打标签 / 归组浮层；无标签时引导新建。
+    /// ⌘G：打开 / 关闭快速打标签 / 归组浮层；无分组时引导新建。
     func toggleGroupPicker() {
         if showGroupPicker {
             showGroupPicker = false
@@ -93,7 +93,7 @@ extension AppModel {
         }
         let options = pickerOptions
         guard !options.isEmpty else {
-            showToast("暂无标签 · 点筛选条右侧 + 新建")
+            showToast("暂无分组 · 点筛选条右侧 + 新建")
             return
         }
         showShortcutHelp = false

@@ -35,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.panelManager = manager
         manager.start()
 
-        ClipForgeSignposts.logger.info("ClipForge Native v2 launched · hotkey ⌥Space / Right ⌥×2")
+        ClipForgeSignposts.logger.info("ClipForge Native v2 launched · hotkey \(model.hotKeyPreset.title, privacy: .public)")
     }
 
     func applicationWillTerminate(_ notification: Notification) {

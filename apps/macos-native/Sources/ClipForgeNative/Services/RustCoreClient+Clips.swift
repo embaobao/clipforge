@@ -28,6 +28,11 @@ private struct ClipsListInput: Encodable {
     let query: String?
     let tag: String?
     let favoriteOnly: Bool?
+    let groupId: String?
+    let priorityFavorite: Bool?
+    let priorityIds: [String]?
+    let priorityGroupId: String?
+    let priorityGroupTag: String?
     let limit: Int?
     let offset: Int?
 }
@@ -65,6 +70,12 @@ private struct ClipsIDInput: Encodable {
     let id: String
 }
 
+private struct ClipsGroupInput: Encodable {
+    let dbPath: String?
+    let id: String
+    let groupId: String?
+}
+
 extension RustCoreClient {
     /// 初始化剪贴板库并按需从老库只读迁移（老库仅 SELECT，绝不写回）。
     func clipsInit(
@@ -82,12 +93,20 @@ extension RustCoreClient {
         query: String? = nil,
         tag: String? = nil,
         favoriteOnly: Bool? = nil,
+        groupId: String? = nil,
+        priorityFavorite: Bool? = nil,
+        priorityIds: [String]? = nil,
+        priorityGroupId: String? = nil,
+        priorityGroupTag: String? = nil,
         limit: Int? = nil,
         offset: Int? = nil
     ) throws -> ClipsListResult {
         let input = ClipsListInput(
             dbPath: dbPath, query: query, tag: tag,
-            favoriteOnly: favoriteOnly, limit: limit, offset: offset
+            favoriteOnly: favoriteOnly, groupId: groupId,
+            priorityFavorite: priorityFavorite, priorityIds: priorityIds,
+            priorityGroupId: priorityGroupId, priorityGroupTag: priorityGroupTag,
+            limit: limit, offset: offset
         )
         return try invokeClips(input) { clipforge_core_clips_list($0) }
     }
@@ -153,6 +172,18 @@ extension RustCoreClient {
         try invokeClips(ClipsIDInput(dbPath: dbPath, id: id)) {
             clipforge_core_clips_delete($0)
         }
+    }
+
+    /// 设置或清空条目的分组归属（`groupId=nil` 表示移出分组）。
+    func clipsSetGroup(
+        dbPath: String? = RustCoreClient.defaultClipsDBPath,
+        id: String,
+        groupID: String?
+    ) throws {
+        let input = ClipsGroupInput(dbPath: dbPath, id: id, groupId: groupID)
+        let ptr = try Self.encode(input).withCString { clipforge_core_clips_set_group($0) }
+        defer { clipforge_core_string_free(ptr) }
+        _ = try Self.decode(ptr, as: RustCoreStatus.self)
     }
 
     /// 统一调用：编码 JSON → C ABI → 立即释放堆字符串 → 解码强类型响应。
