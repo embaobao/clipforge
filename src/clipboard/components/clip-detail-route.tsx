@@ -1,7 +1,7 @@
 // 详情路由渲染体（S5 从 App.tsx 迁出）：ClipDetailWorkspace + 快捷操作组装。
 // 不携带 data-surface marker——marker 只允许 App.tsx 主面板一根。
-import { invoke } from "@tauri-apps/api/core";
-import { useEffect } from "react";
+// S1：完整条目经 useDetailClip 局部水合进独立 LRU 缓存，不再 setClips 回写主列表。
+import { useMemo } from "react";
 import { Copy, ExternalLink, FileJson } from "lucide-react";
 import type { TranslationKey } from "../../i18n";
 import type { AppSettings } from "../../App";
@@ -11,6 +11,7 @@ import type { FilePathStatus } from "../../services/clipboard";
 import { ClipDetailWorkspace } from "../../workspace/workspace-panels";
 import { toDetailAgentProviders } from "../../workspace/components/workspace-detail-shared";
 import { mergeAiProvenance, parseTagProvenance } from "../../workspace/components/detail/tag-provenance";
+import { invalidateDetailClip, useDetailClip } from "../../workspace/components/detail/use-detail-clip";
 import { updateClipTagsOnly } from "../tag-only-writeback";
 import type { PasteMode } from "../clip-model";
 
@@ -40,42 +41,36 @@ export function ClipDetailRoute(options: {
   tr: (key: TranslationKey, params?: Record<string, string | number>) => string;
 }) {
   const o = options;
-  const clip = o.clips.find((item) => item.id === o.clipId) ?? o.selectedClip;
-  // 列表采用瘦投影时，进入详情按 id 按需拉取完整正文与 representations 并回填列表项。
-  useEffect(() => {
-    if (!clip?.isSummary) return;
-    let cancelled = false;
-    invoke<Partial<ClipItem>>("get_clip_detail", { id: clip.id })
-      .then((raw) => {
-        if (cancelled) return;
-        const full = normalizeClip({ ...raw, isSummary: false }, o.settingsRef.current);
-        if (!full) return;
-        o.setClips((current) => {
-          const next = current.map((item) => (item.id === full.id ? full : item));
-          o.clipsRef.current = next;
-          return next;
-        });
-      })
-      .catch(() => {
-        /* 摘要内容仍可直接浏览，补全失败不阻断详情页 */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [clip?.id, clip?.isSummary]);
+  const summaryClip = o.clips.find((item) => item.id === o.clipId) ?? o.selectedClip;
   const detailItems = o.filteredClips;
-  const detailIndex = clip ? detailItems.findIndex((item) => item.id === clip.id) : -1;
+  const detailIndex = summaryClip ? detailItems.findIndex((item) => item.id === summaryClip.id) : -1;
   const previousClip = detailIndex > 0 ? detailItems[detailIndex - 1] : null;
   const nextClip = detailIndex >= 0 && detailIndex < detailItems.length - 1 ? detailItems[detailIndex + 1] : null;
+
+  // 摘要条目局部水合：命中缓存零 IPC；不写回主列表，避免整表重渲染。
+  const { clip, loading, error, retry } = useDetailClip({
+    summaryClip,
+    prevClip: previousClip,
+    nextClip,
+    settingsRef: o.settingsRef,
+    normalizeClip,
+  });
+
+  const clipContent = clip?.content ?? "";
+  const links = useMemo(() => (clipContent ? extractUrls(clipContent) : []), [clipContent]);
   const navigateDetailClip = (item: ClipItem | null) => {
     if (!item) return;
     void o.navigateWorkspaceDetail(item.id);
   };
+
   return (
     <ClipDetailWorkspace
       clip={clip}
+      detailError={error}
+      detailLoading={loading}
       filePathStatuses={o.filePathStatuses}
-      links={clip ? extractUrls(clip.content) : []}
+      links={links}
+      onRetryDetail={retry}
       tr={o.tr}
       onBack={() => {
         void o.navigateWorkspaceList();
@@ -92,18 +87,24 @@ export function ClipDetailRoute(options: {
       onPrevious={previousClip ? () => navigateDetailClip(previousClip) : undefined}
       onNext={nextClip ? () => navigateDetailClip(nextClip) : undefined}
       onSearchTag={o.searchByTag}
-      onUpdateContent={o.updateClipContent}
-      onUpdateTags={async (item, tags) =>
+      onUpdateContent={async (item, content, tags, context) => {
+        const updated = await o.updateClipContent(item, content, tags, context);
+        invalidateDetailClip(item.id);
+        return updated;
+      }}
+      onUpdateTags={async (item, tags) => {
         // 标签独立写回：不带 content，Rust 侧不重建正文与 representations（提案 §24）。
-        updateClipTagsOnly(item, tags, {
+        const updated = await updateClipTagsOnly(item, tags, {
           setClips: o.setClips,
           clipsRef: o.clipsRef,
           settingsRef: o.settingsRef,
           normalizeClip,
           setNativeStatus: o.setNativeStatus,
           tr: o.tr,
-        })
-      }
+        });
+        invalidateDetailClip(item.id);
+        return updated;
+      }}
       onApplyTags={(clipId, tags) => {
         // AI 建议标签应用：merge 语义写入，新增 tag 在 provenance 标 ai（详情页提案 §5.3）。
         const source = o.clipsRef.current.find((item) => item.id === clipId);
@@ -116,6 +117,7 @@ export function ClipDetailRoute(options: {
             tags_provenance: mergeAiProvenance(previous, added, "pi"),
           },
         });
+        invalidateDetailClip(clipId);
       }}
       agentProviders={toDetailAgentProviders(
         o.settings.agent?.providers ?? o.settings.agentProviders,

@@ -1,10 +1,11 @@
 ---
 id: TASK-15
 title: 'Batch D: 大侧拉编辑器宽窗（detail）与提示词优化器升级'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@omp'
 created_date: '2026-12-09 03:43'
-updated_date: '2026-12-24 10:49'
+updated_date: '2026-12-25 05:24'
 labels:
   - next-major
   - editor
@@ -30,8 +31,19 @@ ordinal: 15000
 - [ ] #4 补齐模板注入、取消竞态、Diff 写回与离开保护单测，全量门禁与构建通过
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Wave 1 (omp auto/deepseek-v4.1-flash --thinking max): 详情页 S1 独立 LRU 缓存与去 setClips 污染、S2 拆解 ClipDetailWorkspace/DetailPreview（均 ≤300 行）并去强制卸载、S3 按需引入 CodeMirror 6 + streamdown(或 react-markdown+remark-gfm) + shiki/core + @git-diff-view/react 且隔离出 main 主包。
+2. Wave 1 验收：build:web（检查 main chunk 零污染）、cargo check、test:unit、test:boundaries、verify:motion、verify-detail-cache.mjs、文件行数与 git diff 审查。
+3. Wave 2（Wave 1 通过后派工）：S4 独立按需 detail 宽窗（820×620，关闭销毁）+ P2 Rust prompt_optimizer 共享内核（流式/取消/4+1 预设/变量体检/敏感提醒/三出口）+ 契约文档。
+4. 终验：双平台编译门禁 + perf-panel 实机探针 + 更新 BUSINESS_INDEX/AGENT_MAP 与 task 结项。
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-24：已独立立项并提权为第一优先，见 openspec/changes/detail-workspace-and-prompt-core/（proposal/design/specs/tasks）。阶段 1 聚焦详情页 LRU 缓存、巨石拆壳、独立 detail 分包轻量三方库（CodeMirror 6 / streamdown / shiki/core / @git-diff-view/react）与独立宽窗，待放行后优先派工 omp；阶段 2 下沉纯 Rust prompt_optimizer 共享内核（similar / tokio-util / eventsource-stream + reqwest 0.13），阶段 3 通过 uniffi 迁移 macOS 原生 SwiftUI 薄壳。
+
+2026-12-25 Wave 1 验收通过：omp（auto/deepseek-v4.1-flash max）完成 S1–S3（20m1s 到时退出前已全部落盘，仅余临时文件 scripts/tmp-detail-smoke.tsx 已移入废纸篓）。ClipDetailWorkspace.tsx 492→229 行，DetailPreview.tsx 490→6 行（纯 re-export），main chunk 维持 637.66kB 零泄漏；build:web、test:unit（含新增 verify-detail-cache.mjs）、test:boundaries、verify:motion、agent-map、check-index 全绿。备注：异步 chunk draft-diff-view(1.1MB) 内含 highlight.js、WorkspaceCrumb(987kB/gzip 79kB) 含 mermaid 引用，可在后续 Wave 2 视需要做进一步瘦身。
 <!-- SECTION:NOTES:END -->

@@ -11,8 +11,11 @@ import path from "node:path";
 //   三态状态机（view/edit/diff）落在外壳；saveDraftContent 语义保持「先保存再复制/粘贴」。
 const root = process.cwd();
 // 详情页外壳（三态编排）与新 MD 编辑器分文件：
-// saveDraftContent/handleExitEdit/编辑布线在 ClipDetailWorkspace.tsx，编辑器 UI 语义在 detail/md-editor.tsx。
+// saveDraftContent/handleExitEdit/编辑布线在 ClipDetailWorkspace.tsx，内容主体分发在 detail/detail-content-body.tsx，
+// 状态模型（isEditableClip/hasRichRepresentation 等派生）在 detail/use-detail-workspace-state.ts，编辑器 UI 在 detail/md-editor.tsx。
 const workspacePath = path.join(root, "src/workspace/components/ClipDetailWorkspace.tsx");
+const contentBodyPath = path.join(root, "src/workspace/components/detail/detail-content-body.tsx");
+const modelPath = path.join(root, "src/workspace/components/detail/use-detail-workspace-state.ts");
 const mdEditorPath = path.join(root, "src/workspace/components/detail/md-editor.tsx");
 // modularity Phase 4：Rust 侧 editor 臂从 lib.rs 迁至 mcp/dispatch_agent_editor.rs。
 const rustPath = path.join(root, "src-tauri/src/mcp/dispatch_agent_editor.rs");
@@ -43,6 +46,8 @@ function sliceBetweenLast(source, start, end) {
 }
 
 const workspace = read(workspacePath);
+const contentBody = read(contentBodyPath);
+const model = read(modelPath);
 const mdEditor = read(mdEditorPath);
 const rust = read(rustPath);
 
@@ -53,13 +58,17 @@ assert(saveDraftContent.includes("await onUpdateContent(clip, nextContent, nextT
 assert(saveDraftContent.includes('tr("main.detail.emptyContent")'), "save does not guard against empty content");
 
 // ---------- 外壳 → MdEditor 接线（结构断言，容忍格式重排） ----------
-const mdEditorJsx = sliceBetween(workspace, "<MdEditor", "/>");
-assert(mdEditorJsx.length > 0, "ClipDetailWorkspace does not render MdEditor");
-assert(/onSave=\{[^}]*saveDraftContent\(/.test(mdEditorJsx), "MdEditor is not wired to plain save");
-assert(/onCancel=\{handleExitEdit\}/.test(mdEditorJsx), "MdEditor is not wired to cancel");
+const contentBodyJsx = sliceBetween(workspace, "<DetailContentBody", "/>");
+assert(contentBodyJsx.length > 0, "ClipDetailWorkspace does not render DetailContentBody");
+assert(/onSave=\{[^}]*saveDraftContent\(/.test(contentBodyJsx), "DetailContentBody save is not wired to saveDraftContent");
+assert(/onCancelEdit=\{handleExitEdit\}/.test(contentBodyJsx), "DetailContentBody cancel is not wired to handleExitEdit");
+const mdEditorJsx = sliceBetween(contentBody, "<MdEditor", "/>");
+assert(mdEditorJsx.length > 0, "DetailContentBody does not render MdEditor");
+assert(/onSave=\{onSave\}/.test(mdEditorJsx), "MdEditor is not wired to content-body onSave");
+assert(/onCancel=\{onCancelEdit\}/.test(mdEditorJsx), "MdEditor is not wired to content-body onCancelEdit");
 
 // ---------- MdEditor 键盘：⌘S 保存 / Esc 退出（行为切片） ----------
-const keydownHandler = sliceBetween(mdEditor, "const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {", "const wordCount");
+const keydownHandler = sliceBetween(mdEditor, "const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {", "const wordCount");
 assert(/key === "s"\s*\)/.test(keydownHandler), "Cmd/Ctrl+S must be handled in the editor keydown");
 assert(/onSave\(\)/.test(keydownHandler), "Cmd/Ctrl+S must trigger save");
 assert(/event\.key === "Escape"/.test(keydownHandler), "Escape must be handled in the editor keydown");
@@ -86,8 +95,8 @@ assert(!handleExitEdit.includes("onPasteText"), "exit edit can paste content");
 
 // ---------- 三态状态机：view/edit/diff（结构断言，v8 契约） ----------
 assert(workspace.includes('type DetailMode = "view" | "edit" | "diff"') || workspace.includes('DetailMode'), "detail shell must consume the three-state DetailMode contract");
-assert(workspace.includes("isEditableClip(clip)"), "edit entry is not guarded by isEditableClip (image/file are read-only)");
-assert(workspace.includes("hasRichRepresentation(clip)"), "rich copy is not guarded by hasRichRepresentation");
+assert(model.includes("isEditableClip(clip)"), "edit entry is not guarded by isEditableClip (image/file are read-only)");
+assert(model.includes("hasRichRepresentation(clip)"), "rich copy is not guarded by hasRichRepresentation");
 assert(workspace.includes('onCopyPlain(clip)'), "primary copy button must use onCopyPlain (plain-text semantics)");
 assert(/onCopyRich=\{\(\) => onCopy\(clip\)\}/.test(workspace), "rich copy button must reuse the existing rich writeback path onCopy");
 

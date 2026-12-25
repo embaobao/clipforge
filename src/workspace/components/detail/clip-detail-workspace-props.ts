@@ -40,4 +40,10 @@ export type ClipDetailWorkspaceProps = {
   agentProviders?: Array<Record<string, unknown>>;
   /** 应用 AI 建议标签（转发 update_clip_record 写回通道）；缺省时详情页不显示应用入口。 */
   onApplyTags?: (clipId: string, tags: string[]) => void;
+  /** 摘要条目水合中（详情页顶部轻量提示，不阻断摘要内容浏览）。 */
+  detailLoading?: boolean;
+  /** 水合失败原因（脱敏后的原始错误串）；为空表示无错误。 */
+  detailError?: string | null;
+  /** 水合失败重试入口。 */
+  onRetryDetail?: () => void;
 };

@@ -6,10 +6,10 @@
 
 ## 快照
 
-- CodeGraph 已索引文件: 305
-- CodeGraph 节点: 6026
-- CodeGraph 边: 13133
-- 受管源码 / 配置文件: 331
+- CodeGraph 已索引文件: 322
+- CodeGraph 节点: 6324
+- CodeGraph 边: 13708
+- 受管源码 / 配置文件: 349
 - Tauri commands: 91
 - MCP tools: 41
 - 测试与门禁脚本: 13
@@ -18,7 +18,7 @@
 
 ## 路由表（来自 BUSINESS_INDEX.md）
 
-- 索引摘要: 7285ebd03211
+- 索引摘要: 7a2cf336ac5f
 
 | Surface | 窗口 label | HTML 入口 | 前端根 | 布局外壳 / 标题栏 | 主要目录 |
 | 快速面板（主交互） | `main` | `index.html` | `src/main.tsx` → `src/App.tsx` | `src/clipboard/components/TopToolbar.tsx`（自绘 chrome + 拖拽区） | `src/clipboard/` |
@@ -45,7 +45,7 @@
 | 设置控件 | `src/settings/controls.tsx` | Switch / Slider / ToggleGroup / Input 语义控件 |
 | 设置 sections | `src/settings/sections/` | 各分类内容（ShortcutLanguage、DisplayPanel、CaptureStorage、AgentUpdateTag、AgentProviderManager：provider 增删改表单，key 只写不回显） |
 | 设置状态条 | `src/settings/components/SettingsStickyStatusBar.tsx` | 底部保存状态 |
-| 详情 / 聚合工作区 | `src/workspace/components/ClipDetailWorkspace.tsx`、`src/workspace/components/detail/` | 详情页三态（浏览/编辑/diff）编排壳 + 子组件：`detail-state.ts` 状态机纯函数、`md-editor.tsx` MD 编辑器、`renderer-registry.ts` 类型渲染注册表（含 golden 测试）、`detail-meta-row.tsx` tags 四源 provenance（浏览态可直接增删）、`detail-plugin-zone.tsx` 插件区装配（AI 分析 + 提示词优化共用插件队列）、`draft-diff.tsx` 草稿对比；`clip-detail-workspace-props.ts` 收敛外壳 props 契约；聚合视图/PiAnalysisBar/PromptOptimizerBar 在 `src/workspace/components/` |
+| 详情 / 聚合工作区 | `src/workspace/components/ClipDetailWorkspace.tsx`、`src/workspace/components/detail/` | 详情页三态（浏览/编辑/diff）编排壳 + 子组件：`detail-cache.ts` 独立 LRU（容量 32，按 clipId+updatedAt 版本化）、`use-detail-clip.ts` 局部水合与 prev/next 空闲预取（不写回主列表 `setClips`）、`detail-content-body.tsx` 内容三态分发、`detail-layout-shell.tsx` 布局外壳（窄窗自动隐藏左栏、主区唯一滚动容器）、`detail-top-bar.tsx` / `detail-context-bar.tsx` 顶栏与上下文栏、`use-detail-workspace-state.ts` 状态模型、`detail-state.ts` 状态机纯函数、`md-editor.tsx` + `md-editor-codemirror.tsx` CodeMirror 6 编辑器（React.lazy 分包）、`preview-markdown.tsx` / `preview-markdown-stream.tsx` Streamdown 异步渲染、`preview-json-smart.tsx` / `preview-media-file.tsx` / `preview-html-link.tsx` 类型预览拆分、`preview-code.tsx` + `shiki-highlighter.ts` 按需 Shiki 高亮（shiki/core + JS 正则引擎）、`draft-diff.tsx` + `draft-diff-view.tsx` 宽窗 Side-by-Side / 窄窗 Unified 自适应、`renderer-registry.ts` 类型渲染注册表（含 golden 测试）、`detail-meta-row.tsx` tags 四源 provenance（浏览态可直接增删）、`detail-plugin-zone.tsx` 插件区装配（AI 分析 + 提示词优化共用插件队列）；`clip-detail-workspace-props.ts` 收敛外壳 props 契约；聚合视图/PiAnalysisBar/PromptOptimizerBar 在 `src/workspace/components/` |
 | 标签独立写回（不重建正文/表示） | `src/workspace/components/detail/tag-only-save.ts`、`src/workspace/components/detail/use-browse-tag-edit.ts`、`src/workspace/components/detail/browse-tag-input.ts`、`src/clipboard/tag-only-writeback.ts`、`scripts/verify-tag-only-save.mjs`、`scripts/verify-browse-tag-input.mjs` | `clipboard-interaction-repair` 第 8 项 / 提案 §24：浏览态增删标签与编辑态仅改标签共用一条写回通道，入参只含 `id/tags/metadata`、显式不带 `content`，Rust `update_clip_record` 在 `content=None` 时跳过 `representations_json`/`plain_text`/`content_hash` 重建；`tag-only-save.ts` 纯函数负责标签规整、变更判定、provenance 增量合并（保留 heuristic/ai/plugin 来源，新增标 manual）与 forbidden 字段静态防护；`use-browse-tag-edit.ts` 管防重入、可关闭脱敏错误与添加输入框状态；`browse-tag-input.ts` 是零依赖输入状态机（失焦保留未提交文本、Escape 显式取消、切条目 reset），文本送入 `detail-leave-guard` 触发离开确认，见「详情离开保护」域；单测挂入 `pnpm test:unit`。实机写回与输入焦点行为未走查 |
 | 详情离开保护（统一草稿判定） | `src/workspace/components/detail/detail-leave-guard.ts`、`src/workspace/components/detail/use-detail-keyboard.ts`、`src/workspace/components/ClipDetailWorkspace.tsx`、`scripts/verify-detail-leave-guard.mjs` | `clipboard-interaction-repair` 第 1 项 / 提案 §13：`decideLeaveGuard` 把正文保存中、浏览标签写回中、编辑/diff 草稿、Agent 草稿、未提交标签输入收敛为 `allow/confirm/block`；保存或写回中硬拒绝（不弹窗、不导航）防并发写库，view 态忽略编辑态草稿比较避免误弹确认。返回按钮、上下条、view 态 Escape 共用 `resolveLeaveGuard`；详情键盘层 capture 阶段接管 view 态 Escape，堵住 `use-panel-keyboard` 详情路由下无条件 `navigateWorkspaceList()` 的绕过，输入与 Radix 菜单保留原生 Escape。单测挂入 `pnpm test:unit`。实机 Escape 时序与焦点行为未走查 |
 | 内置标签规则 / tag provenance | `src-tauri/src/lib.rs`（`builtin_tag_rules_enabled`、`default_tags`）、`src-tauri/src/clipboard/tag_cleanup.rs`、`src/workspace/components/detail/tag-provenance.ts`、设置页 tag-rules 分区 | 链接/Markdown/#话题 三开关（settings.builtinTagRules，缺省链接、Markdown 关，#话题 开且只收合法话题）；存量类型标签与垃圾标签在库升级到 v3 时一次性移除，记录在 `clips.metadata.tags_retired`；tags 四源色点存 `clips.metadata.tags_provenance` |
@@ -91,7 +91,7 @@
 | 粘贴后出现重复条目 | `src/clipboard/use-clip-writeback.ts` 写回抑制窗口 |
 | 文案缺失 / 中英不对齐 | `src/i18n/locales/` + `pnpm check:i18n` |
 
-## 源码文件清单（331）
+## 源码文件清单（349）
 
 | 文件 | 语言 | CodeGraph 节点 | 代表符号 |
 | --- | --- | ---: | --- |
@@ -122,12 +122,14 @@
 | `scripts/interaction-regression.js` | JavaScript | 68 | `task` `page` `results` `failed` `report` |
 | `scripts/locate.mjs` | JavaScript | 29 | `ROOT` `SCAN_DIRS` `SCAN_EXTS` `SKIP_DIRS` `INDEX_DOC` |
 | `scripts/memory-baseline.mjs` | JavaScript | 24 | `TARGET_BUNDLE` `STABLE_DATA` `DEV_DATA` `run` `parseArgs` |
-| `scripts/perf-panel-probe.py` | Python | 28 | `VK_MAP` `app_pid` `read_shortcut` `shortcut_to_vk` `panel_window_id` |
+| `scripts/perf-panel-probe.py` | Python | 27 | `VK_MAP` `app_pid` `read_shortcut` `shortcut_to_vk` `panel_window_id` |
 | `scripts/perf-smoke.mjs` | JavaScript | 23 | `root` `rustPath` `settingsTsPath` `appPath` `settingsWindowPath` |
 | `scripts/run-unit-checks.mjs` | JavaScript | 68 | `root` `outDir` `search` `snippetsModule` `smart` |
 | `scripts/scan-hardcoded-copy.mjs` | JavaScript | 14 | `root` `strict` `includeDirs` `skipPathParts` `skipLinePatterns` |
 | `scripts/sign-release-artifacts.mjs` | JavaScript | 18 | `root` `releaseDir` `packageJson` `version` `productName` |
+| `scripts/tmp-detail-smoke.tsx` | TSX | 0 | — |
 | `scripts/verify-browse-tag-input.mjs` | JavaScript | 24 | `root` `outDir` `read` `mod` `guard` |
+| `scripts/verify-detail-cache.mjs` | JavaScript | 17 | `root` `outDir` `mod` `lru` `lru2` |
 | `scripts/verify-detail-leave-guard.mjs` | JavaScript | 19 | `root` `outDir` `read` `mod` `base` |
 | `scripts/verify-editor-agent-bridge.mjs` | JavaScript | 19 | `root` `workspacePath` `mdEditorPath` `rustPath` `read` |
 | `scripts/verify-favorites-detail.mjs` | JavaScript | 15 | `root` `read` `failures` `ok` `src` |
@@ -143,7 +145,7 @@
 | `scripts/verify-multi-select-interaction.mjs` | JavaScript | 23 | `failures` `check` `read` `kb` `spaceBranch` |
 | `scripts/verify-ocr-error-guidance.mjs` | JavaScript | 25 | `root` `outDir` `mod` `rustDir` `rustSources` |
 | `scripts/verify-onboarding-surface.mjs` | JavaScript | 7 | `root` `read` `assert` `app` |
-| `scripts/verify-panel-dismiss.mjs` | JavaScript | 0 | — |
+| `scripts/verify-panel-dismiss.mjs` | JavaScript | 27 | `root` `read` `failed` `assert` `settingsModel` |
 | `scripts/verify-runtime-boundaries.mjs` | JavaScript | 43 | `root` `appPath` `overflowMenuPath` `panelBoundaryPath` `shortcutSectionPath` |
 | `scripts/verify-search-clear-list.mjs` | JavaScript | 15 | `root` `outDir` `read` `head` `decide` |
 | `scripts/verify-settings-surface.mjs` | JavaScript | 28 | `root` `files` `read` `compact` `assert` |
@@ -169,15 +171,15 @@
 | `src-tauri/src/application_context/classify.rs` | Rust | 8 | `classify_application` `BROWSER_BUNDLE_IDS` `EDITOR_BUNDLE_MARKS` `TERMINAL_BUNDLE_MARKS` `is_browser_bundle` |
 | `src-tauri/src/application_context/tests.rs` | Rust | 5 | `classifies_common_application_families` `parses_editor_window_and_process_context` `malformed_optional_context_is_ignored` |
 | `src-tauri/src/clipboard/capture_worker.rs` | Rust | 17 | `CAPTURE_QUEUE_CAPACITY` `CaptureJob` `enqueue` `spawn` `job` |
-| `src-tauri/src/clipboard/cleanup.rs` | Rust | 17 | `CleanupClipPayload` `run_clip_cleanup` `hard_delete_expired_trash` `trash_overflow_clips` `DAY_MS` |
+| `src-tauri/src/clipboard/cleanup.rs` | Rust | 18 | `CleanupClipPayload` `run_clip_cleanup` `hard_delete_expired_trash` `trash_overflow_clips` `DAY_MS` |
 | `src-tauri/src/clipboard/detect.rs` | Rust | 14 | `TextDetection` `detect_text` `looks_sensitive` `looks_like_url` `looks_like_email` |
 | `src-tauri/src/clipboard/ingest.rs` | Rust | 11 | `ClipboardItemDraft` `build_clipboard_draft` `build_text_draft` `build_files_draft` `inline_representation` |
 | `src-tauri/src/clipboard/mod.rs` | Rust | 7 | — |
 | `src-tauri/src/clipboard/payload.rs` | Rust | 9 | `StandardClipboardPayload` `ClipboardCapture` `FilesPayload` `TextPayload` `ImagePayload` |
-| `src-tauri/src/clipboard/read.rs` | Rust | 16 | `read_clipboard_payload` `read_files` `read_text_payload` `read_image` `PNG_FORMAT` |
-| `src-tauri/src/clipboard/revive_tests.rs` | Rust | 6 | `isolated_data_dir` `capture` `search_ids` `revived_clip_is_searchable_again` |
-| `src-tauri/src/clipboard/search_index.rs` | Rust | 13 | `SCHEMA_VERSION` `is_split_char` `split_cjk_chars` `fts_query` `insert_indexed` |
-| `src-tauri/src/clipboard/search_index_tests.rs` | Rust | 9 | `user_version` `han_substring_and_english_prefix_are_searchable` `only_valid_hashtags_become_tags` `chinese_tag_is_searchable` `schema_upgrade_retires_tags_and_rebuilds_index` |
+| `src-tauri/src/clipboard/read.rs` | Rust | 22 | `LAST_WATCHER_CHANGE_COUNT` `pasteboard_change_count` `record_observed_change_count` `pasteboard_unchanged_since_watcher` `read_clipboard_payload` |
+| `src-tauri/src/clipboard/revive_tests.rs` | Rust | 8 | `isolated_data_dir` `capture` `search_ids` `revived_clip_is_searchable_again` `favorite_clip_is_permanently_protected_from_soft_and_hard_delete` |
+| `src-tauri/src/clipboard/search_index.rs` | Rust | 16 | `SCHEMA_VERSION` `MAX_FTS_DOC_CHARS` `MAX_FTS_META_CHARS` `truncate_chars` `is_split_char` |
+| `src-tauri/src/clipboard/search_index_tests.rs` | Rust | 10 | `user_version` `han_substring_and_english_prefix_are_searchable` `only_valid_hashtags_become_tags` `chinese_tag_is_searchable` `schema_upgrade_retires_tags_and_rebuilds_index` |
 | `src-tauri/src/clipboard/storage.rs` | Rust | 24 | `ImageStore` `StoredImage` `new` `store` `origin_path` |
 | `src-tauri/src/clipboard/tag_cleanup.rs` | Rust | 11 | `BUILTIN_TYPE_TAGS` `HASHTAG_TRIM_CHARS` `is_valid_hashtag_tag` `retired_tags` `retire_stored_tags` |
 | `src-tauri/src/clipboard/watcher.rs` | Rust | 21 | `init` `short_hash` `ObserveState` `new` `observe_state` |
@@ -188,9 +190,9 @@
 | `src-tauri/src/context_collectors.rs` | Rust | 28 | `PROTOCOL` `DEFAULT_TIMEOUT_MS` `MAX_OUTPUT_BYTES` `MAX_MANIFESTS` `ExternalCollectorManifest` |
 | `src-tauri/src/context_collectors/external.rs` | Rust | 15 | `run_external_collector` `load_external_collectors` `load_manifest` `validate_manifest` `resolve_executable` |
 | `src-tauri/src/context_collectors/tests.rs` | Rust | 6 | `contract_describes_external_execution_boundary` `matcher_requires_declared_application_selector` `output_validation_reports_missing_contract_fields` |
-| `src-tauri/src/db.rs` | Rust | 0 | — |
+| `src-tauri/src/db.rs` | Rust | 23 | `MAX_POOLED_CONNS` `DB_POOL` `INITIALIZED_PATHS` `pool` `initialized_paths` |
 | `src-tauri/src/diagnostics.rs` | Rust | 25 | `STARTED_AT` `TaskVmInfo` `TASK_VM_INFO_STRUCT_BYTES` `_` `TASK_VM_INFO_COUNT_WORDS` |
-| `src-tauri/src/lib.rs` | Rust | 373 | `command_error` `is_command_error` `preserve_command_error` `kAXTrustedCheckOptionPrompt` `AXIsProcessTrusted` |
+| `src-tauri/src/lib.rs` | Rust | 379 | `command_error` `is_command_error` `preserve_command_error` `kAXTrustedCheckOptionPrompt` `AXIsProcessTrusted` |
 | `src-tauri/src/log_service.rs` | Rust | 30 | `AppLogEntryPayload` `QueryAppLogPayload` `LogStatsPayload` `log_to_file` `build_log_line` |
 | `src-tauri/src/main.rs` | Rust | 2 | `main` |
 | `src-tauri/src/mcp/context.rs` | Rust | 17 | `capture_context_url` `mcp_context_reference` `mcp_context_snapshot` `test_clip` `context_snapshot_covers_source_link_markdown_file_and_long_text` |
@@ -213,18 +215,18 @@
 | `src-tauri/src/plugin_runtime/spike.rs` | Rust | 20 | `run_bridge_spike` `spike_on_local_set` `run_fiber_bridge` `BridgePlugin` `prepare` |
 | `src-tauri/src/plugin_runtime/spike_bridge.rs` | Rust | 8 | `BridgeProbes` `SPIKE_JS` `bridge_and_call` `dispatch_probe_event` `burn_memory` |
 | `src-tauri/src/plugin_runtime/spike_tests.rs` | Rust | 3 | `bridge_spike_gate` |
-| `src-tauri/src/settings_service/cache.rs` | Rust | 0 | — |
+| `src-tauri/src/settings_service/cache.rs` | Rust | 11 | `CachedSettingsEntry` `SETTINGS_CACHE` `settings_cache` `file_stamp` `get_cached_settings` |
 | `src-tauri/src/settings_service/commands.rs` | Rust | 31 | `DEFAULT_GLOBAL_SHORTCUT` `LEGACY_DEFAULT_GLOBAL_SHORTCUT` `FALLBACK_GLOBAL_SHORTCUT` `normalize_global_shortcut_value` `current_global_shortcut_value` |
 | `src-tauri/src/settings_service/mcp.rs` | Rust | 13 | `mcp_settings_error` `mcp_settings_patch` `mcp_settings_replace` `mcp_settings_reset` `call_settings_agent_tool` |
 | `src-tauri/src/settings_service/mod.rs` | Rust | 31 | `UserSettingsPayload` `read_user_settings` `get_clipforge_settings` `settings_revision` `redact_settings_value` |
-| `src-tauri/src/settings_service/schema_tests.rs` | Rust | 0 | — |
+| `src-tauri/src/settings_service/schema_tests.rs` | Rust | 7 | `builtin_tag_rules_valid_patch_passes_schema` `builtin_tag_rules_rejects_unknown_key_and_non_bool` `reset_tags_scope_clears_builtin_tag_rules_and_tag_rules` |
 | `src-tauri/src/settings_service/write.rs` | Rust | 27 | `revision_conflict_message_is_stable` `patch_merge_and_changed_paths_are_stable` `redacted_provider_api_key_placeholder_is_restored_on_write` `read_path_redacts_agent_provider_api_keys_both_shapes` `SETTINGS_WRITE_LOCK` |
 | `src-tauri/src/tray.rs` | Rust | 11 | `TRAY_ID` `log_runtime_identity` `build_tray_menu` `setup_tray` |
 | `src-tauri/src/window/mod.rs` | Rust | 32 | `set_panel_mode` `open_settings_window` `open_settings_window_with_section` `open_onboarding_window` `focused_input_bounds` |
-| `src-tauri/src/window/position.rs` | Rust | 26 | `hide_panel_before_paste` `PANEL_LAST_SHOWN_MS` `PANEL_LAST_RECLAIM_MS` `is_phantom_blur` `CGEventSourceSecondsSinceLastEventType` |
-| `src-tauri/src/window/tests.rs` | Rust | 0 | — |
+| `src-tauri/src/window/position.rs` | Rust | 36 | `hide_panel_before_paste` `PANEL_LAST_SHOWN_MS` `PANEL_LAST_RECLAIM_MS` `LAST_OUTSIDE_MOUSE_MS` `is_panel_shown_active` |
+| `src-tauri/src/window/tests.rs` | Rust | 5 | `panel_strategy_matches_trigger_source` `panel_pin_defaults_to_false` `cleared_shown_timestamp_disables_active_and_phantom_blur` `recent_outside_click_overrides_phantom_blur` |
 | `src-tauri/tauri.conf.json` | JSON | 0 | — |
-| `src/App.tsx` | TSX | 54 | `ClipForgeApp` `tr` `formatNativeError` `handleActiveGroupChange` `handleListScrollTop` |
+| `src/App.tsx` | TSX | 54 | `ClipDetailRoute` `AggregateRoute` `ClipForgeApp` `tr` `formatNativeError` |
 | `src/agent/pi/agent.ts` | TypeScript | 13 | `ClipForgeAgentOptions` `DEFAULT_SYSTEM_PROMPT` `resolveAgentModel` `createClipForgeAgent` |
 | `src/agent/pi/analysis-history.ts` | TypeScript | 10 | `PiHistoryEntry` `STORAGE_KEY` `MAX_ENTRIES` `recordPiHistory` `getPiHistory` |
 | `src/agent/pi/analysis.ts` | TypeScript | 17 | `ResolvedRuntimePiProvider` `resolveDefaultPiProvider` `ClipPiAnalysis` `extractJson` `analyzeClipWithPi` |
@@ -235,30 +237,30 @@
 | `src/clipboard/aggregate-format-storage.ts` | TypeScript | 6 | `STORAGE_KEY` `normalizeAggregateFormat` `loadAggregateFormat` `persistAggregateFormat` |
 | `src/clipboard/anim-freeze-guard.ts` | TypeScript | 7 | `probeStyle` `checkTimer` `ensureProbeStyle` `checkAnimFreeze` `installAnimFreezeGuard` |
 | `src/clipboard/app-settings.ts` | TypeScript | 51 | `TagRule` `AppSettings` |
-| `src/clipboard/clip-model.ts` | TypeScript | 116 | `ClipKind` `ClipPayloadKind` `ClipTypeFilter` `ClipBucket` `PasteMode` |
-| `src/clipboard/clip-search.ts` | TypeScript | 29 | `getSearchHaystack` `fuzzyIncludes` `matchesSearchTerm` `matchesSavedSearch` `removeSearchFilterToken` |
+| `src/clipboard/clip-model.ts` | TypeScript | 118 | `ClipKind` `ClipPayloadKind` `ClipTypeFilter` `ClipBucket` `PasteMode` |
+| `src/clipboard/clip-search.ts` | TypeScript | 33 | `MAX_HAYSTACK_CONTENT_CHARS` `MAX_PINYIN_TEXT_CHARS` `haystackCache` `getSearchHaystack` `fuzzyIncludes` |
 | `src/clipboard/clipboard-domain.ts` | TypeScript | 30 | `TrFunction` `AppTooltipContent` `getFileNameFromPath` `middleEllipsis` `splitLineForMiddleEllipsis` |
 | `src/clipboard/components/AppTooltip.tsx` | TSX | 13 | `AppTooltipProps` `OPEN_DELAY_MS` `CARD_GAP` `CARD_BRIDGE_INFLATE` `LIST_INSET` |
 | `src/clipboard/components/ClipContextMenu.tsx` | TSX | 31 | `ClipContextMenuProps` `menuItem` `menuShortcut` `ClipContextMenu` `run` |
-| `src/clipboard/components/ClipboardContentPreview.tsx` | TSX | 11 | `ClipboardContentPreviewProps` `rtfCache` `getRelativeTimeFormat` `formatRelativeTime` `ClipRowThumb` |
-| `src/clipboard/components/ClipboardEmptyState.tsx` | TSX | 7 | `ClipboardEmptyStateVariant` `ClipboardEmptyStateProps` `ClipboardEmptyState` |
+| `src/clipboard/components/ClipboardContentPreview.tsx` | TSX | 14 | `ClipboardContentPreviewProps` `rtfCache` `getRelativeTimeFormat` `formatRelativeTime` `ClipRowThumb` |
+| `src/clipboard/components/ClipboardEmptyState.tsx` | TSX | 9 | `ClipboardEmptyStateVariant` `ClipboardEmptyStateProps` `ClipboardEmptyState` |
 | `src/clipboard/components/ClipboardRow.tsx` | TSX | 32 | `ClipboardRowProps` `KindIcon` `ClipboardRow` |
 | `src/clipboard/components/ClipboardRowActions.tsx` | TSX | 17 | `ClipboardRowActionsProps` `actionButton` `ClipboardRowActions` |
 | `src/clipboard/components/GlassSearchBar.tsx` | TSX | 32 | `GlassSearchBarProps` `onApplySuggestion` `onBlur` `onChange` `onClear` |
 | `src/clipboard/components/MultiSelectBottomBar.tsx` | TSX | 5 | `MultiSelectBottomBarProps` `MultiSelectBottomBar` |
 | `src/clipboard/components/PanelStatusFeedback.tsx` | TSX | 10 | `windowDrag` `PanelStatusFeedbackProps` `PanelStatusFeedback` |
-| `src/clipboard/components/QuickCommandMenu.tsx` | TSX | 10 | `QuickCommandMenuProps` `menuItem` `menuShortcut` `QuickCommandMenu` |
-| `src/clipboard/components/QuickPastePanel.tsx` | TSX | 54 | `QuickPastePanelProps` `onFavorite` `onFavoriteSelected` `onLoadMore` `onScrollTopChange` |
-| `src/clipboard/components/QuickPreviewCard.tsx` | TSX | 15 | `QuickPreviewCardProps` `kindIcon` `formatTime` `QuickPreviewCard` |
+| `src/clipboard/components/QuickCommandMenu.tsx` | TSX | 17 | `QuickCommandMenuProps` `menuItem` `menuShortcut` `QuickCommandMenu` |
+| `src/clipboard/components/QuickPastePanel.tsx` | TSX | 53 | `QuickPastePanelProps` `onFavorite` `onFavoriteSelected` `onLoadMore` `onScrollTopChange` |
+| `src/clipboard/components/QuickPreviewCard.tsx` | TSX | 17 | `QuickPreviewCardProps` `kindIcon` `formatTime` `QuickPreviewCard` |
 | `src/clipboard/components/TopToolbar.tsx` | TSX | 23 | `PanelArrowKey` `TopToolbarProps` `iconButtonBase` `ToolbarIconButton` `TopToolbar` |
 | `src/clipboard/components/TrashContextMenu.tsx` | TSX | 9 | `TrashContextMenuProps` `menuItem` `menuShortcut` `TrashContextMenu` |
 | `src/clipboard/components/TrashPanel.tsx` | TSX | 36 | `TrashPanelProps` `onEmptyTrash` `onDeleteSelected` `onHardDelete` `onLoadMore` |
-| `src/clipboard/components/TrashRow.tsx` | TSX | 11 | `TrashRowProps` `actionButton` `formatRelativeTime` `TrashRow` |
+| `src/clipboard/components/TrashRow.tsx` | TSX | 25 | `TrashRowProps` `actionButton` `formatRelativeTime` `TrashRow` |
 | `src/clipboard/components/VirtualList.tsx` | TSX | 31 | `ROW_HEIGHT` `OVERSCAN` `RowAnimationContext` `ListScrollingContext` `VirtualListProps` |
 | `src/clipboard/components/aggregate-route.tsx` | TSX | 8 | `AggregateRoute` |
-| `src/clipboard/components/clip-detail-route.tsx` | TSX | 14 | `ClipDetailRoute` `navigateDetailClip` |
-| `src/clipboard/components/clipboard-list-route.tsx` | TSX | 17 | `PanelWritebackHandlers` `pasteClip` `favoriteSelectedClips` `copySelectedClips` `copyClip` |
-| `src/clipboard/components/panel-bottom-bars.tsx` | TSX | 8 | `PanelBottomBars` |
+| `src/clipboard/components/clip-detail-route.tsx` | TSX | 16 | `ClipDetailRoute` `navigateDetailClip` |
+| `src/clipboard/components/clipboard-list-route.tsx` | TSX | 16 | `PanelWritebackHandlers` `pasteClip` `favoriteSelectedClips` `copySelectedClips` `copyClip` |
+| `src/clipboard/components/panel-bottom-bars.tsx` | TSX | 7 | `PanelBottomBars` |
 | `src/clipboard/components/panel-top-bar.tsx` | TSX | 29 | `SearchProps` `setQuery` `setActiveTag` `setActiveTypeFilter` `setFilterFavorite` |
 | `src/clipboard/csv-export.ts` | TypeScript | 22 | `TableDelimiter` `DelimitedTableOptions` `ClipExportRow` `FORMULA_PREFIX` `NUMERIC_NEGATIVE` |
 | `src/clipboard/csv-file-export.ts` | TypeScript | 49 | `ExportSourceItem` `CsvFileExportPlan` `SplitExportGroup` `SplitExportPlan` `ExportItemOutcome` |
@@ -281,7 +283,7 @@
 | `src/clipboard/use-file-path-statuses.ts` | TypeScript | 13 | `FilePathStatusesOptions` `useFilePathStatuses` |
 | `src/clipboard/use-ocr-extract.ts` | TypeScript | 21 | `OcrExtractPayload` `CapturedClip` `OcrExtractDeps` `captureStandardTextClip` `setNativeStatus` |
 | `src/clipboard/use-panel-blur-hide.ts` | TypeScript | 15 | `PanelBlurHideOptions` `setPanelClosing` `setIsPanelEntering` `usePanelBlurHide` `cancelHide` |
-| `src/clipboard/use-panel-bootstrap.ts` | TypeScript | 22 | `AccessibilityPermissionPayload` `DbInitPayload` `getStarterSampleContent` `PanelBootstrapOptions` `tr` |
+| `src/clipboard/use-panel-bootstrap.ts` | TypeScript | 27 | `AccessibilityPermissionPayload` `DbInitPayload` `getStarterSampleContent` `PanelBootstrapOptions` `tr` |
 | `src/clipboard/use-panel-environment.ts` | TypeScript | 13 | `ACTIVE_VIEW_STORAGE_KEY` `AccessibilityFirstPromptPayload` `PanelEnvironmentOptions` `setNativeStatus` `tr` |
 | `src/clipboard/use-panel-keyboard.ts` | TypeScript | 62 | `WorkspaceRouteSnapshot` `PanelKeyboardOptions` `tr` `switchClipboardView` `togglePanelPinned` |
 | `src/clipboard/use-panel-search.ts` | TypeScript | 20 | `replaceTrailingSearchToken` `usePanelSearch` `focusSearch` `handleSearchChange` `closeSearchIfEmpty` |
@@ -387,29 +389,45 @@
 | `src/workspace/components/AggregateItem.tsx` | TSX | 13 | `AggregateItemProps` `onOpenItem` `onCopyItem` `AggregateItem` |
 | `src/workspace/components/ClipDetailWorkspace.tsx` | TSX | 39 | `ClipDetailWorkspace` `translateTagError` `goPrevious` `goNext` `handlePromptOptimizerDraft` |
 | `src/workspace/components/DetailOverflowMenu.tsx` | TSX | 20 | `DetailOverflowMenuProps` `onCopyText` `onOcrExtract` `onOpen` `onOpenPath` |
-| `src/workspace/components/DetailPreview.tsx` | TSX | 20 | `splitMarkdownBlocks` `renderInlineText` `MarkdownPreview` `LinkPreview` `TruncatedPre` |
+| `src/workspace/components/DetailPreview.tsx` | TSX | 1 | — |
 | `src/workspace/components/MultiAggregateWorkspace.tsx` | TSX | 30 | `MultiAggregateWorkspaceProps` `onBack` `onCopy` `onCopyItem` `onExportTextFiles` |
 | `src/workspace/components/PiAnalysisBar.tsx` | TSX | 18 | `PiAnalysisBarProps` `onSearchTag` `onApplyTags` `onRunStateChange` `PiAnalysisBar` |
 | `src/workspace/components/PromptOptimizerBar.tsx` | TSX | 17 | `PromptOptimizerBarProps` `onDraft` `onRunStateChange` `PROMPT_OPTIMIZER_DRAFT_SRC` `PromptOptimizerBar` |
 | `src/workspace/components/WorkspaceCrumb.tsx` | TSX | 7 | `WorkspaceCrumbProps` `WorkspaceCrumb` |
 | `src/workspace/components/detail/browse-tag-input.ts` | TypeScript | 11 | `BrowseTagInputState` `EMPTY_BROWSE_TAG_INPUT` `BrowseTagInputAction` `BrowseTagInputTransition` `reduceBrowseTagInput` |
 | `src/workspace/components/detail/capture-overlay.tsx` | TSX | 14 | `CaptureOverlayProps` `tr` `onClose` `onCopyText` `CaptureOverlay` |
-| `src/workspace/components/detail/clip-detail-workspace-props.ts` | TypeScript | 25 | `ClipDetailWorkspaceProps` `onBack` `onCopy` `onCopyPlain` `onCopyText` |
+| `src/workspace/components/detail/clip-detail-workspace-props.ts` | TypeScript | 28 | `ClipDetailWorkspaceProps` `onBack` `onCopy` `onCopyPlain` `onCopyText` |
 | `src/workspace/components/detail/detail-action-bar.tsx` | TSX | 25 | `DetailActionBarProps` `tr` `onCopy` `onCopyRich` `onCopyPath` |
+| `src/workspace/components/detail/detail-cache.ts` | TypeScript | 12 | `DetailCache` `get` `set` `invalidate` `clear` |
+| `src/workspace/components/detail/detail-content-body.tsx` | TSX | 0 | — |
+| `src/workspace/components/detail/detail-context-bar.tsx` | TSX | 0 | — |
+| `src/workspace/components/detail/detail-layout-shell.tsx` | TSX | 0 | — |
 | `src/workspace/components/detail/detail-leave-guard.ts` | TypeScript | 25 | `LeaveGuardMode` `LeaveGuardSnapshot` `LeaveGuardAction` `LeaveGuardReason` `LeaveGuardDecision` |
 | `src/workspace/components/detail/detail-link-list.tsx` | TSX | 6 | `DetailLinkListProps` `tr` `DetailLinkList` |
 | `src/workspace/components/detail/detail-meta-row.tsx` | TSX | 22 | `DetailMetaRowProps` `tr` `onSearchTag` `onTagsChange` `onOpenCaptureDialog` |
 | `src/workspace/components/detail/detail-path-row.tsx` | TSX | 11 | `DetailPathRowProps` `tr` `onCopyPath` `COPIED_FEEDBACK_MS` `DetailPathRow` |
 | `src/workspace/components/detail/detail-plugin-zone.tsx` | TSX | 19 | `DetailPluginZoneProps` `onQueueChange` `onApplyTags` `onSearchTag` `onDraft` |
 | `src/workspace/components/detail/detail-state.ts` | TypeScript | 13 | `DetailMode` `DetailDraft` `isEditableClip` `hasRichRepresentation` `getDetailSourcePath` |
-| `src/workspace/components/detail/draft-diff.tsx` | TSX | 14 | `DraftDiffProps` `tr` `MAX_LCS_LINES` `DiffRow` `diffLines` |
-| `src/workspace/components/detail/md-editor.tsx` | TSX | 24 | `MdEditorProps` `tr` `onChange` `onCancel` `onSave` |
+| `src/workspace/components/detail/detail-top-bar.tsx` | TSX | 0 | — |
+| `src/workspace/components/detail/draft-diff-view.tsx` | TSX | 10 | `DraftDiffViewProps` `DraftDiffView` |
+| `src/workspace/components/detail/draft-diff.tsx` | TSX | 19 | `DraftDiffProps` `tr` `MAX_LCS_LINES` `WIDE_DIFF_MIN_WIDTH` `LazyDiffView` |
+| `src/workspace/components/detail/md-editor-codemirror.tsx` | TSX | 18 | `CodeMirrorEditorProps` `onChange` `onSave` `onCancel` `onReady` |
+| `src/workspace/components/detail/md-editor.tsx` | TSX | 28 | `MdEditorProps` `tr` `onChange` `onCancel` `onSave` |
 | `src/workspace/components/detail/plugin-zone.tsx` | TSX | 17 | `PluginQueueTask` `PluginZoneProps` `tr` `PLUGIN_QUEUE_CONCURRENCY` `PluginZone` |
+| `src/workspace/components/detail/preview-code.tsx` | TSX | 6 | `HighlightedCode` `MarkdownCodeBlock` |
+| `src/workspace/components/detail/preview-html-link.tsx` | TSX | 9 | `LinkPreview` `buildHtmlPreviewDocument` `HtmlPreview` `handleFrameLoad` |
+| `src/workspace/components/detail/preview-json-smart.tsx` | TSX | 10 | `TruncatedPre` `JsonPreview` `SmartFormatPanel` |
+| `src/workspace/components/detail/preview-markdown-stream.tsx` | TSX | 14 | `MarkdownStreamProps` `onCopyCode` `onPasteCode` `flattenText` `readCodeChildren` |
+| `src/workspace/components/detail/preview-markdown.tsx` | TSX | 5 | `MarkdownStreamView` `MarkdownPreview` |
+| `src/workspace/components/detail/preview-media-file.tsx` | TSX | 9 | `AvailableFormatsRow` `ImageFilePreview` `FileListPreview` |
 | `src/workspace/components/detail/renderer-registry.ts` | TypeScript | 21 | `DetailRendererComponent` `DetailRendererMatch` `heuristic` `DetailRendererEntry` `builtinRenderers` |
+| `src/workspace/components/detail/shiki-highlighter.ts` | TypeScript | 27 | `SupportedHighlightLanguage` `HighlightTheme` `ShikiHighlightResult` `MAX_HIGHLIGHT_CHARS` `LANGUAGE_ALIASES` |
 | `src/workspace/components/detail/tag-only-save.ts` | TypeScript | 22 | `TagOnlyUpdateInput` `TAG_ONLY_FORBIDDEN_KEYS` `BrowseTagSource` `BrowseTagProvenance` `TagOnlyClip` |
 | `src/workspace/components/detail/tag-provenance.ts` | TypeScript | 9 | `TagProvenanceSource` `TagProvenanceMap` `parseTagProvenance` `buildManualProvenance` `mergeAiProvenance` |
 | `src/workspace/components/detail/use-browse-tag-edit.ts` | TypeScript | 25 | `BrowseTagEditState` `openInput` `changeInput` `submitInput` `cancelInput` |
+| `src/workspace/components/detail/use-detail-clip.ts` | TypeScript | 29 | `NormalizeClip` `UseDetailClipOptions` `UseDetailClipResult` `retry` `FetchState` |
 | `src/workspace/components/detail/use-detail-keyboard.ts` | TypeScript | 19 | `DetailKeyboardOptions` `onEnterEdit` `onSave` `onExit` `onCopyPath` |
+| `src/workspace/components/detail/use-detail-workspace-state.ts` | TypeScript | 0 | — |
 | `src/workspace/components/workspace-detail-shared.ts` | TypeScript | 41 | `WorkspaceTr` `DetailQuickAction` `onSelect` `toDetailAgentProviders` `EditorVariableRow` |
 | `src/workspace/workspace-panels.tsx` | TSX | 1 | — |
 | `tailwind.config.js` | JavaScript | 1 | — |

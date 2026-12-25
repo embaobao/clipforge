@@ -5,21 +5,21 @@
 ## 阶段 1 — 详情页体验、性能、三方库与独立宽窗（优先派工 `omp`）
 
 ### S1：缓存与去重渲染
-- [ ] S1.1 新增 `src/workspace/components/detail/detail-cache.ts`（LRU 容量 32，键含 `clipId + updatedAt`，含 `get/set/invalidate/clear` 单测）
-- [ ] S1.2 新增 `src/workspace/components/detail/use-detail-clip.ts`（局部水合 + 加载骨架/重试 + 空闲预取 `prev/next` 各 1 条）
-- [ ] S1.3 改造 `src/clipboard/components/clip-detail-route.tsx`，停止在 `get_clip_detail` 水合后 `setClips` 回写主列表
+- [x] S1.1 新增 `src/workspace/components/detail/detail-cache.ts`（LRU 容量 32，键含 `clipId + updatedAt`，含 `get/set/invalidate/clear` 单测）
+- [x] S1.2 新增 `src/workspace/components/detail/use-detail-clip.ts`（局部水合 + 加载骨架/重试 + 空闲预取 `prev/next` 各 1 条）
+- [x] S1.3 改造 `src/clipboard/components/clip-detail-route.tsx`，停止在 `get_clip_detail` 水合后 `setClips` 回写主列表
 
 ### S2：巨石拆壳与去强制卸载（联动 `monolith-decommissioning-and-zero-exemption` M1.3）
-- [ ] S2.1 拆分 `src/workspace/components/ClipDetailWorkspace.tsx`（492 → ≤ 300 行），抽出 `detail-content-body.tsx` 与 `detail-layout-shell.tsx`
-- [ ] S2.2 拆分 `src/workspace/components/DetailPreview.tsx`（490 → ≤ 300 行）为按类型子模块
-- [ ] S2.3 移除 `key={clip.id:mode}` 强制卸载与 render 期 ref 突变；修复 `useMemo` 依赖并对 `buildSuggestedTags` 做 memo
+- [x] S2.1 拆分 `src/workspace/components/ClipDetailWorkspace.tsx`（492 → ≤ 300 行），抽出 `detail-content-body.tsx` 与 `detail-layout-shell.tsx`
+- [x] S2.2 拆分 `src/workspace/components/DetailPreview.tsx`（490 → ≤ 300 行）为按类型子模块
+- [x] S2.3 移除 `key={clip.id:mode}` 强制卸载与 render 期 ref 突变；修复 `useMemo` 依赖并对 `buildSuggestedTags` 做 memo
 
 ### S3：轻量化三方库分包引入与阅读/编辑升级（仅进 `detail` 分包）
-- [ ] S3.1 引入 CodeMirror 6（`view`/`state`/`language`/`commands`/`lang-markdown`/`lang-json`），升级 `md-editor.tsx` 并兼容 `detail-leave-guard`
-- [ ] S3.2 引入 `streamdown`（或静态降级 `react-markdown` + `remark-gfm`）替换正则 `splitMarkdownBlocks`
-- [ ] S3.3 引入 `shiki/core` 细粒度按需加载高频语言（严禁 `shiki/bundle/full`），随亮暗主题切换
-- [ ] S3.4 引入 `@git-diff-view/react` 替换手写 LCS `diffLines`，实现宽窗 `Side-by-Side` / 窄窗 `Unified` 自适应
-- [ ] S3.5 解除 `max-h-64`/`h-72` 双重滚动条；构建验证以上库零进入 `main` 入口 chunk
+- [x] S3.1 引入 CodeMirror 6（`view`/`state`/`language`/`commands`/`lang-markdown`/`lang-json`），升级 `md-editor.tsx` 并兼容 `detail-leave-guard`
+- [x] S3.2 引入 `streamdown`（或静态降级 `react-markdown` + `remark-gfm`）替换正则 `splitMarkdownBlocks`
+- [x] S3.3 引入 `shiki/core` 细粒度按需加载高频语言（严禁 `shiki/bundle/full`），随亮暗主题切换
+- [x] S3.4 引入 `@git-diff-view/react` 替换手写 LCS `diffLines`，实现宽窗 `Side-by-Side` / 窄窗 `Unified` 自适应
+- [x] S3.5 解除 `max-h-64`/`h-72` 双重滚动条；构建验证以上库零进入 `main` 入口 chunk
 
 ### S4：独立按需 `detail` 宽窗
 - [ ] S4.1 `vite.config.ts` 新增 `detail: detail.html` 入口，新建 `detail.html` 与 `src/detail-main.tsx`
