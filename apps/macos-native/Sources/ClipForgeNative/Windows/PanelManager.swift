@@ -48,6 +48,10 @@ final class PanelManager: NSObject, NSWindowDelegate {
         let center = GlobalHotKeyCenter(preset: model.hotKeyPreset) { [weak self] in
             self?.toggleMain()
         }
+        center.onError = { [weak self] message in
+            guard let self, self.model.hotKeyError != message else { return }
+            self.model.hotKeyError = message
+        }
         hotKeyCenter = center
         center.start()
         resignObserver = NotificationCenter.default.addObserver(

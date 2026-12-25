@@ -1,6 +1,13 @@
 # OpenSpec 提案路线图与交接计划
 
-更新时间:2026-10-01(波次化重构,单一事实源移交 [product-iteration-master-plan](../openspec/changes/product-iteration-master-plan/proposal.md);本文件转为文档视图 + 历史决策记录);2026-11-05 归档整理 + active 实数对账;2026-12-02 登记下个大版本整合提案;2026-12-09 完成 M0 性能优化与 Batch A 急需修复上线、补齐大版本交互动效规范与 Windows 兼容性专项;2026-12-22 排查收藏误删并恢复 43 条收藏、修复 macOS 27.3 后台线程 AX 崩溃并重新部署上线;2026-12-24 立项提权 [detail-workspace-and-prompt-core](../openspec/changes/detail-workspace-and-prompt-core/proposal.md)。
+更新时间:2026-12-25（**原生 macOS v2 交付闭环**：分支 `feat/macos-native-v2`，提案 [macos-native-v2-parity](../openspec/changes/macos-native-v2-parity/proposal.md)，契约 [docs/CONTRACT_SPEC.md](CONTRACT_SPEC.md)）;2026-10-01(波次化重构,单一事实源移交 [product-iteration-master-plan](../openspec/changes/product-iteration-master-plan/proposal.md);本文件转为文档视图 + 历史决策记录);2026-11-05 归档整理 + active 实数对账;2026-12-02 登记下个大版本整合提案;2026-12-09 完成 M0 性能优化与 Batch A 急需修复上线、补齐大版本交互动效规范与 Windows 兼容性专项;2026-12-22 排查收藏误删并恢复 43 条收藏、修复 macOS 27.3 后台线程 AX 崩溃并重新部署上线;2026-12-24 立项提权 [detail-workspace-and-prompt-core](../openspec/changes/detail-workspace-and-prompt-core/proposal.md)。
+
+**2026-12-25 原生 macOS v2 全量功能交付（`feat/macos-native-v2` · [macos-native-v2-parity](../openspec/changes/macos-native-v2-parity/tasks.md)）**：
+- **架构落地**：纯 Rust 核心 `crates/clipforge-core`（无 `AppKit/SwiftUI/Tauri/tokio/reqwest/rquickjs`，**47 个 C ABI 符号**、**31 个单源 MCP 工具**、`clipforge-mcp` stdio 服务端）+ 原生 SwiftUI/AppKit `apps/macos-native`（独立打包 `dist/ClipForgeNative.app`，`15 MB`，`dev.clipforge.native`，ad-hoc 签名校验通过）。
+- **核心与性能**：一次性只读迁移老库 529 条去重记录与 50 条收藏（老库字节/`mtime` 零变化）；`⌃V` 默认热键 + 自定义录制器与冲突检测；真实 AppIcon + 翻页（`pageSize=20`）+ 克制分组 + 全局优先检索；多选批量拼接/保护删除；密度切换/音效/更新检查；`vmmap` 实测 Physical footprint **`49.8 MB`**（峰值 `50.7 MB`，较早期 Debug 峰值 `195.7 MB` 降 74%）。
+- **安全/媒体/网关/插件**：`ConcealedType` + 密码管理器黑名单 + 敏感不入库 + `2s` 指纹防自采；图片/文件/HTML/RTF 采集回贴 + `Vision` 离线 OCR 与多模态 OCR 回落 + `screencapture`；原生吸收 `tcn` `TranslateGateway`（4 通道可配置、有界并发 6、`single_flight`、Edge+Google GTX 10 分钟粘性）；Magpie 风格网关与可展开脱敏日志面板；新 `AppIcon.icns` + 自适应 `MenuBarTemplate`；统一 Onboarding 拖拽/深链权限引导 + 本地优先 `RemindersSync`（5s/4s 超时）+ `SMAppService` 开机自启。
+- **验证与文档门禁**：`cargo test` **57/57**、`swift test` **71/71**、0 Swift warnings、0 个超 500 行文件；已同步 `docs/CONTRACT_SPEC.md`、`apps/macos-native/AGENTS.md` 与 `.agents/skills/{arch-doc-sync,new-plugin}`。
+- **后续待办**：Apple Developer 正式签名与公证 + Sparkle 2 自动更新（发版前按需）；Windows 跨平台壳对齐（`TASK-16`）。
 
 **2026-12-24 详情工作区性能重构与跨端提示词优化内核立项提权（[detail-workspace-and-prompt-core](../openspec/changes/detail-workspace-and-prompt-core/proposal.md)）**：
 - 优先级调整：将 `TASK-15`（原 Batch D 详情宽窗 + 提示词优化器）提前至第一优先独立立项，分 3 阶段推进：

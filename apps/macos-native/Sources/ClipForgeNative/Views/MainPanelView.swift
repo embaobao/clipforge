@@ -18,6 +18,7 @@ struct MainPanelView: View {
                 filterBar
                 senseBar
                 clipList(items)
+                multiSelectBar
                 footer
             }
         }
@@ -186,12 +187,17 @@ struct MainPanelView: View {
                                     showsPriorityHint: model.isGlobalSearch
                                         && model.hasPriorityFilter
                                         && !model.isClipInPriorityGroup(clip),
-                                    onTap: { model.selectClip(clip.id, openCompanion: false) },
-                                    onPreview: { model.openPreview(clipID: clip.id) },
+                                    onTap: { handleRowTap(clip) },
+                                    onPreview: {
+                                        model.clearSelection()
+                                        model.openPreview(clipID: clip.id)
+                                    },
                                     onToggleFavorite: { model.toggleFavorite(clipID: clip.id) },
                                     onCopy: { model.copyClipAndToast(clip) },
                                     onDelete: { _ = model.deleteClip(clip.id) },
-                                    onPastePlainText: { model.requestPasteClip(clip, plainText: true) }
+                                    onPastePlainText: { model.requestPasteClip(clip, plainText: true) },
+                                    isMultiSelected: model.selectedClipIDs.contains(clip.id),
+                                    density: model.listDensity
                                 )
                                 .id(clip.id)
                             }
@@ -210,6 +216,31 @@ struct MainPanelView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// 行点击：⌘Click 切换多选、⇧Click 从锚点扩展区间，普通点击退出多选并选中单条。
+    private func handleRowTap(_ clip: ClipItem) {
+        let flags = NSEvent.modifierFlags
+        if flags.contains(.command) {
+            model.toggleSelection(id: clip.id)
+        } else if flags.contains(.shift) {
+            model.extendSelection(to: clip.id)
+        } else {
+            model.clearSelection()
+            model.selectClip(clip.id, openCompanion: false)
+        }
+    }
+
+    /// 多选操作条：仅在有选中条目时浮出，不遮挡搜索栏。
+    @ViewBuilder
+    private var multiSelectBar: some View {
+        Group {
+            if !model.selectedClipIDs.isEmpty {
+                MultiSelectBar()
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .animation(reduceMotion ? nil : DesignTokens.easeFast, value: model.selectedClipIDs.isEmpty)
     }
 
     private var emptyState: some View {

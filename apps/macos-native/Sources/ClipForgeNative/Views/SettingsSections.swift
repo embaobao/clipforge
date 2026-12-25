@@ -188,8 +188,8 @@ struct SettingsGeneralSection: View {
                 }
                 RowDivider()
                 PreferenceRow(title: "唤起快捷键", subtitle: hotKeySubtitle) {
-                    HStack(spacing: 4) {
-                        ForEach(HotKeyPreset.allCases) { preset in
+                    HStack(spacing: 5) {
+                        ForEach(HotKeyPreset.allCases.filter { $0 != .custom }) { preset in
                             let active = model.hotKeyPreset == preset
                             Button {
                                 model.setHotKeyPreset(preset)
@@ -209,7 +209,12 @@ struct SettingsGeneralSection: View {
                             .buttonStyle(NoChromeButtonStyle())
                             .help(preset.detail)
                         }
+                        HotKeyRecorderButton()
                     }
+                }
+                if let error = model.hotKeyError {
+                    RowDivider()
+                    hotKeyErrorRow(error)
                 }
                 RowDivider()
                 PreferenceRow(title: "敏感 Key 自动拦截", subtitle: "派发外部 Agent 前提示脱敏") {
@@ -220,11 +225,30 @@ struct SettingsGeneralSection: View {
                     TogglePill(isOn: $favProtect)
                 }
             }
+            SettingsUpdateRow()
         }
     }
 
-    /// 当前预设说明：默认 ⌃V 时提醒终端翻页冲突可切回 ⌥Space。
+    /// 快捷键录制 / 注册失败的就地红色提示（例如裸单键、系统冲突、Carbon OSStatus）。
+    private func hotKeyErrorRow(_ message: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(CFColor.red)
+            Text(message)
+                .font(.cfSans(11, .medium))
+                .foregroundStyle(CFColor.red)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 8)
+    }
+
+    /// 当前预设说明：默认 ⌃V 时提醒终端翻页冲突；自定义时展示录制符号串。
     private var hotKeySubtitle: String {
+        if model.hotKeyPreset == .custom {
+            return "自定义组合键：\(model.customHotKey?.display ?? "未录制")；点击录制可随时更换"
+        }
         if model.hotKeyPreset == .controlV {
             return "默认 ⌃V；若终端里 ⌃V 用于翻页，可切回 ⌥Space"
         }
@@ -258,6 +282,38 @@ struct SettingsAppearanceSection: View {
                     )
                     .frame(width: 180)
                     .tint(CFColor.blue)
+                }
+                RowDivider()
+                PreferenceRow(title: "列表密度", subtitle: "舒适 54pt / 紧凑 42pt，切换后列表实时生效") {
+                    HStack(spacing: 4) {
+                        ForEach(ListDensity.allCases) { density in
+                            let active = model.listDensity == density
+                            Button {
+                                model.setListDensity(density)
+                            } label: {
+                                Text(density.title)
+                                    .font(.cfSans(11.5, active ? .semibold : .medium))
+                                    .foregroundStyle(active ? CFColor.ink : CFColor.ink2)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background {
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(active ? CFColor.elevated : CFColor.well)
+                                            .shadow(color: active ? CFColor.shadowSoft : .clear, radius: 3, x: 0, y: 1)
+                                    }
+                            }
+                            .buttonStyle(NoChromeButtonStyle())
+                            .help("\(density.title)行高 \(Int(density.rowHeight))pt")
+                        }
+                    }
+                }
+                RowDivider()
+                PreferenceRow(title: "轻量音效", subtitle: "复制 / 回贴时轻响一声（Pop / Tink），默认关闭") {
+                    TogglePill(isOn: Binding(
+                        get: { model.soundEffectsEnabled },
+                        set: { model.setSoundEffectsEnabled($0) }
+                    ))
                 }
             }
         }

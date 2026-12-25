@@ -20,6 +20,7 @@ enum EscapeAction: Equatable, Sendable {
     case closeShortcutHelp
     case closeGroupPicker
     case clearSearch
+    case clearMultiSelection
     case closeInlineDiff
     case endInlineEditor
     case endNoteEditor
@@ -35,6 +36,8 @@ struct EscapeState: Equatable, Sendable {
     var inlineDiffOpen: Bool = false
     var shortcutHelpOpen: Bool = false
     var groupPickerOpen: Bool = false
+    /// 多选态：Esc 优先退出多选，再退回搜索词 / Companion / 主面板。
+    var multiSelectionActive: Bool = false
 }
 
 /// 搜索框 Space 的语义：有文字时输入空格，空时开关 Companion 预览。
@@ -146,6 +149,7 @@ enum KeyboardSemantics {
         if state.inlineDiffOpen { return .closeInlineDiff }
         if state.focus == .inlineGroupEditor { return .endInlineEditor }
         if state.focus == .multiLineEditor { return .endNoteEditor }
+        if state.multiSelectionActive { return .clearMultiSelection }
         if !state.searchQuery.isEmpty { return .clearSearch }
         if state.companionOpen { return .closeCompanion }
         return .hidePanels

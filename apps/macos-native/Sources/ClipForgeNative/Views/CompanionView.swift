@@ -255,6 +255,10 @@ struct CompanionPreviewPane: View {
                 CFButton(isOCRing ? "识别中…" : "识别文字 (OCR)", height: 25) { runOCR() }
                     .disabled(isOCRing)
                     .opacity(isOCRing ? 0.6 : 1)
+                CFButton("引擎：\(model.ocrMode.shortTitle)", kind: .ghost, height: 25) {
+                    model.setOCRMode(model.ocrMode == .visionOffline ? .multimodalGateway : .visionOffline)
+                }
+                .help("点击切换 OCR 引擎：\(model.ocrMode.title)（也可在设置 → 采集与格式中修改）")
                 Spacer(minLength: 0)
             }
             if let ocrText, !ocrText.isEmpty {

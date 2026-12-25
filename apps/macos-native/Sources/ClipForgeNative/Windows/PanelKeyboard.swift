@@ -252,6 +252,7 @@ extension PanelManager {
             focusSearch(selectAll: true)
             return nil
         }
+        if handleSelectAllShortcut(command: command, shift: shift, option: option, control: control, key: key, focus: focus) { return nil }
         if command && key == "e" {
             if model.companionMode == .edit && model.isNoteEditing { return nil }
             model.openEdit()
@@ -360,7 +361,8 @@ extension PanelManager {
                 companionOpen: model.companionOpen,
                 inlineDiffOpen: model.showInlineDiff,
                 shortcutHelpOpen: model.showShortcutHelp,
-                groupPickerOpen: model.showGroupPicker
+                groupPickerOpen: model.showGroupPicker,
+                multiSelectionActive: !model.selectedClipIDs.isEmpty
             )
             switch KeyboardSemantics.resolveEscape(state) {
             case .closeShortcutHelp:
@@ -369,6 +371,8 @@ extension PanelManager {
                 model.showGroupPicker = false
             case .clearSearch:
                 model.query = ""
+            case .clearMultiSelection:
+                model.clearSelection()
             case .closeInlineDiff:
                 model.showInlineDiff = false
             case .endInlineEditor:
@@ -405,7 +409,9 @@ extension PanelManager {
             return nil
         }
 
-        // ↑ / ↓ 上下切条（ScrollViewReader 自动滚动到选中行）
+        if handleShiftArrowMultiSelect(keyCode: keyCode, shift: shift, command: command, option: option, control: control) { return nil }
+
+        // ↑ / ↓ 上下切条（ScrollViewReader 自动滚动到选中行；普通切条自动退出多选）
         if !command && !option && !control && (keyCode == 125 || keyCode == 126) {
             model.moveSelection(keyCode == 125 ? 1 : -1)
             return nil

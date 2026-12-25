@@ -147,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     private func syncMenuState(from model: AppModel) {
         let paused = model.isListenPaused
         if menuBarPaused != paused { menuBarPaused = paused }
-        let title = model.hotKeyPreset.shortTitle
+        let title = model.hotKeyShortTitle
         if hotKeyTitle != title { hotKeyTitle = title }
     }
 

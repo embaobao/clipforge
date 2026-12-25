@@ -23,6 +23,10 @@ struct ShortcutHelpOverlay: View {
     private static let groups: [ShortcutHelpGroup] = [
         ShortcutHelpGroup(title: "导航与筛选", items: [
             ShortcutHelpItem(keys: "↑ ↓", label: "上下切条"),
+            ShortcutHelpItem(keys: "⌘Click", label: "多选 / 取消选中"),
+            ShortcutHelpItem(keys: "⇧Click / ⇧↑↓", label: "扩展区间多选"),
+            ShortcutHelpItem(keys: "⌘A", label: "全选当前页（列表态）"),
+            ShortcutHelpItem(keys: "Esc", label: "优先退出多选"),
             ShortcutHelpItem(keys: "PgUp / PgDn", label: "上一页 / 下一页"),
             ShortcutHelpItem(keys: "← / →", label: "无搜索词时翻页"),
             ShortcutHelpItem(keys: "Tab / ⇧Tab", label: "切换分组"),
@@ -46,6 +50,7 @@ struct ShortcutHelpOverlay: View {
             ShortcutHelpItem(keys: "⌘K", label: "优化当前内容"),
             ShortcutHelpItem(keys: "⌘↵", label: "回贴优化结果"),
             ShortcutHelpItem(keys: "⌘⇧P", label: "悬浮参考当前条"),
+            ShortcutHelpItem(keys: "自定义热键", label: "设置 → 通用与热键 录制并热注册"),
             ShortcutHelpItem(keys: "⌘, / ⌘/", label: "设置 / 速查")
         ])
     ]

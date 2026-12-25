@@ -28,11 +28,16 @@
 - [x] `GatewayStreamRunner` 上游 HTTP 400 真实脱敏错误原因透出
 - [x] 接线全部 47 个 Rust C ABI 符号与 31 个单源 MCP 工具，同步 `OnboardAndGuardTests` 断言（`18 → 31`）
 - [x] 独立正式版打包脚本 `apps/macos-native/scripts/bundle-app.sh` → `dist/ClipForgeNative.app`（`14M`，`dev.clipforge.native`，ad-hoc 签名校验通过）
-- [x] 全量验收：`cargo test` **57/57**、`swift test` **62/62**、0 Swift warnings、0 超 500 行文件
+- [x] 全量验收：`cargo test` **57/57**、`swift test` **71/71**、0 Swift warnings、0 超 500 行文件
+
+## 已完成进阶能力（`feat/macos-native-v2`）
+
+- [x] 自定义全局快捷键录制器与实时冲突预检（`CustomHotKey` + `HotKeyRecorderButton` + `OSStatus` 中文报错）
+- [x] 多选批量操作与聚合拼接（`⌘Click` / `⇧↑↓` / `⇧Click` / `⌘A` / `Esc` 优先退出 / `MultiSelectBar` 5 种分隔符拼接·批量收藏·收藏保护删除）
+- [x] 列表密度切换（舒适 `54pt` / 紧凑 `42pt`）、可选轻量音效、多模态 OCR 可选回落与本地小模型代理拉取脚本
+- [x] 轻量版本更新检查（GitHub Releases API，`compareVersions` 语义比较，手动检查不静默下载）
 
 ## 后续可选演进
 
-- [ ] 自定义全局快捷键录制器与冲突预检提示
-- [ ] 多选批量操作与聚合拼接（`⇧↑↓` / `⌘Click`）
-- [ ] 独立分发打包 `.app`（嵌入 `AppIcon.icns`、独立 `bundleId` 防误伤老版数据、Sparkle 更新）
-- [ ] 远程/在线多模态 OCR 与模型代理下载进度面板（按需开启）
+- [ ] 独立分发 Apple Developer 签名与公证（Notarize）+ Sparkle 2 自动更新（发版前按需）
+- [ ] Windows 跨平台桌面壳对齐（`crates/clipforge-core` 已保持零平台耦合）

@@ -230,6 +230,7 @@ extension AppModel {
     func copyToPasteboardMarked(_ text: String) -> Bool {
         let ok = dispatcher.copyToPasteboard(text)
         clipboardWatcher?.markSelfWrite()
+        if ok { playFeedbackSound() }
         return ok
     }
 

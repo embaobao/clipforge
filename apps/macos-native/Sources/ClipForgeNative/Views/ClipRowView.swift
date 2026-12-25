@@ -16,6 +16,10 @@ struct ClipRowView: View {
     let onDelete: () -> Void
     /// 右键「粘贴为纯文本」回调（由 MainPanelView 注入）。
     var onPastePlainText: (() -> Void)? = nil
+    /// 是否位于多选集合（浅蓝高亮 + 细描边）。
+    var isMultiSelected: Bool = false
+    /// 列表密度：舒适 54pt / 紧凑 42pt，实时生效。
+    var density: ListDensity = .comfortable
     @State private var isHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -52,10 +56,17 @@ struct ClipRowView: View {
                 .frame(width: 46, alignment: .trailing)
         }
         .padding(.horizontal, 12)
-        .frame(height: DesignTokens.rowHeight)
+        .frame(height: density.rowHeight)
         .background {
             RoundedRectangle(cornerRadius: DesignTokens.rRow, style: .continuous)
-                .fill(isActive ? CFColor.wellStrong : (isHovered ? CFColor.hover : Color.clear))
+                .fill(rowBackground)
+        }
+        .overlay {
+            if isMultiSelected {
+                RoundedRectangle(cornerRadius: DesignTokens.rRow, style: .continuous)
+                    .strokeBorder(CFColor.blue.opacity(0.35), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
         }
         .contentShape(RoundedRectangle(cornerRadius: DesignTokens.rRow, style: .continuous))
         .onHover { isHovered = $0 }
@@ -75,6 +86,15 @@ struct ClipRowView: View {
         }
         .animation(reduceMotion ? nil : DesignTokens.easeFast, value: isHovered)
         .animation(reduceMotion ? nil : DesignTokens.easeFast, value: isActive)
+        .animation(reduceMotion ? nil : DesignTokens.easeFast, value: isMultiSelected)
+    }
+
+    /// 行背景优先级：多选浅蓝 > 当前行 > hover > 透明。
+    private var rowBackground: Color {
+        if isMultiSelected { return CFColor.blueSoft }
+        if isActive { return CFColor.wellStrong }
+        if isHovered { return CFColor.hover }
+        return Color.clear
     }
 
     /// 当前页前 9 行显示 14pt 极轻等宽数字角标，空位保持对齐稳定。

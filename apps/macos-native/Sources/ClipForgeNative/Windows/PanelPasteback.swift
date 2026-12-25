@@ -65,6 +65,7 @@ extension PanelManager {
             model.showToast("写入剪贴板失败")
             return
         }
+        model.playFeedbackSound()
         let fallback = plainText || clip.imageFile != nil || !clip.filePaths.isEmpty
             || clip.html != nil || clip.rtf != nil
             ? "已复制\(plainText ? "纯文本" : "原格式")（⌘V 粘贴）"

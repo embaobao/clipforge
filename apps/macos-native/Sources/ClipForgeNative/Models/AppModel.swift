@@ -69,6 +69,20 @@ final class AppModel: ObservableObject {
     @Published var panelPlacement: PanelPlacement
     /// 全局唤起快捷键预设（`cf.hotkey` 持久化，默认 ⌃V）。
     @Published var hotKeyPreset: HotKeyPreset
+    /// 自定义全局快捷键（`cf.customHotkey` 持久化；nil 表示尚未录制）。
+    @Published var customHotKey: CustomHotKey?
+    /// 快捷键录制 / 注册失败提示（设置页就地展示）。
+    @Published var hotKeyError: String?
+    /// 多选中的条目 ID 集合；列表变化时裁剪到当前可见页。
+    @Published var selectedClipIDs: Set<String> = []
+    /// 多选区间扩展锚点（⌘Click / ⇧↑↓ 的起始条目）。
+    @Published var lastSelectionAnchorID: String?
+    /// 列表密度（`cf.density` 持久化，默认舒适 54pt）。
+    @Published var listDensity: ListDensity
+    /// 轻量音效开关（`cf.soundEffects` 持久化，默认关闭）。
+    @Published var soundEffectsEnabled: Bool
+    /// 图片 OCR 引擎（`cf.ocr.mode` 持久化，默认离线 Vision）。
+    @Published var ocrMode: OCRMode
     /// Rust SQLite 剪贴板库当前列表（仅在 nativeClipsMode 生效）。
     @Published var nativeClips: [ClipItem] = [] {
         didSet { invalidateFilterCache() }
@@ -161,6 +175,10 @@ final class AppModel: ObservableObject {
         self.blurPx = (UserDefaults.standard.object(forKey: "cf.blurPx") as? Double) ?? 42
         self.panelPlacement = PanelPlacement(rawValue: UserDefaults.standard.string(forKey: "cf.placement") ?? "") ?? .followMouse
         self.hotKeyPreset = HotKeyPreset.load()
+        self.customHotKey = CustomHotKey.load()
+        self.listDensity = ListDensity.load()
+        self.soundEffectsEnabled = UserDefaults.standard.bool(forKey: "cf.soundEffects")
+        self.ocrMode = OCRMode.load()
 
         // 核心状态变化或提醒事项授权变化时统一刷新 SwiftUI
         if let store = core as? InMemoryCoreStore {
@@ -265,11 +283,20 @@ final class AppModel: ObservableObject {
 
     /// 切换并持久化全局唤起快捷键；PanelManager 监听后热切换 Carbon 热键。
     func setHotKeyPreset(_ preset: HotKeyPreset) {
+        if preset == .custom {
+            guard customHotKey != nil else {
+                hotKeyError = "请先点击「录制」设置自定义组合键"
+                showToast(hotKeyError ?? "尚未录制自定义快捷键")
+                return
+            }
+        }
         guard hotKeyPreset != preset else { return }
         hotKeyPreset = preset
+        hotKeyError = nil
         preset.save()
         onHotKeyChanged?(preset)
-        showToast("唤起快捷键已切换为 \(preset.title)")
+        let label = preset == .custom ? (customHotKey?.display ?? preset.title) : preset.title
+        showToast("唤起快捷键已切换为 \(label)")
     }
 
     func selectClip(_ id: String, openCompanion: Bool = true, anchor: Bool = false) {
@@ -294,6 +321,7 @@ final class AppModel: ObservableObject {
 
     /// 键盘 ↑ / ↓ 循环切条（按当前过滤结果）。
     func moveSelection(_ delta: Int) {
+        if !selectedClipIDs.isEmpty { clearSelection() }
         let list = filteredClips
         guard !list.isEmpty else { return }
         let current = list.firstIndex(where: { $0.id == selectedClipID }) ?? (delta > 0 ? -1 : 0)

@@ -38,6 +38,31 @@ struct SettingsCaptureSection: View {
                         .tint(CFColor.blue)
                     }
                 }
+                RowDivider()
+                PreferenceRow(title: "图片 OCR 引擎", subtitle: "离线 Vision 零网络；多模态网关使用默认兼容网关与 Keychain Key") {
+                    HStack(spacing: 4) {
+                        ForEach(OCRMode.allCases) { mode in
+                            let active = model.ocrMode == mode
+                            Button {
+                                model.setOCRMode(mode)
+                            } label: {
+                                Text(mode.shortTitle)
+                                    .font(.cfSans(11.5, active ? .semibold : .medium))
+                                    .foregroundStyle(active ? CFColor.ink : CFColor.ink2)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 6)
+                                    .background {
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(active ? CFColor.elevated : CFColor.well)
+                                            .shadow(color: active ? CFColor.shadowSoft : .clear, radius: 3, x: 0, y: 1)
+                                    }
+                            }
+                            .buttonStyle(NoChromeButtonStyle())
+                            .help(mode.title)
+                        }
+                    }
+                }
             }
             PreferenceGroupCard {
                 PreferenceRow(title: "默认纯文本粘贴", subtitle: "回贴时自动剥离富文本样式；如需保留原格式，可在预览中按住 ⌥ 粘贴") {

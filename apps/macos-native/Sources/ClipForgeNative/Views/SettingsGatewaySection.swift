@@ -143,6 +143,7 @@ struct SettingsGatewaySection: View {
 
     private var recommendedModels: some View {
         let proxy = model.appConfig?.proxyUrl
+        let script = LocalModelCatalog.pullScript(proxy: proxy)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 SectionLabel("推荐本机小模型")
@@ -182,6 +183,24 @@ struct SettingsGatewaySection: View {
                     .padding(.vertical, 8)
                     .help(command)
                 }
+                RowDivider()
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("一键拉取诊断脚本")
+                            .font(.cfSans(12, .medium))
+                            .foregroundStyle(CFColor.ink)
+                            .lineLimit(1)
+                        Text("含 ollama 可用性检查、可选 HTTPS_PROXY 前缀与 ollama list 校验")
+                            .font(.cfSans(10.5))
+                            .foregroundStyle(CFColor.ink2)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    SilentOutlineButton(title: "复制拉取脚本", help: script) {
+                        copy(script, toast: "已复制拉取脚本（含 ollama list 校验）")
+                    }
+                }
+                .padding(.vertical, 8)
             }
         }
     }

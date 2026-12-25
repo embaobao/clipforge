@@ -6,6 +6,7 @@ extension AppModel {
     /// 过滤结果变化时保证当前选中条目仍在可见列表中。
     func ensureSelectionVisible() {
         let list = filteredClips
+        pruneSelectionToVisible()
         guard !list.isEmpty else { return }
         if let selectedClipID, list.contains(where: { $0.id == selectedClipID }) { return }
         selectedClipID = list[0].id

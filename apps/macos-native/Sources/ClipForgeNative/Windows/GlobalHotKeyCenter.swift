@@ -1,6 +1,7 @@
 import AppKit
 import os
 import Carbon.HIToolbox
+import Combine
 
 /// OSSignposter 性能打点：showMain / toggleCompanion / switchClip。
 enum ClipForgeSignposts {
@@ -20,11 +21,12 @@ final class OverlayWindow: NSWindow {
     override var canBecomeMain: Bool { true }
 }
 
-/// 全局唤起快捷键预设：默认 ⌃V；若终端里 ⌃V 用于翻页可切回 ⌥Space 或双击 Right ⌥。
+/// 全局唤起快捷键预设：默认 ⌃V；若终端里 ⌃V 用于翻页可切回 ⌥Space、双击 Right ⌥，或录制自定义组合键。
 enum HotKeyPreset: String, CaseIterable, Identifiable, Sendable {
     case controlV
     case optionSpace
     case doubleRightOption
+    case custom
 
     var id: String { rawValue }
     /// `UserDefaults` 持久化键。
@@ -37,6 +39,7 @@ enum HotKeyPreset: String, CaseIterable, Identifiable, Sendable {
         case .controlV: return "⌃V（默认）"
         case .optionSpace: return "⌥Space"
         case .doubleRightOption: return "双击 Right ⌥"
+        case .custom: return "自定义"
         }
     }
 
@@ -46,6 +49,7 @@ enum HotKeyPreset: String, CaseIterable, Identifiable, Sendable {
         case .controlV: return "⌃V"
         case .optionSpace: return "⌥Space"
         case .doubleRightOption: return "双击 Right ⌥"
+        case .custom: return "自定义"
         }
     }
 
@@ -54,6 +58,7 @@ enum HotKeyPreset: String, CaseIterable, Identifiable, Sendable {
         case .controlV: return "若终端里 ⌃V 用于翻页，可切回 ⌥Space"
         case .optionSpace: return "Carbon 全局热键，兼容多数终端与编辑器"
         case .doubleRightOption: return "0.32s 内双击右侧 Option 唤起 / 收起"
+        case .custom: return "录制任意组合键（至少含 ⌘ / ⌃ / ⌥ / ⇧ 之一）"
         }
     }
 
@@ -71,9 +76,14 @@ enum HotKeyPreset: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// 全局热键中心：按 `HotKeyPreset` 注册 Carbon 热键（⌃V / ⌥Space）或双击 Right ⌥；
-/// 支持运行时 `updatePreset(_:)` 热切换，失败只记 warning 不崩溃。
-final class GlobalHotKeyCenter {
+/// 全局热键中心：按 `HotKeyPreset` 注册 Carbon 热键（⌃V / ⌥Space / 自定义组合键）或双击 Right ⌥；
+/// 支持运行时 `updatePreset(_:)` 热切换；注册失败时通过 `hotKeyError` 与 `onError` 暴露可读中文错误，不崩溃。
+final class GlobalHotKeyCenter: ObservableObject {
+    /// 最近一次注册 / 校验失败的中文原因（nil 表示当前热键注册成功）。
+    @Published var hotKeyError: String?
+    /// 错误回调：由 PanelManager 写入 `AppModel.hotKeyError`，供设置页就地展示。
+    var onError: ((String?) -> Void)?
+
     private let onToggle: () -> Void
     private var preset: HotKeyPreset
     private var flagsLocalMonitor: Any?
@@ -99,15 +109,17 @@ final class GlobalHotKeyCenter {
     func stop() {
         removeFlagsMonitors()
         unregisterCarbonHotKey()
+        reportError(nil)
         if let hotKeyHandlerRef {
             RemoveEventHandler(hotKeyHandlerRef)
             self.hotKeyHandlerRef = nil
         }
     }
 
-    /// 运行时切换预设：先注销旧热键与旧监听，再注册新热键；失败仅记录 warning。
+    /// 运行时切换预设：先注销旧热键与旧监听，再注册新热键；失败写入 `hotKeyError`。
+    /// 自定义预设每次调用都会重新读取 `cf.customHotkey` 并热注册，便于录制后立即生效。
     func updatePreset(_ newPreset: HotKeyPreset) {
-        guard preset != newPreset else { return }
+        guard preset != newPreset || newPreset == .custom else { return }
         preset = newPreset
         removeFlagsMonitors()
         unregisterCarbonHotKey()
@@ -115,6 +127,7 @@ final class GlobalHotKeyCenter {
     }
 
     private func applyCurrentPreset() {
+        reportError(nil)
         switch preset {
         case .controlV:
             registerCarbonHotKey(keyCode: UInt32(kVK_ANSI_V), modifiers: UInt32(controlKey), label: "⌃V")
@@ -122,6 +135,31 @@ final class GlobalHotKeyCenter {
             registerCarbonHotKey(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey), label: "⌥Space")
         case .doubleRightOption:
             installDoubleOptionMonitor()
+        case .custom:
+            guard let custom = CustomHotKey.load() else {
+                reportError("尚未录制有效的自定义快捷键，暂时回落默认 ⌃V")
+                registerCarbonHotKey(keyCode: UInt32(kVK_ANSI_V), modifiers: UInt32(controlKey), label: "⌃V")
+                return
+            }
+            registerCarbonHotKey(keyCode: custom.keyCode, modifiers: custom.carbonModifiers, label: custom.display)
+        }
+    }
+
+    /// 把注册失败结果写入 `hotKeyError` 并通知外部回调（设置页就地展示）。
+    private func reportError(_ message: String?) {
+        if hotKeyError != message { hotKeyError = message }
+        onError?(message)
+    }
+
+    /// 把 Carbon `OSStatus` 转成可读中文错误；常见占用 / 非法状态给出明确指引。
+    static func describeRegistrationFailure(_ status: OSStatus, label: String) -> String {
+        switch status {
+        case -9878:
+            return "快捷键 \(label) 已被其他应用占用（OSStatus -9878），请换一个组合键"
+        case -9879:
+            return "快捷键 \(label) 无效（OSStatus -9879），请重新录制"
+        default:
+            return "注册快捷键 \(label) 失败（OSStatus \(status)），请换一个组合键或检查系统权限"
         }
     }
 
@@ -178,6 +216,7 @@ final class GlobalHotKeyCenter {
         )
         guard status == noErr else {
             ClipForgeSignposts.logger.warning("RegisterEventHotKey \(label, privacy: .public) failed: \(status, privacy: .public)")
+            reportError(Self.describeRegistrationFailure(status, label: label))
             return
         }
         hotKeyRef = ref

@@ -160,4 +160,27 @@ enum LocalModelCatalog {
         RecommendedLocalModel(id: "qwen3:4b", title: "Qwen3 4B", sizeHint: "≈2.6 GB", note: "速度与质量均衡，推荐默认"),
         RecommendedLocalModel(id: "gemma3:4b", title: "Gemma 3 4B", sizeHint: "≈3.3 GB", note: "多语种与长句表达更自然")
     ]
+
+    /// 生成一键拉取诊断脚本：先检查 ollama 是否可用，逐条执行带可选 `HTTPS_PROXY=` 前缀的 pull，
+    /// 最后用 `ollama list` 校验已安装模型；仅输出命令文本，绝不自动执行或打包权重。
+    static func pullScript(proxy: String? = nil) -> String {
+        var lines = [
+            "#!/usr/bin/env bash",
+            "set -e",
+            "",
+            "# 1. 检查 ollama 是否可用",
+            "command -v ollama >/dev/null 2>&1 || { echo \"未找到 ollama，请先安装：https://ollama.com\"; exit 1; }",
+            "",
+            "# 2. 按需拉取推荐小模型（权重不随 App 打包）"
+        ]
+        for item in recommended {
+            lines.append(item.pullCommand(proxy: proxy))
+        }
+        lines += [
+            "",
+            "# 3. 校验已安装模型列表",
+            "ollama list"
+        ]
+        return lines.joined(separator: "\n")
+    }
 }

@@ -133,12 +133,15 @@ extension AppModel {
 
     // MARK: - OCR / 截图
 
-    /// 对条目图片执行离线 Vision OCR（后台线程），成功时记录审计日志。
+    /// 对条目图片执行 OCR：默认离线 Vision（后台线程），可选用户配置的 OpenAI 兼容多模态网关；成功时记录审计日志。
     func recognizeImageText(imageFile: String) async -> String? {
         let url = URL(fileURLWithPath: imageFile)
         guard FileManager.default.fileExists(atPath: url.path) else {
             showToast("图片文件不存在")
             return nil
+        }
+        if ocrMode == .multimodalGateway {
+            return await recognizeViaMultimodalGateway(url: url)
         }
         let text = await Task.detached(priority: .userInitiated) {
             AppleCapabilities.recognizeText(imageURL: url)
@@ -149,6 +152,55 @@ extension AppModel {
         }
         logAudit(plugin: "ocr", action: "recognize", engine: "vision", detail: "识别 \(text.count) 字")
         return text
+    }
+
+    /// 走用户配置的默认兼容多模态网关 OCR：Keychain 取 Key、可走代理；失败给出中文提示不静默降级。
+    private func recognizeViaMultimodalGateway(url: URL) async -> String? {
+        let gateways = (appConfig?.gateways ?? []).filter {
+            GatewayPreferences.isEnabled(GatewayPreferences.configuredRowID($0.id))
+                && !$0.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && !$0.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard let gateway = gateways.first(where: { $0.isDefault }) ?? gateways.first else {
+            showToast("请先在设置 → 网关与模型 配置支持图片的多模态网关")
+            return nil
+        }
+        let apiKey = keychain.apiKey(for: gateway.id)
+        if gateway.requiresKey && (apiKey?.isEmpty ?? true) {
+            showToast("多模态网关「\(gateway.name)」缺少 Keychain API Key")
+            return nil
+        }
+        let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value
+        guard let data, !data.isEmpty else {
+            showToast("读取图片失败")
+            return nil
+        }
+        let mime = Self.imageMimeType(for: url.pathExtension)
+        do {
+            let text = try await MultimodalOCR.recognize(
+                imageData: data,
+                mimeType: mime,
+                gateway: gateway,
+                apiKey: apiKey,
+                proxyURL: appConfig?.proxyUrl
+            )
+            logAudit(plugin: "ocr", action: "recognize", engine: "multimodal", detail: "识别 \(text.count) 字")
+            return text
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            showToast(message)
+            return nil
+        }
+    }
+
+    /// 按文件扩展名推断 data URL 的 MIME 类型。
+    private static func imageMimeType(for ext: String) -> String {
+        switch ext.lowercased() {
+        case "jpg", "jpeg": return "image/jpeg"
+        case "webp": return "image/webp"
+        case "gif": return "image/gif"
+        default: return "image/png"
+        }
     }
 
     /// 把 OCR 结果追加到条目正文并切到编辑态，便于用户微调后保存。
