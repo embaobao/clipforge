@@ -4,11 +4,14 @@ title: 'Batch D: 大侧拉编辑器宽窗（detail）与提示词优化器升级
 status: To Do
 assignee: []
 created_date: '2026-12-09 03:43'
+updated_date: '2026-12-24 10:49'
 labels:
   - next-major
   - editor
   - prompt-optimizer
 dependencies: []
+references:
+  - openspec/changes/detail-workspace-and-prompt-core/proposal.md
 priority: high
 ordinal: 15000
 ---
@@ -26,3 +29,9 @@ ordinal: 15000
 - [ ] #3 优化结果进入 Diff 对比视图，提供直接复制、另存为新条目并永久收藏（AI provenance）、替换草稿三个明确出口，绝不静默覆盖原历史
 - [ ] #4 补齐模板注入、取消竞态、Diff 写回与离开保护单测，全量门禁与构建通过
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-24：已独立立项并提权为第一优先，见 openspec/changes/detail-workspace-and-prompt-core/（proposal/design/specs/tasks）。阶段 1 聚焦详情页 LRU 缓存、巨石拆壳、独立 detail 分包轻量三方库（CodeMirror 6 / streamdown / shiki/core / @git-diff-view/react）与独立宽窗，待放行后优先派工 omp；阶段 2 下沉纯 Rust prompt_optimizer 共享内核（similar / tokio-util / eventsource-stream + reqwest 0.13），阶段 3 通过 uniffi 迁移 macOS 原生 SwiftUI 薄壳。
+<!-- SECTION:NOTES:END -->

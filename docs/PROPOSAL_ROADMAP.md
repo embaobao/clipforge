@@ -1,6 +1,12 @@
 # OpenSpec 提案路线图与交接计划
 
-更新时间:2026-10-01(波次化重构,单一事实源移交 [product-iteration-master-plan](../openspec/changes/product-iteration-master-plan/proposal.md);本文件转为文档视图 + 历史决策记录);2026-11-05 归档整理 + active 实数对账;2026-12-02 登记下个大版本整合提案;2026-12-09 完成 M0 性能优化与 Batch A 急需修复上线、补齐大版本交互动效规范与 Windows 兼容性专项;2026-12-22 排查收藏误删并恢复 43 条收藏、修复 macOS 27.3 后台线程 AX 崩溃并重新部署上线。
+更新时间:2026-10-01(波次化重构,单一事实源移交 [product-iteration-master-plan](../openspec/changes/product-iteration-master-plan/proposal.md);本文件转为文档视图 + 历史决策记录);2026-11-05 归档整理 + active 实数对账;2026-12-02 登记下个大版本整合提案;2026-12-09 完成 M0 性能优化与 Batch A 急需修复上线、补齐大版本交互动效规范与 Windows 兼容性专项;2026-12-22 排查收藏误删并恢复 43 条收藏、修复 macOS 27.3 后台线程 AX 崩溃并重新部署上线;2026-12-24 立项提权 [detail-workspace-and-prompt-core](../openspec/changes/detail-workspace-and-prompt-core/proposal.md)。
+
+**2026-12-24 详情工作区性能重构与跨端提示词优化内核立项提权（[detail-workspace-and-prompt-core](../openspec/changes/detail-workspace-and-prompt-core/proposal.md)）**：
+- 优先级调整：将 `TASK-15`（原 Batch D 详情宽窗 + 提示词优化器）提前至第一优先独立立项，分 3 阶段推进：
+  - **阶段 1（拟先派工 `omp` 交付）**：独立 LRU `detail-cache` + 停止水合污染主列表、拆解 `ClipDetailWorkspace.tsx`（492→≤300）与 `DetailPreview.tsx`（490→≤300）、按需引入轻量三方库并隔离在 `detail` 独立分包（CodeMirror 6 + `streamdown` + `shiki/core` + `@git-diff-view/react`，零膨胀 `main` 主包）、独立按需 `detail` 宽窗（`820×620`，关闭销毁）。
+  - **阶段 2**：下沉纯 Rust `src-tauri/src/prompt_optimizer/` 共享内核（复用 `reqwest 0.13` + `eventsource-stream` + `similar` + `tokio-util`），支持 SSE 流式、秒级取消、4+1 预设与原子变换动作、本地零 Token 占位符体检与敏感凭据提醒、三出口（直接复制 / 另存永久收藏带 provenance / 替换草稿），产出 `docs/PROMPT_OPTIMIZER_CONTRACT.md`。
+  - **阶段 3（按需启动）**：抽离 `crates/clipforge-core` + `uniffi` Swift bindings，供未来 macOS 原生 SwiftUI/AppKit `NSPanel` 零重写复用。
 
 **2026-12-22 收藏误删根因定位、数据恢复与 macOS 27.3 崩溃修复（`7e3cd0d`）**：
 - 收藏清空根因确认（非 `bdd08c5` 保护失效）：2026-12-21 11:49:19 腾讯柠檬（Tencent Lemon）卸载仓库 `src-tauri/target/release/bundle/macos/ClipForge.app` 时，按同 `bundleId: app.clipforge.desktop` 关联删除了生产数据目录 `~/Library/Application Support/ClipForge`（已从 `~/Library/Logs/Tencent Lemon.log` 核实）。后续部署均通过 `mv` 移走构建产物至 `/Applications/ClipForge.app`，不留重复 bundle。
