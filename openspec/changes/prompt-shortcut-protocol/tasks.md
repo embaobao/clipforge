@@ -5,10 +5,10 @@
 ## 实施清单（按可并发包拆分）
 
 ### P1 · 协议模型、变量注入与输出校验引擎
-- [ ] 新增 `Services/PromptProtocol.swift`：`PromptTemplateSpec`（身份 / 输入契约 / 输出格式与校验 / `delivery` 落点策略）、内置高频默认模板（`⌥1` 总结提炼 → `showInDetail`、`⌥2` 优化 Agent 提示词 → `insertTopAndCopy`、报错诊断 → `showInDetail`、润色/翻译 → `insertTopAndCopy`、纯本地常用片段 → `autoPaste`）
-- [ ] 实现剪贴板上下文变量注入器（复用 `TemplateVariables`）：`{{clipboard}}` / `{{clipboard:masked}}` / `{{clip.app}}` / `{{clip.kind}}` / `{{clip.url}}` / `{{date}}` / `{{time}}` / `{{activeApp}}` + 运行时变量识别
-- [ ] 实现按 `output.format` + `guards` 的输出校验适配器（非空、去寒暄、路径与 `{{变量}}` 保留校验、JSON 校验复用 `ContentFormatter`）
-- [ ] 新增单测 `Tests/ClipForgeNativeTests/PromptProtocolTests.swift`（覆盖变量注入、脱敏、默认值、格式校验、`delivery` 分流、JSON 导入导出）
+- [x] 新增 `Services/PromptProtocol.swift`：`PromptTemplateSpec`（身份 / 输入契约 / 输出格式与校验 / `delivery` 落点策略）、内置高频默认模板（`⌥1` 总结提炼 → `showInDetail`、`⌥2` 优化 Agent 提示词 → `insertTopAndCopy`、报错诊断 → `showInDetail`、润色/翻译 → `insertTopAndCopy`、纯本地常用片段 → `autoPaste`）
+- [x] 实现剪贴板上下文变量注入器（复用 `TemplateVariables`）：`{{clipboard}}` / `{{clipboard:masked}}` / `{{clip.app}}` / `{{clip.kind}}` / `{{clip.url}}` / `{{date}}` / `{{time}}` / `{{activeApp}}` + 运行时变量识别
+- [x] 实现按 `output.format` + `guards` 的输出校验适配器（非空、去寒暄、路径与 `{{变量}}` 保留校验、JSON 校验复用 `ContentFormatter`）
+- [x] 新增单测 `Tests/ClipForgeNativeTests/PromptProtocolTests.swift`（6/6 通过，全量 `150/150`；覆盖变量注入、脱敏、默认值、格式校验、`delivery` 分流、JSON 导入导出）
 
 ### P2 · Apple 快捷指令式模板维护界面
 - [ ] 新增 `Views/PromptProtocolEditorView.swift`：左栏分组列表 + 右栏三段编排卡片（输出格式与默认行为单选、适用类型勾选、悬浮条槽位固定、变量胶囊点击插入、真实剪贴板实时预览、`试跑`）
