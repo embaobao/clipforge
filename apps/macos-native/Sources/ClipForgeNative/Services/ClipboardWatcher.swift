@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import UniformTypeIdentifiers
 
 /// 实时捕获到的剪贴板快照：已做类型归类、隐私预检与媒体落盘。
 struct ClipboardCapture: Equatable, Sendable {
@@ -127,7 +128,7 @@ final class ClipboardWatcher {
         poll()
     }
 
-    /// 读取当前剪贴板（图片 → 文件 → 富文本 / 文本）并应用隐私与容量策略。
+    /// 读取当前剪贴板（文件 URL → 位图图片 → 富文本 / 文本）并应用隐私与容量策略。
     private func captureCurrent(settings: ClipboardWatcherSettings) -> ClipboardCapture? {
         let types = pasteboard.types ?? []
         if settings.ignoreConcealed && ClipboardPrivacy.isConcealed(types) { return nil }
@@ -136,21 +137,24 @@ final class ClipboardWatcher {
             return nil
         }
         let appName = app.appName ?? ""
-        if settings.captureImages,
-           let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff),
-           let saved = ClipMediaStore.saveImage(data: data) {
+        // 文件 URL 必须最先判定：Finder 复制会同时带 fileURL 与短文件名文本，否则会被误存成普通文本。
+        let fileURLs = settings.captureFiles ? Self.fileURLs(from: pasteboard) : []
+        if !fileURLs.isEmpty {
+            let paths = fileURLs.map(\.path)
+            // 预览 / 照片「拷贝图片」会在单张图片文件 URL 之外附带位图：按图片采集，保证回贴是真图片。
+            if settings.captureImages, paths.count == 1, ClipAttachments.isImagePath(paths[0]),
+               let saved = Self.imageData(from: pasteboard).flatMap(ClipMediaStore.saveImage(data:)) {
+                return Self.imageCapture(saved, appName: appName)
+            }
             return ClipboardCapture(
-                content: "图片 \(saved.width)×\(saved.height)", kind: "image", url: nil,
-                appName: appName, isSensitive: false, imageFile: saved.file
-            )
-        }
-        if settings.captureFiles, let paths = filePathsFromPasteboard(), !paths.isEmpty {
-            let content = paths.joined(separator: "\n")
-            let singleURL = paths.count == 1 ? URL(fileURLWithPath: paths[0]).absoluteString : nil
-            return ClipboardCapture(
-                content: content, kind: "file", url: singleURL, appName: appName,
+                content: paths.joined(separator: "\n"), kind: "file", url: nil, appName: appName,
                 isSensitive: false, filePaths: paths
             )
+        }
+        // 位图图片：截图 / Chrome / 微信 / 预览复制（public.png → public.tiff → NSImage 兼容读取）。
+        if settings.captureImages,
+           let saved = Self.imageData(from: pasteboard).flatMap(ClipMediaStore.saveImage(data:)) {
+            return Self.imageCapture(saved, appName: appName)
         }
         let urlString = pasteboard.string(forType: .URL)
         var raw = pasteboard.string(forType: .string)
@@ -188,19 +192,36 @@ final class ClipboardWatcher {
         )
     }
 
-    private func filePathsFromPasteboard() -> [String]? {
+    /// 读取剪贴板文件 URL（仅 file URL，文件夹同样适用），多文件按源应用给定顺序返回。
+    static func fileURLs(from pasteboard: NSPasteboard) -> [URL] {
         if let urls = pasteboard.readObjects(
             forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]
         ) as? [URL] {
-            let paths = urls.filter(\.isFileURL).map(\.path).filter { !$0.isEmpty }
-            if !paths.isEmpty { return paths }
+            let files = urls.filter { $0.isFileURL && !$0.path.isEmpty }
+            if !files.isEmpty { return files }
         }
         if let raw = pasteboard.string(forType: .fileURL),
            let url = URL(string: raw), url.isFileURL, !url.path.isEmpty {
-            return [url.path]
+            return [url]
         }
-        return nil
+        return []
+    }
+
+    /// 读取位图数据：优先原生 PNG，其次 TIFF，最后对其它图片类型（JPEG / GIF / HEIC…）经 `NSImage` 统一转 TIFF。
+    static func imageData(from pasteboard: NSPasteboard) -> Data? {
+        if let png = pasteboard.data(forType: .png), !png.isEmpty { return png }
+        if let tiff = pasteboard.data(forType: .tiff), !tiff.isEmpty { return tiff }
+        let isImage = (pasteboard.types ?? []).contains { UTType($0.rawValue)?.conforms(to: .image) == true }
+        return isImage ? NSImage(pasteboard: pasteboard)?.tiffRepresentation : nil
+    }
+
+    /// 组装图片采集结果：正文含内容哈希前缀，保证非空且逐图唯一。
+    private static func imageCapture(_ saved: ClipMediaStore.Saved, appName: String) -> ClipboardCapture {
+        ClipboardCapture(
+            content: saved.content, kind: "image", url: nil,
+            appName: appName, isSensitive: false, imageFile: saved.file
+        )
     }
 }
 

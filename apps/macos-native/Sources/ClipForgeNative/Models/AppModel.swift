@@ -411,10 +411,10 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// ⌘C：按原格式复制当前条（图片 / 文件写真实附件），提示按写入形态给出。
     func copyCurrentClip() {
         guard let clip = currentClip else { return }
-        _ = copyToPasteboardMarked(clip.content, clipID: clip.id)
-        showToast("已复制 ⌘C")
+        copyClip(clip)
     }
 
     /// 复制详情窗当前展示条目的第 N 个提取字段（悬浮参考时以快照为准，与所见一致）。

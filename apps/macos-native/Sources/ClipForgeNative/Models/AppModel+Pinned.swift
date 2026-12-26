@@ -88,10 +88,7 @@ extension AppModel {
             showToast("没有可复制的条目")
             return
         }
-        if copyToPasteboardMarked(clip.content) {
-            touchClipAfterCopy(clip)
-        }
-        showToast("已复制 ⌘C")
+        copyClip(clip)
     }
 
     /// 复制最近一次派发结果；无结果时回退为复制当前展示内容。

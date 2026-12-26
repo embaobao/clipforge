@@ -215,8 +215,13 @@ struct CompanionPreviewPane: View {
 
     private var previewContent: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let image = ClipMediaStore.loadImage(for: clip) {
-                imageCard(image)
+            if let imageFile = clip.imageFile {
+                CompanionImageCard(
+                    clip: clip, imageFile: imageFile, ocrText: ocrText, isOCRing: isOCRing, onOCR: runOCR
+                )
+            }
+            if !clip.filePaths.isEmpty {
+                CompanionFileList(clip: clip)
             }
             if clip.isSensitive {
                 HStack(spacing: 6) {
@@ -235,17 +240,20 @@ struct CompanionPreviewPane: View {
                         .fill(CFColor.amberSoft)
                 }
             }
-            Text(RichText.highlight(clip.content))
-                .font(isMono ? .cfMono(12, .regular) : .cfSans(12.8, .regular))
-                .lineSpacing(isMono ? 3.5 : 4.8)
-                .foregroundStyle(CFColor.ink)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .background {
-                    RoundedRectangle(cornerRadius: DesignTokens.rCard, style: .continuous)
-                        .fill(CFColor.well)
-                }
+            // 附件条目（图片 / 文件）的内容已由上方卡片承载，不再重复渲染正文文本
+            if clip.imageFile == nil, clip.filePaths.isEmpty {
+                Text(RichText.highlight(clip.content))
+                    .font(isMono ? .cfMono(12, .regular) : .cfSans(12.8, .regular))
+                    .lineSpacing(isMono ? 3.5 : 4.8)
+                    .foregroundStyle(CFColor.ink)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background {
+                        RoundedRectangle(cornerRadius: DesignTokens.rCard, style: .continuous)
+                            .fill(CFColor.well)
+                    }
+            }
             if !clip.fields.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     SectionLabel("提取字段 · ↑↓ 选择 · ↵ 复制")
@@ -275,55 +283,6 @@ struct CompanionPreviewPane: View {
         .padding(.horizontal, 14)
         .padding(.bottom, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// 图片条目：240px 圆角缩略图 + 一键 Vision OCR（结果可复制或追加到编辑）。
-    private func imageCard(_ image: NSImage) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Image(nsImage: image)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(maxWidth: .infinity, maxHeight: 150)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(CFColor.hairline, lineWidth: 0.5)
-                        .allowsHitTesting(false)
-                }
-            HStack(spacing: 6) {
-                CFButton(isOCRing ? "识别中…" : "识别文字 · O", height: 25) { runOCR() }
-                    .disabled(isOCRing)
-                    .opacity(isOCRing ? 0.6 : 1)
-                CFButton("引擎：\(model.ocrMode.shortTitle)", kind: .ghost, height: 25) {
-                    model.setOCRMode(model.ocrMode == .visionOffline ? .multimodalGateway : .visionOffline)
-                }
-                .help("点击切换 OCR 引擎：\(model.ocrMode.title)（也可在设置 → 采集与格式中修改）")
-                Spacer(minLength: 0)
-            }
-            if let ocrText, !ocrText.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(ocrText)
-                        .font(.cfSans(11.5))
-                        .foregroundStyle(CFColor.ink)
-                        .lineLimit(6)
-                        .textSelection(.enabled)
-                    HStack(spacing: 6) {
-                        CFButton("复制文字", height: 24) {
-                            _ = model.copyToPasteboardMarked(ocrText)
-                            model.showToast("已复制 OCR 文字")
-                        }
-                        CFButton("追加到编辑", height: 24) {
-                            model.appendOCRText(ocrText, to: clip.id)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(CFColor.elevated))
-            }
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: DesignTokens.rCard, style: .continuous).fill(CFColor.well))
     }
 
     private func runOCR() {

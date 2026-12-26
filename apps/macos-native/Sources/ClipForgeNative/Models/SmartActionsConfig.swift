@@ -16,6 +16,8 @@ enum SmartActionKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case openLink
     case stripTracking
     case ocr
+    case copyFilePaths
+    case revealInFinder
     case translate
     case polish
     case summarize
@@ -40,6 +42,8 @@ enum SmartActionKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .openLink: return "打开链接"
         case .stripTracking: return "去跟踪参数"
         case .ocr: return "OCR 识别"
+        case .copyFilePaths: return "复制文件路径"
+        case .revealInFinder: return "在 Finder 显示"
         case .translate: return "翻译"
         case .polish: return kind == .prompt ? "润色改写" : "润色"
         case .summarize: return "精简总结"
@@ -64,6 +68,8 @@ enum SmartActionKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .openLink: return "arrow.up.right.square"
         case .stripTracking: return "link.badge.plus"
         case .ocr: return "text.viewfinder"
+        case .copyFilePaths: return "doc.on.doc"
+        case .revealInFinder: return "folder"
         case .translate: return "character.bubble"
         case .polish: return "wand.and.stars"
         case .summarize: return "list.bullet.rectangle"
@@ -90,6 +96,7 @@ struct SmartActionsConfig: Codable, Equatable, Sendable {
         .json: [.formatJSON, .compact, .translateExplain, .tag],
         .link: [.openLink, .stripTracking, .tag, .group],
         .image: [.ocr, .translate, .tag, .group],
+        .file: [.copyFilePaths, .revealInFinder, .tag, .delete],
         .prompt: [.polish, .summarize, .translate, .extractTodos],
         .text: [.polish, .translate, .extractTodos, .tag]
     ]

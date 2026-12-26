@@ -185,7 +185,9 @@ extension AppModel {
                         app: capture.appName.isEmpty ? "剪贴板" : capture.appName,
                         time: "刚刚",
                         isFavorite: existing?.isFavorite ?? false,
-                        title: existing?.title ?? ClipStyle.firstLine(content),
+                        title: existing?.title ?? ClipAttachments.displayTitle(
+                            stored: "", content: content, filePaths: capture.filePaths, imageFile: capture.imageFile
+                        ),
                         content: content,
                         sense: nil,
                         fields: ClipStyle.extractFields(content: content, url: capture.url),

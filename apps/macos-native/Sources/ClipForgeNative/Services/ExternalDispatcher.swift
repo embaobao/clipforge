@@ -1,6 +1,18 @@
 import Foundation
 import AppKit
 
+/// 条目写入剪贴板的目标形态。
+enum ClipWriteForm {
+    /// 原格式：文件 → 图片 → HTML / RTF → 纯文本。
+    case original
+    /// 仅图片位图（单张图片文件条目也可另存为真图片）。
+    case image
+    /// 纯文本（⇧↵ 语义：文件条目即换行分隔的绝对路径）。
+    case plainText
+    /// 仅换行分隔的绝对文件路径字符串（「复制文件路径」）。
+    case filePaths
+}
+
 /// 外部 Agent 派发：Cursor DeepLink、Claude Code / Codex CLI 安全剪贴板载荷。
 /// Apple 备忘录归档由 AppModel 走 NotesSync 异步执行，避免阻塞主线程。
 final class ExternalDispatcher {
@@ -16,6 +28,71 @@ final class ExternalDispatcher {
     func copyToPasteboard(_ text: String) -> Bool {
         pasteboard.clearContents()
         return pasteboard.setString(text, forType: .string)
+    }
+
+    // MARK: - 条目复制 / 回贴
+
+    /// 按条目附件类型写入剪贴板（调用方负责 `clipboardWatcher.markSelfWrite()` 防自采）：
+    /// - 文件：`NSURL` 文件对象（Finder / 微信 / Slack 粘贴为真文件）并附带换行分隔绝对路径（终端 / 编辑器粘贴为路径）；
+    /// - 图片：`public.png` + `public.tiff` 真实位图（微信 / Figma / 备忘录直接粘贴为图片，而非空文本或路径字符串）；
+    /// - 文本 / 富文本：保持 HTML / RTF + 纯文本原格式。
+    @discardableResult
+    func writeClip(_ clip: ClipItem, as form: ClipWriteForm) -> Bool {
+        switch form {
+        case .plainText:
+            return copyToPasteboard(clip.content)
+        case .filePaths:
+            guard !clip.filePaths.isEmpty else { return false }
+            return copyToPasteboard(clip.filePaths.joined(separator: "\n"))
+        case .image:
+            guard let imageFile = clip.imageFile else { return false }
+            return writeImage(file: imageFile)
+        case .original:
+            if !clip.filePaths.isEmpty { return writeFileURLs(clip.filePaths) }
+            if let imageFile = clip.imageFile { return writeImage(file: imageFile) }
+            return writeRichText(clip)
+        }
+    }
+
+    /// 写入真实文件：仅仍存在的文件写 `NSURL`（已移动项不写，避免目标应用粘贴失败）；全部路径同时写入纯文本。
+    private func writeFileURLs(_ paths: [String]) -> Bool {
+        pasteboard.clearContents()
+        let urls = ClipAttachments.existingURLs(paths).map { $0 as NSURL }
+        if !urls.isEmpty && !pasteboard.writeObjects(urls) { return false }
+        return pasteboard.setString(paths.joined(separator: "\n"), forType: .string)
+    }
+
+    /// 写入真实图片位图：PNG 文件直接按字节写入（无损、零转码），同时附带 TIFF 兼容只识别 TIFF 的应用。
+    private func writeImage(file: String) -> Bool {
+        let png: Data?
+        if (file as NSString).pathExtension.lowercased() == "png" {
+            png = try? Data(contentsOf: URL(fileURLWithPath: file))
+        } else {
+            png = NSImage(contentsOfFile: file)?.tiffRepresentation
+                .flatMap { NSBitmapImageRep(data: $0) }?
+                .representation(using: .png, properties: [:])
+        }
+        guard let png, !png.isEmpty, let tiff = NSImage(contentsOfFile: file)?.tiffRepresentation else { return false }
+        pasteboard.clearContents()
+        pasteboard.setData(png, forType: .png)
+        pasteboard.setData(tiff, forType: .tiff)
+        return true
+    }
+
+    /// 写入富文本 / 纯文本：HTML / RTF 原文并附带纯文本回退，普通文本仅写纯文本。
+    private func writeRichText(_ clip: ClipItem) -> Bool {
+        pasteboard.clearContents()
+        if let html = clip.html, !html.isEmpty {
+            pasteboard.setString(html, forType: .html)
+            if !clip.content.isEmpty { pasteboard.setString(clip.content, forType: .string) }
+            return true
+        }
+        if let rtf = clip.rtf, !rtf.isEmpty {
+            pasteboard.setData(Data(rtf.utf8), forType: .rtf)
+            if !clip.content.isEmpty { pasteboard.setString(clip.content, forType: .string) }
+            return true
+        }
+        return pasteboard.setString(clip.content, forType: .string)
     }
 
     func payload(for clip: ClipItem, agent: ExternalAgent) -> String {

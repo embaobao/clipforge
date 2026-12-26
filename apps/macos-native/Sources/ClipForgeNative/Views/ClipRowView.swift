@@ -1,7 +1,8 @@
 import SwiftUI
 import AppKit
 
-/// 剪贴板单行：克制数字角标 + 18pt 真实应用图标 + 标题 / 极简元数据（类型 SF Symbol + 时间）。
+/// 剪贴板单行：克制数字角标 + 图标位（真实应用图标 / 图片缩略图 / 真实文件图标）+ 标题 / 极简元数据（类型 SF Symbol + 时间）。
+/// 单击零延迟立即选中高亮；双击由 `RowTapTracker` 按 0.28s 时间窗手动判定，不叠用 `.onTapGesture(count: 2)`。
 struct ClipRowView: View {
     let clip: ClipItem
     let isActive: Bool
@@ -16,11 +17,19 @@ struct ClipRowView: View {
     let onDelete: () -> Void
     /// 右键「粘贴为纯文本」回调（由 MainPanelView 注入）。
     var onPastePlainText: (() -> Void)? = nil
+    /// 右键「复制文件路径」回调（文件条目）。
+    var onCopyFilePaths: (() -> Void)? = nil
+    /// 右键「复制图片」回调（单张图片文件条目：在真文件之外另存为真图片）。
+    var onCopyImage: (() -> Void)? = nil
+    /// 右键「在 Finder 显示」回调（图片 / 文件条目）。
+    var onRevealInFinder: (() -> Void)? = nil
     /// 是否位于多选集合（浅蓝高亮 + 细描边）。
     var isMultiSelected: Bool = false
     /// 列表密度：舒适 54pt / 紧凑 42pt，实时生效。
     var density: ListDensity = .comfortable
     @State private var isHovered = false
+    /// 单击 / 双击节律状态（按行独立）。
+    @State private var taps = RowTapTracker()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 与内置筛选重复的标签名：元数据行只展示真正额外的自定义标签。
@@ -34,13 +43,7 @@ struct ClipRowView: View {
     var body: some View {
         HStack(spacing: 9) {
             shortcutBadge
-            Image(nsImage: AppIconCache.shared.icon(for: clip.app))
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 18, height: 18)
-                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
-                .help(clip.app)
-
+            leadingIcon
             VStack(alignment: .leading, spacing: 2) {
                 Text(clip.title)
                     .font(.cfSans(13, isActive ? .semibold : .medium))
@@ -70,12 +73,21 @@ struct ClipRowView: View {
         }
         .contentShape(RoundedRectangle(cornerRadius: DesignTokens.rRow, style: .continuous))
         .onHover { isHovered = $0 }
-        .onTapGesture(count: 2, perform: onPreview)
-        .onTapGesture(perform: onTap)
+        // 只挂单击手势：零延迟立即选中；双击由 RowTapTracker 以 0.28s 时间窗手动判定。
+        .onTapGesture(perform: handleTap)
         .contextMenu {
             Button("预览") { onPreview() }
             Button(clip.isFavorite ? "取消收藏" : "收藏") { onToggleFavorite() }
-            Button("复制") { onCopy() }
+            Button(copyTitle) { onCopy() }
+            if clip.imageFile != nil, !clip.filePaths.isEmpty {
+                Button("复制图片") { onCopyImage?() }
+            }
+            if !clip.filePaths.isEmpty {
+                Button("复制文件路径") { onCopyFilePaths?() }
+            }
+            if clip.imageFile != nil || !clip.filePaths.isEmpty {
+                Button("在 Finder 显示") { onRevealInFinder?() }
+            }
             Button("粘贴为纯文本") { onPastePlainText?() }
             Divider()
             Button("删除", role: .destructive) { onDelete() }
@@ -111,10 +123,45 @@ struct ClipRowView: View {
         }
     }
 
-    /// 极简元数据行：类型 SF Symbol + 时间 + 敏感标记 + 自定义标签 + 非当前分组提示。
+    /// 图标位：图片 / 文件条目渲染缩略图或真实文件图标，其余保持 18pt 真实应用图标。
+    @ViewBuilder
+    private var leadingIcon: some View {
+        if clip.imageFile != nil || !clip.filePaths.isEmpty {
+            ClipAttachmentIcon(clip: clip)
+        } else {
+            Image(nsImage: AppIconCache.shared.icon(for: clip.app))
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 18, height: 18)
+                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                .help(clip.app)
+        }
+    }
+
+    /// 零延迟单击：立即选中高亮；同一行 0.28s 内再次点击判定为双击并打开预览。⌘ / ⇧ 多选点击恒为单击。
+    private func handleTap() {
+        let modified = !NSEvent.modifierFlags.intersection([.command, .shift]).isEmpty
+        if taps.register(now: ProcessInfo.processInfo.systemUptime, modified: modified) {
+            onPreview()
+        } else {
+            onTap()
+        }
+    }
+
+    /// 右键「复制」文案与实际写入形态一致（文件优先于图片）：文件 → 复制文件，图片 → 复制图片。
+    private var copyTitle: String {
+        if !clip.filePaths.isEmpty { return "复制文件" }
+        return clip.imageFile != nil ? "复制图片" : "复制"
+    }
+
+    /// 极简元数据行：类型 SF Symbol + 文件存在性 / 父目录 + 时间 + 敏感标记 + 自定义标签 + 非当前分组提示。
     private var metaLine: some View {
         HStack(spacing: 5) {
             ClipTypeGlyph(kind: clip.kindBadge)
+            if !clip.filePaths.isEmpty {
+                ClipFileStatusLabel(paths: clip.filePaths)
+                    .layoutPriority(-1)
+            }
             Text(clip.time)
                 .font(.cfSans(11))
                 .foregroundStyle(CFColor.ink3)

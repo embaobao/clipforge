@@ -322,9 +322,8 @@ extension AppModel {
         companionOpen = true
     }
 
-    /// 列表 hover 复制按钮：写剪贴板并轻提示。
+    /// 列表 hover / 右键「复制」：按原格式写剪贴板（图片 / 文件写真实附件）并轻提示。
     func copyClipAndToast(_ clip: ClipItem) {
-        _ = copyToPasteboardMarked(clip.content, clipID: clip.id)
-        showToast("已复制「\(clip.title.prefix(18))」")
+        copyClip(clip, toast: "已复制「\(clip.title.prefix(18))」")
     }
 }

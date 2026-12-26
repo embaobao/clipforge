@@ -14,7 +14,8 @@ extension AppModel {
     /// 当前条目对应的智能内容类别。
     func smartKind(for clip: ClipItem) -> SmartContentKind {
         SmartActions.detectKind(
-            clip.content, kind: clip.kind, url: clip.url, hasImage: clip.imageFile != nil
+            clip.content, kind: clip.kind, url: clip.url,
+            hasImage: clip.imageFile != nil, hasFile: !clip.filePaths.isEmpty
         )
     }
 
@@ -120,6 +121,10 @@ extension AppModel {
             showToast("已打开链接")
         case .ocr:
             runSmartOCR(clip)
+        case .copyFilePaths:
+            copyFilePaths(clip)
+        case .revealInFinder:
+            revealClipInFinder(clip)
         case .diagnose, .explainCode, .translateExplain, .translate, .polish, .summarize, .extractTodos:
             startSmartAIDispatch(action: action, clip: clip)
         }

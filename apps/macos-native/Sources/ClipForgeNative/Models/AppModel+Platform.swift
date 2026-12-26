@@ -66,8 +66,7 @@ extension AppModel {
         if let onPasteClip {
             onPasteClip(clip, plainText)
         } else {
-            _ = copyToPasteboardMarked(clip.content)
-            showToast(plainText ? "已复制纯文本" : "已复制")
+            copyClip(clip, form: plainText ? .plainText : .original)
         }
     }
 

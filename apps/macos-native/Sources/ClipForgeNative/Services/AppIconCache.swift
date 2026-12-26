@@ -111,7 +111,7 @@ final class AppIconCache: @unchecked Sendable {
     }
 
     /// 以 2x 位图重绘到固定逻辑尺寸，保证 Retina 下 18pt 图标清晰不发虚。
-    private static func render(_ source: NSImage, size: CGFloat, templateTint: NSColor? = nil) -> NSImage {
+    static func render(_ source: NSImage, size: CGFloat, templateTint: NSColor? = nil) -> NSImage {
         let pixels = max(1, Int((size * 2).rounded()))
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil,

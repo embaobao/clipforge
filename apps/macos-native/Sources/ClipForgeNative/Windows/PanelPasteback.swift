@@ -57,9 +57,11 @@ extension PanelManager {
         pasteClipBack(clip, plainText: plainText)
     }
 
-    /// 原格式回贴：图片 / 文件 URL / HTML / RTF 按原类型写入剪贴板；`plainText=true` 仅写纯文本。
+    /// 原格式回贴：文件（真文件 + 路径文本）/ 图片（真实位图）/ HTML / RTF 按原类型写入剪贴板；
+    /// `plainText=true` 仅写纯文本（文件条目即换行分隔的绝对路径）。写入后立即 `markSelfWrite`，防止自身回贴被再次采集。
     func pasteClipBack(_ clip: ClipItem, plainText: Bool) {
-        let wrote = writeClipToPasteboard(clip, plainText: plainText)
+        let form: ClipWriteForm = plainText ? .plainText : .original
+        let wrote = model.dispatcher.writeClip(clip, as: form)
         clipboardWatcherMarkSelfWrite()
         guard wrote else {
             model.showToast("写入剪贴板失败")
@@ -68,10 +70,7 @@ extension PanelManager {
         // 先标记自写防自采，再置顶并让 Rust SQLite 递增 copy_count / lastSeenAt。
         model.touchClipAfterCopy(clip)
         model.playFeedbackSound()
-        let fallback = plainText || clip.imageFile != nil || !clip.filePaths.isEmpty
-            || clip.html != nil || clip.rtf != nil
-            ? "已复制\(plainText ? "纯文本" : "原格式")（⌘V 粘贴）"
-            : "已复制（⌘V 粘贴）"
+        let fallback = "\(AppModel.copyToast(for: clip, form: form))（⌘V 粘贴）"
         guard AXIsProcessTrusted(),
               let target = previousApp,
               !target.isTerminated,
@@ -84,31 +83,6 @@ extension PanelManager {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
             Self.postCommandV()
         }
-    }
-
-    /// 按条目媒体类型写入系统剪贴板（调用方负责 markSelfWrite）。
-    private func writeClipToPasteboard(_ clip: ClipItem, plainText: Bool) -> Bool {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        if plainText { return pasteboard.setString(clip.content, forType: .string) }
-        if let imageFile = clip.imageFile, let image = NSImage(contentsOfFile: imageFile) {
-            return pasteboard.writeObjects([image])
-        }
-        if !clip.filePaths.isEmpty {
-            let urls = clip.filePaths.map { URL(fileURLWithPath: $0) as NSURL }
-            return pasteboard.writeObjects(urls)
-        }
-        if let html = clip.html, !html.isEmpty {
-            pasteboard.setString(html, forType: .html)
-            if !clip.content.isEmpty { pasteboard.setString(clip.content, forType: .string) }
-            return true
-        }
-        if let rtf = clip.rtf, !rtf.isEmpty {
-            pasteboard.setData(Data(rtf.utf8), forType: .rtf)
-            if !clip.content.isEmpty { pasteboard.setString(clip.content, forType: .string) }
-            return true
-        }
-        return pasteboard.setString(clip.content, forType: .string)
     }
 
     private func clipboardWatcherMarkSelfWrite() {

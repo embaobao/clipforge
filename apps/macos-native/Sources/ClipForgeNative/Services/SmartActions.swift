@@ -8,6 +8,7 @@ enum SmartContentKind: String, CaseIterable, Codable, Identifiable, Sendable {
     case json
     case link
     case image
+    case file
     case prompt
     case text
 
@@ -22,6 +23,7 @@ enum SmartContentKind: String, CaseIterable, Codable, Identifiable, Sendable {
         case .json: return "JSON"
         case .link: return "链接"
         case .image: return "图片"
+        case .file: return "文件"
         case .prompt: return "提示词"
         case .text: return "普通文本"
         }
@@ -45,16 +47,18 @@ enum SmartActions {
     static let httpErrorRegex = try? NSRegularExpression(pattern: #"(?i)(?:http[/ ]?|status(?:\s*code)?[:\s]+)[45]\d\d"#)
     static let urlOnlyRegex = try? NSRegularExpression(pattern: #"^https?://\S+$"#, options: [.caseInsensitive])
 
-    /// 识别内容细分类别；`kind` / `url` / `hasImage` 可传入剪贴板元数据提高准确度。
+    /// 识别内容细分类别；`kind` / `url` / `hasImage` / `hasFile` 可传入剪贴板元数据提高准确度。
     static func detectKind(
         _ content: String,
         kind: String? = nil,
         url: String? = nil,
-        hasImage: Bool = false
+        hasImage: Bool = false,
+        hasFile: Bool = false
     ) -> SmartContentKind {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         let upper = kind?.uppercased() ?? ""
         if hasImage || upper == "IMAGE" || upper == "IMG" || trimmed.hasPrefix("图片 ") { return .image }
+        if hasFile { return .file }
         if isSecretLike(trimmed, upper: upper) { return .secretToken }
         if upper == "LINK" || (url?.lowercased().hasPrefix("http") == true)
             || urlOnlyRegex?.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)) != nil {

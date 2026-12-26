@@ -205,6 +205,9 @@ struct MainPanelView: View {
                                         onCopy: { model.copyClipAndToast(clip) },
                                         onDelete: { _ = model.deleteClip(clip.id) },
                                         onPastePlainText: { model.requestPasteClip(clip, plainText: true) },
+                                        onCopyFilePaths: { model.copyFilePaths(clip) },
+                                        onCopyImage: { model.copyClip(clip, form: .image) },
+                                        onRevealInFinder: { model.revealClipInFinder(clip) },
                                         isMultiSelected: model.selectedClipIDs.contains(clip.id),
                                         density: model.listDensity
                                     )
@@ -291,7 +294,8 @@ struct MainPanelView: View {
         isAtBottom = false
     }
 
-    /// 行点击：⌘Click 切换多选、⇧Click 从锚点扩展区间，普通点击退出多选并选中单条。
+    /// 行点击：⌘Click 切换多选、⇧Click 从锚点扩展区间，普通点击退出多选并选中单条；
+    /// 点击若意外夺走搜索框焦点则立即还给搜索框，保证点完即可直接键入筛选 / ↵ 回贴 / Space 预览。
     private func handleRowTap(_ clip: ClipItem) {
         let flags = NSEvent.modifierFlags
         if flags.contains(.command) {
@@ -302,6 +306,7 @@ struct MainPanelView: View {
             model.clearSelection()
             model.selectClip(clip.id, openCompanion: false)
         }
+        if !searchFocused { searchFocused = true }
     }
 
     /// 多选操作条：仅在有选中条目时浮出，不遮挡搜索栏。

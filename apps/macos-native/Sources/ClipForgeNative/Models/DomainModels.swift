@@ -235,7 +235,7 @@ struct ClipItem: Identifiable, Equatable, Sendable {
     var url: String? = nil
     /// 全局搜索时是否命中当前分组 / 收藏优先级（Rust 排序结果标记）。
     var isInPriorityGroup: Bool = false
-    /// 媒体与富文本附件（图片本地路径 / 文件引用 / HTML / RTF），原格式回贴与 OCR 使用。
+    /// 媒体与富文本附件（图片本地路径或单张图片文件 / 文件引用 / HTML / RTF），原格式回贴、缩略图与 OCR 使用。
     var imageFile: String? = nil
     var filePaths: [String] = []
     var html: String? = nil
@@ -403,11 +403,12 @@ struct ToastState: Identifiable {
 // MARK: - NativeClip → UI 模型映射
 
 extension NativeClip {
-    /// 映射为 UI 层 `ClipItem`：统一类型微章、相对时间与可点即复制的提取字段。
+    /// 映射为 UI 层 `ClipItem`：解析附件（老库只读回退 / 绝对路径自动识别 / 单张图片文件缩略图）、易读标题、类型微章、相对时间与提取字段。
     func toClipItem(now: Date = Date()) -> ClipItem {
         let badge = ClipStyle.badge(kind: kind, url: url)
-        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let derivedTitle = trimmedTitle.isEmpty ? ClipStyle.firstLine(content) : trimmedTitle
+        let paths = ClipAttachments.resolveFilePaths(stored: filePaths, content: content, kind: kind)
+        let image = ClipAttachments.resolveImageFile(imageFile) ?? ClipAttachments.singleImagePath(paths)
+        let derivedTitle = ClipAttachments.displayTitle(stored: title, content: content, filePaths: paths, imageFile: image)
         let timestamp = createdAt > 0 ? createdAt : lastSeenAt
         return ClipItem(
             id: id,
@@ -425,7 +426,7 @@ extension NativeClip {
             isSensitive: isSensitive,
             url: url,
             isInPriorityGroup: inPriorityGroup ?? false,
-            imageFile: imageFile, filePaths: filePaths, html: html, rtf: rtf
+            imageFile: image, filePaths: paths, html: html, rtf: rtf
         )
     }
 }

@@ -37,12 +37,15 @@
 - [x] 列表密度切换（舒适 `54pt` / 紧凑 `42pt`）、可选轻量音效、多模态 OCR 可选回落与本地小模型代理拉取脚本
 - [x] 轻量版本更新检查（GitHub Releases API，`compareVersions` 语义比较，手动检查不静默下载）
 
-## 下次继续待办（2026-12-26 暂停记录）
+## 已完成进阶闭环（2026-12-26，`feat/macos-native-v2`）
 
-- [ ] 文件 / 文件路径 / 图片全链路闭环（取消自 `task-939`，尚未改动工作区代码）：
+- [x] 文件 / 文件路径 / 图片全链路闭环（`swift test` **99/99**，0 Swift warnings，`dist/ClipForgeNative.app` 16MB 签名有效）：
   - `ClipboardWatcher` 优先读取多文件 `NSURL`（防误存短文件名）与 PNG/TIFF/`NSImage` 落盘及 `240px` 缩略图
-  - 只读兼容老库 `resources/` 下 210 条历史附件（`FILE 168` / `IMAGE 42`）
-  - 列表与详情真实文件图标 / 缩略图 / 存在性；回贴真文件（`NSURL`）/ 真图片（`PNG`/`NSImage`）+ 「复制文件路径」「在 Finder 显示」「OCR 识别」+ `⇧↵` 纯路径回贴
-- [ ] 修复「单击条目直接键入」延迟与焦点问题：移除 `.onTapGesture(count: 2)` 导致的 ~300ms 单击延迟，改用零延迟单击 + `0.28s` 手动双击判定，并稳住搜索框焦点
-- [ ] 后续发版与跨平台项：独立分发 Apple Developer 签名与公证（Notarize）+ Sparkle 2 自动更新（发版前按需）
+  - 只读兼容老库 `resources/` 历史图片（实测 41 张中 40 张可回退展示、1 张缺失；168 条 `FILE` 中 166 条实为 HTML/RTF 文本、2 条已删，均安全保留原展示）
+  - 列表与详情真实文件图标 / 缩略图 / 存在性；回贴真文件（`NSURL` + 路径）/ 真图片（`PNG` + `TIFF`）+ 「复制文件路径」「在 Finder 显示」「OCR 识别」+ `⇧↵` 纯路径回贴
+- [x] 修复「单击条目直接键入」延迟与焦点问题：移除 `.onTapGesture(count: 2)` 导致的 ~300ms 单击延迟，改用零延迟单击 + `RowTapTracker` `0.28s` 手动双击判定，并稳住搜索框焦点
+
+## 后续发版与跨平台待办
+
+- [ ] 独立分发 Apple Developer 签名与公证（Notarize）+ Sparkle 2 自动更新（发版前按需）
 - [ ] Windows 跨平台桌面壳对齐（`crates/clipforge-core` 已保持零平台耦合）
