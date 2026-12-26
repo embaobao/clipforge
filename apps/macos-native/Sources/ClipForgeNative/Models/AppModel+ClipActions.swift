@@ -152,6 +152,25 @@ extension AppModel {
         showToast("已用结果替换原文")
     }
 
+    /// 把离线格式化 / 变量填充结果存为新条（原条目绝不覆盖）：复用实时采集的写入路径——Rust SQLite 按内容哈希去重并置顶，
+    /// 无 DB 环境回退内存列表；敏感标记取来源条目与结果检测的并集。
+    func saveAsNewClip(_ text: String, source: ClipItem) {
+        let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !content.isEmpty else {
+            showToast("结果为空，无法存为新条")
+            return
+        }
+        let url = ClipboardKind.detectURL(in: content, isURLType: false)
+        handleClipboardCapture(ClipboardCapture(
+            content: content,
+            kind: ClipboardKind.classify(content: content, isURL: url != nil),
+            url: url,
+            appName: source.app,
+            isSensitive: source.isSensitive || ClipboardPrivacy.isSensitive(content)
+        ))
+        showToast("已存为新条 · 原条目保留")
+    }
+
     /// 统一复制并 Toast；写回剪贴板时标记自身写回。
     private func copyAndToast(_ text: String, message: String) {
         _ = copyToPasteboardMarked(text)

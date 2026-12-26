@@ -252,7 +252,7 @@ final class PanelManager: NSObject, NSWindowDelegate {
             main.setFrame(target, display: false)
         }
         presentMainPanel(main, target: target)
-        syncActionBarAfterEntrance()
+        syncActionBarAfterEntrance(anchorFrame: target)
         main.invalidateShadow()
         let previousVisible = companion.isVisible
         relayoutCompanion(animated: true)

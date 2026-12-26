@@ -20,11 +20,13 @@ extension AppModel {
     ]
 
     /// 筛选条常驻用户分组：全部 + 收藏 + 最多 4 个用户分组（总数 ≤ 6，快捷键循环轻松）。
+    /// 历史默认分组「todo」已下线（用户要求单独维护）：仅从顶部 Tab 隐藏，不删除分组与任何剪贴板条目。
     var visibleGroups: [ClipGroup] {
+        let shown = groups.filter { $0.id != "todo" }
         let limit = 4
-        guard groups.count > limit else { return groups }
-        let base = Array(groups.prefix(limit))
-        if let active = groups.first(where: { $0.id == groupFilter }),
+        guard shown.count > limit else { return shown }
+        let base = Array(shown.prefix(limit))
+        if let active = shown.first(where: { $0.id == groupFilter }),
            !base.contains(where: { $0.id == active.id }) {
             return Array(base.prefix(limit - 1)) + [active]
         }

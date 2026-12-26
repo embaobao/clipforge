@@ -365,7 +365,8 @@ final class AppModel: ObservableObject {
         onClipSwitch?(id)
     }
 
-    /// 键盘 ↑ / ↓ 切条；在页末继续向下 / 页首继续向上时自动翻页并锚定新页第 1 条。
+    /// 键盘 ↑ / ↓ 切条；中间页在页末继续向下 / 页首继续向上时自动翻页并锚定新页第 1 条。
+    /// 第 1 页首条按 ↑ / 末页末条按 ↓ 稳稳停住（不隐身回绕到另一端）；首条时发滚动回顶信号确保第 1 条完全可见。
     func moveSelection(_ delta: Int) {
         if !selectedClipIDs.isEmpty { clearSelection() }
         let list = filteredClips
@@ -373,18 +374,16 @@ final class AppModel: ObservableObject {
         let current = list.firstIndex(where: { $0.id == selectedClipID }) ?? (delta > 0 ? -1 : 0)
         let target = current + delta
         if target >= list.count {
-            if currentPage + 1 < totalPages {
-                nextPage()
-            } else {
-                selectClip(list[0].id, openCompanion: false)
-            }
+            if currentPage + 1 < totalPages { nextPage() }
             return
         }
         if target < 0 {
             if currentPage > 0 {
                 prevPage()
             } else {
-                selectClip(list[list.count - 1].id, openCompanion: false)
+                // 已在首条则不动选中（不重置 Companion 状态），只发滚动回顶信号让第 1 条完全可见。
+                if selectedClipID != list[0].id { selectClip(list[0].id, openCompanion: false) }
+                NotificationCenter.default.post(name: .cfScrollToTop, object: nil)
             }
             return
         }

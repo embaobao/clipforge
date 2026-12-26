@@ -11,7 +11,8 @@
 - [x] 新增单测 `Tests/ClipForgeNativeTests/PromptProtocolTests.swift`（6/6 通过，全量 `150/150`；覆盖变量注入、脱敏、默认值、格式校验、`delivery` 分流、JSON 导入导出）
 
 ### P2 · Apple 快捷指令式模板维护界面
-- [ ] 新增 `Views/PromptProtocolEditorView.swift`：左栏分组列表 + 右栏三段编排卡片（输出格式与默认行为单选、适用类型勾选、悬浮条槽位固定、变量胶囊点击插入、真实剪贴板实时预览、`试跑`）
+- [x] 新增 `Views/PromptProtocolEditorView.swift`（446 行）：左栏分组列表 + 右栏三段编排卡片（输出格式与默认行为单选、适用类型勾选、悬浮条槽位固定、变量胶囊点击插入、真实剪贴板实时预览、`试跑`）
+- [x] 新增 `Views/PromptDrilldownPaletteView.swift`（213 行）：单一入口轻下钻模板选择面板（由主面板「更多」或 `/` 前缀触发）
 - [ ] 挂载到设置页「AI 助手与模板」（替代零散静态表单，无脚本术语），支持从主面板下钻直达
 
 ### P3 · 单一入口下钻触发 & 协议驱动执行接线

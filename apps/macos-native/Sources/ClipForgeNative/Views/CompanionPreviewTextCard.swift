@@ -3,13 +3,20 @@ import AppKit
 
 /// 详情正文卡片：HTML / 富文本条目默认「渲染」态（`HTMLPreviewRenderer` 纯离线安全渲染，零 WebKit，链接可点直开系统浏览器），
 /// 右上角极轻「渲染 / 原文」分段胶囊；普通文本保持语法高亮原文。复制 / 回贴（⌘C / ↵）始终保留原始 HTML / RTF / 文本格式，⇧↵ 走纯文本。
+/// 底部离线工具胶囊行：按内容推荐的格式化动作（`ContentFormatter`，最多 4 个）与检测到 `{{变量}}` 时的「填变量」；
+/// 格式化结果只在卡片内显示、不自动写剪贴板，「存为新条」走采集写入路径置顶，原条目绝不覆盖。
 struct CompanionPreviewTextCard: View {
     let clip: ClipItem
+    @EnvironmentObject private var model: AppModel
     @Environment(\.colorScheme) private var colorScheme
     /// 为 true 时显示原始 HTML 源码；切条后复位为渲染态。
     @State private var showsSource = false
     /// 渲染缓存：仅在源码 / 深浅外观变化时重算，避免 body 每次重渲染都重新解析 HTML。
     @State private var rendered: AttributedString?
+    /// 最近一次离线格式化结果；非 nil 时在卡片顶部显示结果状态条，切条即清除。
+    @State private var formatOutcome: CardFormatOutcome?
+    /// 「填变量」popover 开关（承载 `TemplateVarFillView`）。
+    @State private var fillsVariables = false
 
     private var isCodeKind: Bool { clip.kind == "CODE" || clip.kind == "JSON" }
 
@@ -39,18 +46,35 @@ struct CompanionPreviewTextCard: View {
                     if htmlSource != nil { modeSwitch }
                 }
             }
+            if let formatOutcome { outcomeBar(formatOutcome) }
             bodyText
+            toolRow
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: DesignTokens.rCard, style: .continuous).fill(CFColor.well))
-        .onChange(of: clip.id) { _, _ in showsSource = false }
+        .onChange(of: clip.id) { _, _ in
+            showsSource = false
+            formatOutcome = nil
+        }
         .task(id: "\(colorScheme == .dark)|\(htmlSource ?? "")") {
             guard let htmlSource else {
                 rendered = nil
                 return
             }
             rendered = HTMLPreviewRenderer.renderSafe(html: htmlSource, isDark: colorScheme == .dark)
+        }
+        .popover(isPresented: $fillsVariables) {
+            TemplateVarFillView(
+                templateText: workingText,
+                onConfirm: { filled in
+                    fillsVariables = false
+                    _ = model.copyToPasteboardMarked(filled)
+                    model.showToast("已填充并复制")
+                },
+                onCancel: { fillsVariables = false }
+            )
+            .id(workingText)
         }
     }
 
@@ -89,17 +113,108 @@ struct CompanionPreviewTextCard: View {
         .help("切换 HTML 渲染 / 原始源码（复制与回贴始终保留原格式）")
     }
 
-    private func modeChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+    /// 分段 / 工具胶囊共用：激活为抬升态；`inactiveFill` 为未激活底色（分段胶囊在容器内透明，独立工具胶囊用 `wellStrong`）。
+    private func modeChip(
+        _ title: String, active: Bool, inactiveFill: Color = Color.clear, action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.cfSans(10.5, active ? .semibold : .medium))
                 .foregroundStyle(active ? CFColor.ink : CFColor.ink2)
+                .lineLimit(1)
+                .fixedSize()
                 .padding(.horizontal, 9)
                 .frame(height: 20)
-                .background(Capsule(style: .continuous).fill(active ? CFColor.elevated : Color.clear))
+                .background(Capsule(style: .continuous).fill(active ? CFColor.elevated : inactiveFill))
                 .shadow(color: active ? CFColor.shadowSoft : .clear, radius: 3, x: 0, y: 1)
         }
         .buttonStyle(NoChromeButtonStyle())
+    }
+
+    // MARK: - 离线工具（格式化 / 填变量）
+
+    /// 参与离线工具的文本：与「原文」态一致（HTML 条目取 HTML 源码，其余取正文）。
+    private var workingText: String { htmlSource ?? clip.content }
+
+    /// 离线工具胶囊行：最多 4 个推荐格式化动作 + 检测到 `{{变量}}` 时的「填变量」；点击动作立即离线执行并显示结果状态条。
+    private var toolRow: some View {
+        HStack(spacing: 6) {
+            ForEach(Array(ContentFormatter.suggestedActions(for: workingText).prefix(4))) { action in
+                modeChip(action.shortTitle, active: formatOutcome?.action == action, inactiveFill: CFColor.wellStrong) {
+                    formatOutcome = CardFormatOutcome(action: action, result: ContentFormatter.run(action, on: workingText))
+                }
+            }
+            if !TemplateVariables.extract(from: workingText).isEmpty {
+                modeChip("填变量", active: false, inactiveFill: CFColor.wellStrong) { fillsVariables = true }
+                    .help("检测到 {{变量}} 占位符：填写后复制")
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// 结果状态条：绿 = 成功；红 = JSON 语法错误（精确到第 X 行第 Y 列）；琥珀 = 其它失败。
+    /// 仅合法且有变更时提供「复制结果」（写剪贴板并标记自写）/「存为新条」（原条目绝不覆盖）；✕ 收起回到原预览。
+    private func outcomeBar(_ outcome: CardFormatOutcome) -> some View {
+        let result = outcome.result
+        let changed = result.isValid && result.output != workingText
+        let syntaxError = !result.isValid && result.errorLine != nil
+        let tint: Color = result.isValid ? CFColor.green : (syntaxError ? CFColor.red : CFColor.amber)
+        let soft: Color = result.isValid ? CFColor.greenSoft : (syntaxError ? CFColor.redSoft : CFColor.amberSoft)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Circle().fill(tint).frame(width: 6, height: 6)
+                Text(result.summary)
+                    .font(.cfMono(10.5))
+                    .foregroundStyle(result.isValid ? CFColor.ink2 : tint)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button { formatOutcome = nil } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(CFColor.ink3)
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(NoChromeButtonStyle())
+                .help("收起结果，回到原预览")
+            }
+            if changed {
+                HStack(spacing: 6) {
+                    Spacer(minLength: 0)
+                    CFButton("复制结果", kind: .ghost, height: 22) {
+                        _ = model.copyToPasteboardMarked(result.output)
+                        model.showToast("已复制结果")
+                    }
+                    CFButton("存为新条", kind: .ghost, height: 22) {
+                        model.saveAsNewClip(result.output, source: clip)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(soft))
+    }
+}
+
+/// 卡片内一次离线格式化的执行结果（动作 + 结果），用于状态条展示与胶囊激活态。
+private struct CardFormatOutcome: Equatable {
+    let action: FormatAction
+    let result: FormatResult
+}
+
+/// 胶囊短文案（完整名称见 `FormatAction.title`），保证一行最多 5 枚胶囊不换行。
+private extension FormatAction {
+    var shortTitle: String {
+        switch self {
+        case .jsonPretty: return "格式化 JSON"
+        case .jsonMinify: return "压缩"
+        case .jsonValidate: return "校验"
+        case .xmlPretty: return "缩进"
+        case .urlEncode: return "URL 编码"
+        case .urlDecode: return "URL 解码"
+        case .unicodeUnescape: return "反转义"
+        }
     }
 }
 

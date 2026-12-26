@@ -86,9 +86,13 @@ extension PanelManager {
     }
 
     /// 原格式回贴：文件（真文件 + 路径文本）/ 图片（真实位图）/ HTML / RTF 按原类型写入剪贴板；
-    /// `plainText=true` 仅写纯文本（文件条目即换行分隔的绝对路径）。写入后立即 `markSelfWrite`，防止自身回贴被再次采集。
+    /// `plainText=true` 仅写纯文本（文件条目即换行分隔的绝对路径）；回贴目标应用命中「纯文本」规则时同样只写纯文本。
+    /// 写入后立即 `markSelfWrite`，防止自身回贴被再次采集。
     func pasteClipBack(_ clip: ClipItem, plainText: Bool) {
-        let form: ClipWriteForm = plainText ? .plainText : .original
+        // 显式 ⇧↵ 纯文本优先；否则按回贴目标应用规则判定（仅在回贴时读一次规则，不轮询）。
+        let forcePlain = plainText
+            || AppRuleMatcher.shouldForcePlainTextPaste(bundleID: pasteBackTarget?.bundleIdentifier, rules: AppRulesStore.shared.load())
+        let form: ClipWriteForm = forcePlain ? .plainText : .original
         let wrote = model.dispatcher.writeClip(clip, as: form)
         clipboardWatcherMarkSelfWrite()
         guard wrote else {

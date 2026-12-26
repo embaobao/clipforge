@@ -66,7 +66,11 @@ struct SettingsCenterView: View {
         case .permissions:
             SettingsPermissionsSection()
         case .privacy:
-            SettingsPrivacySection()
+            // 「按应用规则」紧跟应用黑名单：不采集 / 纯文本回贴 / 禁热键按 bundleID 生效，与内置黑名单取并集。
+            VStack(spacing: 15) {
+                SettingsPrivacySection()
+                SettingsAppRulesSection()
+            }
         case .storage:
             SettingsStorageSection()
         case .appearance:

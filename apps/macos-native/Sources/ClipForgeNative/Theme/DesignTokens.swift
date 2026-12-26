@@ -3,8 +3,8 @@ import AppKit
 
 /// 设计 Token：1:1 映射 docs/prototypes/clipforge-native-final.html 的浅色（默认）/深色两套视觉参数。
 enum DesignTokens {
-    // 圆角：全部使用 .continuous
-    static let rWindow: CGFloat = 20
+    // 圆角：全部使用 .continuous；rWindow 22 与悬浮动作条 46pt 胶囊的 23pt 圆角同心呼应
+    static let rWindow: CGFloat = 22
     static let rCard: CGFloat = 14
     static let rRow: CGFloat = 11
     static let rPill: CGFloat = 999
@@ -96,6 +96,8 @@ enum CFColor {
     static let shadowWinNear = dyn(rgba(15, 23, 42, 0.045), rgba(0, 0, 0, 0.25))
     static let shadowSoft = dyn(rgba(15, 23, 42, 0.05), rgba(0, 0, 0, 0.30))
     static let shadowKey = dyn(rgba(15, 23, 42, 0.10), rgba(0, 0, 0, 0.40))
+    /// 悬浮动作条胶囊 / 圆钮的轻盈投影：浅色 0.08、深色 0.56（配合 radius 8 / y 3；动作条窗口本身不带系统阴影）。
+    static let shadowFloating = dyn(rgba(15, 23, 42, 0.08), rgba(0, 0, 0, 0.56))
     static let keyHighlight = dyn(rgba(255, 255, 255, 0.90), rgba(255, 255, 255, 0.08))
     static let topHighlight = dyn(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.09))
 

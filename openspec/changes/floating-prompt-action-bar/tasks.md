@@ -15,3 +15,9 @@
 - [x] 补充单元测试：`SpotlightActionBarTests` 12/12 通过（上/下翻转定位、`⌥1`/`⌥2` 置顶与智能槽位、上下文感知 Agent 提示词拼装及占位符保护）
 - [x] 验收门禁：`swift build && swift test`（144/144）&& `swift build -c release`、`bundle-app.sh --install`、`codesign --verify --deep --strict`、全文件 `≤ 500` 行、0 Swift warnings、重启 `/Applications/ClipForge.app`（PID `42928`）实测 `vmmap` `54.9 MB` 与老库零修改
 - [x] 同步勾选本清单并推送 `origin/feat/macos-native-v2`
+
+## 实机截图反馈修复（2026-12-27）
+- [x] 修复悬浮条与主面板粘贴重叠：改传最终 `anchorFrame` + `isEntering` 0.18s 防打断锁 + `gap = 12` + `outset = 10` + 取消整窗 `masksToBounds` 裁切 + 胶囊与 4 颗圆钮各自独立柔和 Liquid Glass 阴影
+- [x] 修复第 1 条按 `↑` 跳走失踪：首条稳停并滚回可见区（末页末条同理），`PagingAndShortcutTests` 新增回归测试（全量 `151/151`）
+- [x] 移除主面板顶部 `Todo` 分组 Tab（仅隐藏不删历史数据），数字键分组同步改为 `filterIDs`
+- [x] 苹果同心圆角与丝滑动画打磨：`rWindow` 升至 `22pt`、分隔 `+` 与 `?`/`⚙`、选中态 `easeSnappy` 过渡

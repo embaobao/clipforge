@@ -16,7 +16,7 @@ struct ClipboardCapture: Equatable, Sendable {
 }
 
 /// 系统剪贴板轻轮询监听：每 0.12s 比较 `changeCount`，支持隐私拦截、指纹防自采、
-/// 唤醒重同步与图片 / 文件 / 富文本采集。
+/// 按应用规则不采集、唤醒重同步与图片 / 文件 / 富文本采集。
 final class ClipboardWatcher {
     /// 默认轮询间隔（0.12s，仅轻量比较 `changeCount`，几乎零 CPU 开销）。
     static let defaultPollInterval: TimeInterval = 0.12
@@ -29,6 +29,8 @@ final class ClipboardWatcher {
         let app = NSWorkspace.shared.frontmostApplication
         return (app?.bundleIdentifier, app?.localizedName)
     }
+    /// 应用规则提供者：默认读 `AppRulesStore.shared`；只在 `changeCount` 变化真正采集时读一次，不做高频轮询。单测可注入。
+    var appRulesProvider: () -> [AppRule] = { AppRulesStore.shared.load() }
 
     private let pasteboard: NSPasteboard
     private let interval: TimeInterval
@@ -136,6 +138,8 @@ final class ClipboardWatcher {
         if ClipboardPrivacy.isExcluded(bundleID: app.bundleID, appName: app.appName, settings: settings) {
             return nil
         }
+        // 按应用规则「不采集」：与内置密码管理器黑名单取并集，命中即跳过不入库。
+        if AppRuleMatcher.shouldIgnoreCapture(bundleID: app.bundleID, rules: appRulesProvider()) { return nil }
         let appName = app.appName ?? ""
         // 文件 URL 必须最先判定：Finder 复制会同时带 fileURL 与短文件名文本，否则会被误存成普通文本。
         let fileURLs = settings.captureFiles ? Self.fileURLs(from: pasteboard) : []

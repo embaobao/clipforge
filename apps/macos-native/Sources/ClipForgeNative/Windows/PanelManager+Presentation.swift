@@ -61,7 +61,7 @@ extension PanelManager {
         }
     }
 
-    /// 超顺滑可打断入场：alpha 0→1 + 起始 y-10 → 目标 y，0.15s 贝塞尔；reduceMotion 直接直出。
+    /// 超顺滑可打断入场：alpha 0→1 + 起始 y-8 → 目标 y，0.15s 贝塞尔（与动作条 y-6 → y 同向同步入场）；reduceMotion 直接直出。
     func presentMainPanel(_ main: FloatingPanel, target: NSRect) {
         mainHideGeneration += 1
         if reduceMotionEnabled {
@@ -81,7 +81,7 @@ extension PanelManager {
             return
         }
         var start = target
-        start.origin.y -= 10
+        start.origin.y -= 8
         main.alphaValue = 0
         main.setFrame(start, display: false)
         main.makeKeyAndOrderFront(nil)

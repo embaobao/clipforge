@@ -58,11 +58,10 @@ extension AppModel {
         return filteredClips[index]
     }
 
-    /// ⌃1–⌃9 / ⌥1–⌥9 分组直达映射：1=全部、2=收藏、3+ = 用户分组。
+    /// ⌃1–⌃9 / ⌥1–⌥9 分组直达映射：1=全部、2=收藏、3+ = 筛选条可见的用户分组（与顶部 Tab 一致，隐藏分组不可达）。
     func groupIDForShortcutNumber(_ number: Int) -> String? {
-        guard (1...9).contains(number) else { return nil }
-        let ids = ["all", "fav"] + groups.prefix(7).map(\.id)
-        guard number <= ids.count else { return nil }
+        let ids = filterIDs
+        guard (1...9).contains(number), number <= ids.count else { return nil }
         return ids[number - 1]
     }
 

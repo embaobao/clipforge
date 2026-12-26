@@ -313,10 +313,10 @@ final class InMemoryCoreStore: ObservableObject, ClipForgeCoreProviding {
 
     // MARK: - 种子数据（1:1 复刻 clipforge-native-final.html）
 
+    /// 「Todo」默认分组已下线（用户要求单独维护）：不再种子化；历史库里残留的 todo 分组由 `visibleGroups` 过滤隐藏。
     static let seedGroups: [ClipGroup] = [
         ClipGroup(id: "work", name: "工作", rule: "来源 Cursor / Slack / Mail"),
-        ClipGroup(id: "prompt", name: "提示词", rule: "含 {{变量}} 或指令句式"),
-        ClipGroup(id: "todo", name: "Todo", rule: "含行动项或 - [ ]")
+        ClipGroup(id: "prompt", name: "提示词", rule: "含 {{变量}} 或指令句式")
     ]
 
     static let seedClips: [ClipItem] = [

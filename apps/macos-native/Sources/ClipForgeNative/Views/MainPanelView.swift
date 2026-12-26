@@ -97,6 +97,11 @@ struct MainPanelView: View {
             } else {
                 AddGroupCircleButton { model.isCreatingGroup = true }
             }
+            // 细分隔 + 呼吸间距：左侧「分组」区（分段条 + 新建）与右侧「系统」区（速查 / 设置）各归其位，更有秩序。
+            Rectangle()
+                .fill(CFColor.hairline)
+                .frame(width: 1, height: 14)
+                .padding(.horizontal, 4)
             IconChromeButton(systemName: "questionmark.circle", help: "快捷键速查 ⌘/", size: 28) {
                 model.overlayHostOnCompanion = false
                 model.showGroupPicker = false
@@ -184,12 +189,10 @@ struct MainPanelView: View {
                         }
                         .onChange(of: model.selectedClipID) { _, newValue in
                             guard let newValue else { return }
-                            if newValue == model.filteredClips.first?.id {
-                                proxy.scrollTo(newValue, anchor: .top)
-                            } else {
-                                withAnimation(reduceMotion ? nil : DesignTokens.easeFast) {
-                                    proxy.scrollTo(newValue)
-                                }
+                            // 始终带轻柔动画滚到选中行：首条置顶（紧贴筛选条下方、不被遮挡），其余最小滚动到可见，任何时候都一眼看清选中了哪一条。
+                            let anchor: UnitPoint? = newValue == model.filteredClips.first?.id ? .top : nil
+                            withAnimation(reduceMotion ? nil : DesignTokens.easeFast) {
+                                proxy.scrollTo(newValue, anchor: anchor)
                             }
                         }
                         .onChange(of: model.currentPage) { _, _ in

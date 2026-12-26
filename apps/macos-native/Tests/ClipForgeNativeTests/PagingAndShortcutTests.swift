@@ -147,6 +147,23 @@ final class PagingAndShortcutTests: XCTestCase {
         XCTAssertEqual(model.clipForShortcutNumber("1")?.id, "c01")
     }
 
+    /// 首条按 ↑ / 末页末条按 ↓ 稳稳停住，不再隐身回绕到另一端（中间页仍正常翻页衔接，见上方两例）。
+    func testMoveSelectionStaysAtFirstAndLastRowWithoutWrapping() {
+        let clips = (1...25).map { makeClip(String(format: "c%02d", $0)) }
+        let model = AppModel(core: InMemoryCoreStore(clips: clips, groups: []))
+        model.selectClip("c01", openCompanion: false)
+
+        model.moveSelection(-1)
+        XCTAssertEqual(model.currentPage, 0)
+        XCTAssertEqual(model.selectedClipID, "c01")
+
+        model.goToPage(1)
+        model.selectClip("c25", openCompanion: false)
+        model.moveSelection(1)
+        XCTAssertEqual(model.currentPage, 1)
+        XCTAssertEqual(model.selectedClipID, "c25")
+    }
+
     // MARK: - searchGeneration 与全局搜索不清空分组
 
     func testSearchGenerationAndGlobalSearchKeepsGroupFilter() {

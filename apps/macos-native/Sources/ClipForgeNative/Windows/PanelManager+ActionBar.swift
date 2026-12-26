@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// 悬浮动作条接线（提案 floating-prompt-action-bar）：独立玻璃条紧贴 MainPanel 正上方 8pt，跟随显隐 / 移动 / 尺寸 / 主题；
+/// 悬浮动作条接线（提案 floating-prompt-action-bar）：独立玻璃条紧贴 MainPanel 正上方 12pt，跟随显隐 / 移动 / 尺寸 / 主题；
 /// 搜索输入上移到胶囊（唤起后直接打字即筛选），⌥1–⌥4 与圆钮共用 `AppModel.triggerSpotlightSlot` 一套路由。
 /// 承载窗口已比可见内容四周外扩 `FloatingBarStyle.outset`，这里不再叠加任何偏移。
 extension PanelManager {
@@ -30,23 +30,20 @@ extension PanelManager {
         actionBar?.panel.alphaValue = 1
     }
 
-    /// 唤起主面板后贴边同步：先随面板一起淡入，再在入场动画（0.15s）落定时按最终 frame 校正，避免按起始帧（y-10）悬空。
-    func syncActionBarAfterEntrance() {
-        syncActionBar(animated: true)
-        guard !reduceMotionEnabled else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
-            self?.syncActionBar(animated: true)
-        }
+    /// 唤起主面板后贴边同步：以主面板的最终 `target` frame 定位（绝不读入场动画中的瞬态 frame），
+    /// 动作条与主面板同向轻滑淡入、同步入场，绝不互相压叠。
+    func syncActionBarAfterEntrance(anchorFrame: NSRect) {
+        syncActionBar(animated: true, anchorFrame: anchorFrame)
     }
 
-    /// 把动作条贴到主面板正上方（顶部放不下自动翻到下方）；主面板不可见时收起。
-    func syncActionBar(animated: Bool) {
+    /// 把动作条贴到主面板正上方（顶部放不下自动翻到下方）；主面板不可见时收起。`anchorFrame` 为主面板最终 frame，缺省读当前 frame。
+    func syncActionBar(animated: Bool, anchorFrame: NSRect? = nil) {
         guard let controller = actionBar else { return }
         guard let main = mainPanel, main.isVisible else {
             controller.hide()
             return
         }
-        controller.sync(with: main, visible: true, animated: animated)
+        controller.sync(with: main, anchorFrame: anchorFrame, visible: true, animated: animated)
     }
 
     /// 主面板（或动作条自身）为 key 却没有文本焦点时直接打字：字符先落入搜索词，再把键盘焦点交给悬浮胶囊

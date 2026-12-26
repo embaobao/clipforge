@@ -103,7 +103,8 @@ struct ClipRowView: View {
             NSItemProvider(object: "clip:\(clip.id)" as NSString)
         }
         .animation(reduceMotion ? nil : DesignTokens.easeFast, value: isHovered)
-        .animation(reduceMotion ? nil : DesignTokens.easeFast, value: isActive)
+        // 选中态高亮轻量顺滑过渡（reduceMotion 时直出），避免生硬闪烁。
+        .animation(reduceMotion ? nil : DesignTokens.easeSnappy, value: isActive)
         .animation(reduceMotion ? nil : DesignTokens.easeFast, value: isMultiSelected)
     }
 

@@ -1,15 +1,16 @@
 import Foundation
 import SwiftUI
 
-/// 悬浮动作条几何常量（pt）：胶囊搜索栏高 = 圆形按钮直径 = 46，与 MainPanel 贴边间距 8。
+/// 悬浮动作条几何常量（pt）：胶囊搜索栏高 = 圆形按钮直径 = 46，与 MainPanel 贴边间距 12。
 enum FloatingBarStyle {
     static let height: CGFloat = 46
     static let circleSize: CGFloat = 46
-    static let gap: CGFloat = 8
+    /// 可见内容与主面板顶边的间距：清晰的呼吸间距，不与主面板投影压叠。
+    static let gap: CGFloat = 12
     /// 胶囊搜索栏与按钮组、按钮彼此之间的水平间距。
     static let spacing: CGFloat = 8
-    /// 透明外扩边距：承载窗口比可见内容四周各大 3pt，hover 缩放与呼吸环不会被窗口边界裁切。
-    static let outset: CGFloat = 3
+    /// 透明外扩边距：承载窗口比可见内容四周各大 10pt，给胶囊与每颗圆钮各自的柔和投影（radius 8 / y 3）与 hover 缩放留足绘制空间，绝不裁切。
+    static let outset: CGFloat = 10
 }
 
 /// macOS 聚焦搜索（Spotlight）风格的悬浮动作条：左侧 46pt 液态毛玻璃搜索胶囊，右侧 4 颗 46×46 圆形玻璃动作钮。
@@ -100,6 +101,13 @@ struct FloatingActionBarView: View {
             }
         }
         .clipShape(Capsule(style: .continuous))
+        // 轻盈投影画在裁切之外、玻璃之后：窗口不带系统阴影，由胶囊自己投射（深色模式自适应）。
+        .background {
+            Capsule(style: .continuous)
+                .fill(CFColor.shadowFloating)
+                .blur(radius: 8)
+                .offset(y: 3)
+        }
         .overlay {
             Capsule(style: .continuous)
                 .strokeBorder(
@@ -161,6 +169,13 @@ private struct SpotlightCircleButton: View {
             }
         }
         .clipShape(Circle())
+        // 每颗圆钮各自投射轻盈投影：5 个玻璃物彼此透气、独立悬浮。
+        .background {
+            Circle()
+                .fill(CFColor.shadowFloating)
+                .blur(radius: 8)
+                .offset(y: 3)
+        }
         .overlay {
             Circle().strokeBorder(
                 LinearGradient(colors: [CFColor.topHighlight, Color.clear], startPoint: .top, endPoint: .bottom),
