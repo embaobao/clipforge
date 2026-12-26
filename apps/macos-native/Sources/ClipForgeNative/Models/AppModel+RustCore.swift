@@ -188,6 +188,11 @@ extension AppModel {
         original: String,
         durationMs: UInt64? = nil
     ) {
+        // 悬浮条直达生成失败：不生成结果卡 / 回退载荷，仅清运行态并给出可重试提示。
+        if let request = spotlightRequest, spotlightRunningActionID != nil {
+            failSpotlightRun(request, message: message)
+            return
+        }
         let fallback = try? RustCoreClient.shared.buildDispatch(
             target: "codex_cli",
             content: original,

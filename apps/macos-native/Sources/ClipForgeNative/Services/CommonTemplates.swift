@@ -8,6 +8,8 @@ struct CommonTemplate: Identifiable, Equatable, Sendable {
     let presetKind: PromptPresetKind
     let systemPrompt: String
     let supportsCustomInstruction: Bool
+    /// 旧版内置提示词原文：配置里仍是这段原文时由 `ensureCommonTemplates` 自动升级为新版（用户改过则保留）。
+    var legacySystemPrompt: String? = nil
 
     /// 转成统一预设模型，写入 `app-config.json` 的自定义模板并同步到派发条。
     var preset: PromptPresetModel {
@@ -18,21 +20,33 @@ struct CommonTemplate: Identifiable, Equatable, Sendable {
     }
 }
 
-/// 开箱即用的五个常用模板：润色改写 / 精简总结 / 翻译成中文 / 提炼待办 / 代码解释。
+/// 开箱即用的常用模板：前两位是悬浮条 ⌥1 / ⌥2 置顶高频模板（总结提炼 / 优化 Agent 提示词，提示词与
+/// `SpotlightPromptTemplates` 同一事实源），其后为润色改写 / 翻译成中文 / 提炼待办 / 代码解释。
 enum CommonTemplates {
+    /// 置顶模板数量：`all` 前两位固定对应悬浮条 ⌥1 / ⌥2。
+    static let pinnedCount = 2
+
     static let all: [CommonTemplate] = [
+        CommonTemplate(
+            id: SpotlightPromptTemplates.summarizeTemplateID, title: "总结提炼",
+            subtitle: "提炼核心结论、关键要点、约束风险、待办与缺失信息",
+            presetKind: .transform,
+            systemPrompt: SpotlightPromptTemplates.summarizeSystemPrompt,
+            supportsCustomInstruction: true,
+            legacySystemPrompt: "你是信息整理助手。把用户给出的内容精简为要点，保留关键事实、数字与结论，去掉重复和空话。只输出精简后的结果，不要解释。"
+        ),
+        CommonTemplate(
+            id: SpotlightPromptTemplates.agentPromptTemplateID, title: "优化 Agent 提示词",
+            subtitle: "把口语描述、草稿或报错整理成可直接贴给编码 Agent 施工的结构化提示词",
+            presetKind: .optimize,
+            systemPrompt: SpotlightPromptTemplates.agentPromptSystemPrompt,
+            supportsCustomInstruction: true
+        ),
         CommonTemplate(
             id: "cf_polish", title: "润色改写",
             subtitle: "让表达更自然、专业，保留原意与关键信息",
             presetKind: .transform,
             systemPrompt: "你是中文写作编辑。在不改变原意的前提下润色用户给出的内容：修正语病、让表达更自然简洁，保留全部事实、数字、专有名词与 {{变量}} 占位符。只输出改写后的完整内容，不要解释。",
-            supportsCustomInstruction: true
-        ),
-        CommonTemplate(
-            id: "cf_summarize", title: "精简总结",
-            subtitle: "去掉空话，提炼核心要点与结论",
-            presetKind: .transform,
-            systemPrompt: "你是信息整理助手。把用户给出的内容精简为要点，保留关键事实、数字与结论，去掉重复和空话。只输出精简后的结果，不要解释。",
             supportsCustomInstruction: true
         ),
         CommonTemplate(
@@ -61,5 +75,14 @@ enum CommonTemplates {
     /// 按 id 查找常用模板。
     static func template(id: String) -> CommonTemplate? {
         all.first(where: { $0.id == id })
+    }
+
+    /// 悬浮条直达快捷键：⌥1 总结提炼 / ⌥2 优化 Agent 提示词；其余模板返回 nil。
+    static func spotlightShortcut(for id: String) -> String? {
+        switch id {
+        case SpotlightPromptTemplates.summarizeTemplateID: return "⌥1"
+        case SpotlightPromptTemplates.agentPromptTemplateID: return "⌥2"
+        default: return nil
+        }
     }
 }

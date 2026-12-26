@@ -159,6 +159,11 @@ extension AppModel {
         fallback: String? = nil
     ) {
         let validation = validateCurrentOutput(text, original: original)
+        // 悬浮条直达生成：不走结果卡 / 回填确认，交由 SpotlightBar 收尾（校验通过即置顶，否则仅提示可重试）。
+        if let request = spotlightRequest, spotlightRunningActionID != nil {
+            completeSpotlightRun(request, text: text, validation: validation, failed: failed)
+            return
+        }
         editingResult = false
         editingResultDraft = text
         dispatchResult = DispatchResult(head: head, body: text, fallbackPayload: fallback)

@@ -2,11 +2,11 @@ import SwiftUI
 import Foundation
 import AppKit
 
-/// 主面板（468×560）：搜索槽 + 用户分组筛选条 + 54pt 双行列表（LazyVStack）+ 极简翻页底栏。
+/// 主面板（468×560）：分组筛选条（含设置 / 速查入口）+ 感知条 + 54pt 双行列表（LazyVStack）+ 极简翻页底栏。
+/// 搜索输入与 ⌥1–⌥4 动作钮已上移到紧贴面板上方的悬浮动作条（见 FloatingActionBarView），列表独占全部垂直空间。
 struct MainPanelView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var searchFocused: Bool
     @State private var wheelPageTask: DispatchWorkItem?
     @State private var isAtBottom = false
 
@@ -16,9 +16,7 @@ struct MainPanelView: View {
             VStack(spacing: 0) {
                 WindowDragHandle()
                     .frame(height: 12)
-                searchArea
                 filterBar
-                SmartActionStrip()
                 senseBar
                 clipList(items)
                 multiSelectBar
@@ -50,68 +48,10 @@ struct MainPanelView: View {
         }
         .animation(reduceMotion ? nil : DesignTokens.ease, value: model.showShortcutHelp)
         .animation(reduceMotion ? nil : DesignTokens.ease, value: model.showGroupPicker)
-        .onAppear {
-            DispatchQueue.main.async { searchFocused = true }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .cfFocusSearchRequest)) { note in
-            let selectAll = note.userInfo?[FocusSearchRequest.selectAllKey] as? Bool ?? false
-            searchFocused = false
-            DispatchQueue.main.async {
-                searchFocused = true
-                guard selectAll else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
-                    (NSApp.keyWindow?.firstResponder as? NSTextView)?.selectAll(nil)
-                }
-            }
-        }
         .onDisappear { wheelPageTask?.cancel() }
     }
 
-    // MARK: - 搜索槽（放大镜 + 搜索框 + 设置 / 速查）
-
-    private var searchArea: some View {
-        HStack(spacing: 7) {
-            HStack(spacing: 9) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(CFColor.ink3)
-                TextField(
-                    "",
-                    text: $model.query,
-                    prompt: Text("搜索全部剪贴板，或输入 #标签 / #代码 / #图片…").foregroundColor(CFColor.ink3)
-                )
-                .textFieldStyle(.plain)
-                .font(.cfSans(13.5, .regular))
-                .tracking(-0.13)
-                .foregroundStyle(CFColor.ink)
-                .focused($searchFocused)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: DesignTokens.searchHeight)
-            .background {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(searchFocused ? CFColor.elevated : CFColor.well)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(searchFocused ? CFColor.blue.opacity(0.28) : CFColor.hairline, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-
-            IconChromeButton(systemName: "gearshape", help: "设置 ⌘,") {
-                NotificationCenter.default.post(name: .cfOpenSettings, object: nil)
-            }
-            IconChromeButton(systemName: "questionmark.circle", help: "快捷键速查 ⌘/") {
-                model.overlayHostOnCompanion = false
-                model.showGroupPicker = false
-                model.showShortcutHelp.toggle()
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 8)
-    }
-
-    // MARK: - 用户分组筛选条（全部 · 收藏 + 用户自定义分组；#标签 走搜索框高级筛选）
+    // MARK: - 分组 / 筛选条（全部 · 收藏 + 用户自定义分组；#标签 走悬浮胶囊高级筛选）+ 设置 / 速查入口
 
     private var filterItems: [SegmentItem] {
         let active = model.groupFilter
@@ -156,6 +96,14 @@ struct MainPanelView: View {
                 )
             } else {
                 AddGroupCircleButton { model.isCreatingGroup = true }
+            }
+            IconChromeButton(systemName: "questionmark.circle", help: "快捷键速查 ⌘/", size: 28) {
+                model.overlayHostOnCompanion = false
+                model.showGroupPicker = false
+                model.showShortcutHelp.toggle()
+            }
+            IconChromeButton(systemName: "gearshape", help: "设置 ⌘,", size: 28) {
+                NotificationCenter.default.post(name: .cfOpenSettings, object: nil)
             }
         }
         .padding(.horizontal, 14)
@@ -296,7 +244,7 @@ struct MainPanelView: View {
     }
 
     /// 行点击：⌘Click 切换多选、⇧Click 从锚点扩展区间（均不误开详情）；普通点击零延迟退出多选、选中并直接展开 / 更新右侧详情预览
-    /// （首次展开落到预览态）；点击若意外夺走搜索框焦点则立即还给搜索框，保证点完即可直接键入筛选 / ↵ 回贴 / Space 收起。
+    /// （首次展开落到预览态）；点击会把 key 交还主面板，故随后请求把键盘焦点归还悬浮搜索胶囊，保证点完即可直接键入筛选 / ↵ 回贴 / Space 收起。
     private func handleRowTap(_ clip: ClipItem) {
         let flags = NSEvent.modifierFlags
         if flags.contains(.command) {
@@ -309,7 +257,10 @@ struct MainPanelView: View {
             model.selectClip(clip.id, openCompanion: true)
             if !wasOpen { model.companionMode = .preview }
         }
-        if !searchFocused { searchFocused = true }
+        NotificationCenter.default.post(
+            name: .cfFocusSearchRequest, object: nil,
+            userInfo: [FocusSearchRequest.selectAllKey: false]
+        )
     }
 
     /// 多选操作条：仅在有选中条目时浮出，不遮挡搜索栏。
@@ -375,6 +326,8 @@ struct MainPanelView: View {
 private struct IconChromeButton: View {
     let systemName: String
     let help: String
+    /// 边长：默认与原搜索槽等高（38），筛选栏内用 28 与新建分组按钮齐平。
+    var size: CGFloat = DesignTokens.searchHeight
     let action: () -> Void
     @State private var hovering = false
 
@@ -383,9 +336,9 @@ private struct IconChromeButton: View {
             Image(systemName: systemName)
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(hovering ? CFColor.ink : CFColor.ink2)
-                .frame(width: DesignTokens.searchHeight, height: DesignTokens.searchHeight)
+                .frame(width: size, height: size)
                 .background {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
                         .fill(hovering ? CFColor.wellStrong : CFColor.well)
                 }
         }

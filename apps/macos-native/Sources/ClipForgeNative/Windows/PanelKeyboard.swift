@@ -7,7 +7,7 @@ extension PanelManager {
     func resolveFocus(for window: NSWindow) -> FocusKind {
         let textView = window.firstResponder as? NSTextView
         return KeyboardSemantics.resolveFocus(
-            windowIsMain: window === mainPanel,
+            windowIsMain: window === mainPanel || window === actionBar?.panel,
             windowIsCompanion: window === companionPanel,
             responderIsTextView: textView != nil,
             responderIsEditable: textView?.isEditable ?? false,
@@ -27,11 +27,15 @@ extension PanelManager {
     /// 本地 keyDown 总路由：所有面板快捷键在此集中分发。
     func handleKeyDown(_ event: NSEvent) -> NSEvent? {
         guard let window = event.window else { return event }
-        let isMain = window === mainPanel
+        // 悬浮动作条窗口视同主面板：胶囊输入 = 搜索框，⌥1–⌥4 / ↑↓ / ↵ / Esc 与主列表共用同一路由。
+        let isActionBar = window === actionBar?.panel
+        let isMain = window === mainPanel || isActionBar
         let isCompanion = window === companionPanel
         let isNotes = window === notesWindow
         let isSettings = window === settingsWindow
         guard isMain || isCompanion || isNotes || isSettings else { return event }
+        // 悬浮胶囊内输入法组词中：全部按键交还输入法（候选翻页 / 选词 / 回车确认不触发任何快捷键）。
+        if isActionBar, (window.firstResponder as? NSTextView)?.hasMarkedText() == true { return event }
 
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let command = mods.contains(.command)
@@ -138,7 +142,7 @@ extension PanelManager {
         case .continueRouting: break
         }
 
-        // ⌥1–⌥4：触发顶部内容感知智能按钮（文本编辑态由 helper 自动让位）。
+        // ⌥1–⌥4：触发悬浮动作条第 1–4 颗槽位（文本编辑态由 helper 自动让位）。
         if handleSmartActionShortcut(
             keyCode: keyCode, command: command, shift: shift,
             option: option, control: control, focus: focus
@@ -146,11 +150,13 @@ extension PanelManager {
             return nil
         }
 
-        // ⌘R：Companion 优化态「撤回重来」，保留当前版本并重新生成。
-        if command && !shift && !option && !control && key == "r",
-           model.companionOpen && model.companionMode == .dispatch, !model.editingResult {
-            model.regenerateDispatch()
-            return nil
+        // ⌘R：Companion 优化态「撤回重来」保留当前版本重新生成；主列表 / 悬浮胶囊内则对当前条目重跑上一次 ⌥1 / ⌥2。
+        if command && !shift && !option && !control && key == "r", !model.editingResult {
+            if model.companionOpen && model.companionMode == .dispatch {
+                model.regenerateDispatch()
+                return nil
+            }
+            if model.retryLastSpotlightSlot() { return nil }
         }
 
         // ⌘W：逐级收起（行内 Diff → 行内编辑 → 随记编辑 → Companion → 主面板）
@@ -425,8 +431,11 @@ extension PanelManager {
             }
         }
 
+        // 主面板 / 动作条为 key 却没有文本焦点（点了空白 / 筛选条 / 圆钮）时直接打字：先落字再把焦点交给悬浮胶囊。
+        if forwardTypedKeyToSearch(event) { return nil }
+
         // ↵ / ⇧↵：Main 搜索 / 列表态回贴当前条（⇧ 为纯文本）；详情预览态见 PanelKeyboard+Companion.swift
-        if keyCode == 36 && !command && !option && !control, window === mainPanel {
+        if keyCode == 36 && !command && !option && !control, isMain {
             pasteCurrentClipAndHide(plainText: shift)
             return nil
         }

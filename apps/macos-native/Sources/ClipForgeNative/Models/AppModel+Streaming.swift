@@ -205,6 +205,7 @@ extension AppModel {
                 outputValidation = nil
                 autoCopyStatus = "已拦截自动复制：已取消，未收到输出"
                 bump()
+                spotlightRunningActionID = nil
                 showToast("已停止 · 未收到输出")
                 return
             }
@@ -251,6 +252,12 @@ extension AppModel {
         runningAgent = nil
         dispatchPhaseText = nil
         dispatchElapsedMs = elapsed
+        // 悬浮条直达生成被停止：不写入任何部分结果，仅复位运行态并提示。
+        if spotlightRunningActionID != nil {
+            spotlightRunningActionID = nil
+            showToast("已停止生成 · 未写入剪贴板")
+            return
+        }
         if partial.isEmpty {
             editingResult = false
             dispatchResult = DispatchResult(

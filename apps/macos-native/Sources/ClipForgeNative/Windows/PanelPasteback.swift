@@ -19,10 +19,11 @@ enum PasteBackPlan: Equatable, Sendable {
 }
 
 extension PanelManager {
-    /// 在激活自身前记录外部前台应用，用于粘贴后回贴；自身进程绝不覆盖 `previousApp`。
+    /// 在激活自身前记录外部前台应用，用于粘贴后回贴与 ⌥2「来源应用」上下文；自身进程绝不覆盖 `previousApp`。
     func recordPreviousAppIfNeeded() {
         guard let front = NSWorkspace.shared.frontmostApplication, !Self.isOwnProcess(front) else { return }
         previousApp = front
+        model.spotlightSourceApp = front.localizedName
     }
 
     /// 是否为 ClipForge 自身：PID 相同，或 bundle id 相同（自身无 bundle id 时仅比较 PID，避免误判无 bundle id 的外部应用）。

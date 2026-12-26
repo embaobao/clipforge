@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// 设置页折叠项「智能快捷按钮配置」：开关顶部智能条，并按内容类别勾选最多 4 个高频按钮。
+/// 设置页折叠项「智能快捷按钮配置」：开关悬浮动作条的 ⌥3 / ⌥4 智能按钮，并按内容类别勾选可用动作
+/// （⌥1 总结提炼 / ⌥2 优化 Agent 提示词为置顶模板，固定常驻，在上方「常用模板」里微调）。
 struct SettingsSmartActionsSection: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,7 +21,7 @@ struct SettingsSmartActionsSection: View {
                             Text("智能快捷按钮配置")
                                 .font(.cfSans(12.5, .semibold))
                                 .foregroundStyle(CFColor.ink)
-                            Text("顶部内容感知快捷条 · ⌥1–⌥4")
+                            Text("悬浮条 ⌥3 / ⌥4 随内容自动匹配 · ⌥1 总结 · ⌥2 Agent 提示词常驻")
                                 .font(.cfSans(10.5))
                                 .foregroundStyle(CFColor.ink3)
                                 .lineLimit(1)
@@ -32,7 +33,7 @@ struct SettingsSmartActionsSection: View {
                         get: { model.smartActionsConfig.isEnabled },
                         set: { model.setSmartActionsEnabled($0) }
                     ))
-                    .help(model.smartActionsConfig.isEnabled ? "顶部智能快捷条已开启" : "顶部智能快捷条已关闭")
+                    .help(model.smartActionsConfig.isEnabled ? "悬浮条智能按钮已开启" : "悬浮条智能按钮已关闭（仅保留 ⌥1 / ⌥2）")
                 }
                 .padding(.vertical, 10)
 
@@ -40,7 +41,7 @@ struct SettingsSmartActionsSection: View {
                     RowDivider()
                     VStack(alignment: .leading, spacing: 11) {
                         HStack(spacing: 8) {
-                            Text("每类最多 4 个按钮，顺序对应 ⌥1–⌥4；脱敏与标签 / 分组均实时生效。")
+                            Text("悬浮条 ⌥3 / ⌥4 随内容类型自动匹配；在这里取消勾选的动作不会再执行。")
                                 .font(.cfSans(10.5))
                                 .foregroundStyle(CFColor.ink3)
                             Spacer(minLength: 8)

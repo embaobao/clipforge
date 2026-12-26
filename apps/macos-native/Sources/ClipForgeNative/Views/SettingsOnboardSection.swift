@@ -24,7 +24,7 @@ struct SettingsOnboardSection: View {
             HStack(spacing: 8) {
                 SectionLabel("一键开箱常用模板")
                 Spacer(minLength: 0)
-                Text("打开开关即在「优化」面板可用；点「预览 / 编辑」可改说法")
+                Text("前两位是悬浮条 ⌥1 / ⌥2 置顶模板，点「预览 / 编辑」即可改说法")
                     .font(.cfSans(10))
                     .foregroundStyle(CFColor.ink3)
                     .lineLimit(1)
@@ -33,16 +33,31 @@ struct SettingsOnboardSection: View {
 
             PreferenceGroupCard {
                 ForEach(Array(CommonTemplates.all.enumerated()), id: \.element.id) { index, template in
-                    if index > 0 { RowDivider() }
+                    if index == CommonTemplates.pinnedCount {
+                        RowDivider()
+                        sectionCaption("更多常用模板 · 打开开关后在「优化」面板可用")
+                    } else if index > 0 {
+                        RowDivider()
+                    }
                     templateRow(template)
                 }
             }
         }
     }
 
+    /// 模板卡内的小节说明。
+    private func sectionCaption(_ text: String) -> some View {
+        Text(text)
+            .font(.cfSans(10.5))
+            .foregroundStyle(CFColor.ink3)
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+    }
+
     private func templateRow(_ template: CommonTemplate) -> some View {
         let preset = model.templatePreset(template)
         let enabled = model.isTemplateEnabled(template.id)
+        let shortcut = CommonTemplates.spotlightShortcut(for: template.id)
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
@@ -50,6 +65,10 @@ struct SettingsOnboardSection: View {
                         .font(.cfSans(12.5, .semibold))
                         .foregroundStyle(enabled ? CFColor.ink : CFColor.ink3)
                         .lineLimit(1)
+                    if let shortcut {
+                        KeyCap(shortcut)
+                        StatusPill(text: "悬浮条直达", fg: CFColor.blueInk, bg: CFColor.blueSoft)
+                    }
                     if !enabled {
                         StatusPill(text: "已停用", fg: CFColor.ink2, bg: CFColor.well)
                     }

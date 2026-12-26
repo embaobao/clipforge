@@ -47,7 +47,8 @@ struct ShortcutHelpOverlay: View {
             ShortcutHelpItem(keys: "⌘O", label: "打开链接 / 文件（默认应用）"),
             ShortcutHelpItem(keys: "⌘⇧F", label: "收藏 / 取消收藏"),
             ShortcutHelpItem(keys: "⌘G", label: "打标签 / 归组"),
-            ShortcutHelpItem(keys: "⌘⌫", label: "删除条目（跳过收藏）")
+            ShortcutHelpItem(keys: "⌘⌫", label: "删除条目（跳过收藏）"),
+            ShortcutHelpItem(keys: "⌥1–4", label: "悬浮条：总结提炼 / 优化 Agent 提示词 / 智能动作")
         ]),
         ShortcutHelpGroup(title: "详情页", items: [
             ShortcutHelpItem(keys: "1 / 2 / 3", label: "预览 · 编辑 · 优化"),

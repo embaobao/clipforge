@@ -120,6 +120,12 @@ final class AppModel: ObservableObject {
     @Published var customPresetIDs: Set<String> = []
     @Published var promptConfigWarning: String?
     @Published var runningAgent: ExternalAgent?
+    /// 悬浮动作条正在执行的槽位动作标识（`SpotlightActionSlot.actionID`）；nil 表示空闲，驱动圆钮运行态。
+    @Published var spotlightRunningActionID: String?
+    /// 最近一次悬浮条直达生成请求（运行中据此接管收尾；结束后保留供「重试」/ ⌘R 再生成）。
+    var spotlightRequest: SpotlightRunRequest?
+    /// 唤起前的前台应用名（⌥2 优化 Agent 提示词的来源应用上下文，由 PanelManager.recordPreviousAppIfNeeded 写入）。
+    var spotlightSourceApp: String?
     /// 「问 AI / 派发」面板输入与实时流式状态。
     @Published var dispatchPrompt: String = ""
     @Published var selectedPresetID: String?

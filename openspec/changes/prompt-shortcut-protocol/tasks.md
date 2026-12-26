@@ -1,0 +1,25 @@
+# Tasks: prompt-shortcut-protocol
+
+> 执行前提：等待当前并发批次（`task-1044` `content-formatter-and-vars` 与 `task-1048` `floating-prompt-action-bar` 接线）完成并统一验收推送后，再派发 `omp --model auto/glm-5.4 --thinking max` 实施。
+
+## 实施清单（按可并发包拆分）
+
+### P1 · 协议模型、变量注入与输出校验引擎
+- [ ] 新增 `Services/PromptProtocol.swift`：`PromptTemplateSpec`（身份 / 输入契约 / 输出格式与校验 / `delivery` 落点策略）、内置高频默认模板（`⌥1` 总结提炼 → `showInDetail`、`⌥2` 优化 Agent 提示词 → `insertTopAndCopy`、报错诊断 → `showInDetail`、润色/翻译 → `insertTopAndCopy`、纯本地常用片段 → `autoPaste`）
+- [ ] 实现剪贴板上下文变量注入器（复用 `TemplateVariables`）：`{{clipboard}}` / `{{clipboard:masked}}` / `{{clip.app}}` / `{{clip.kind}}` / `{{clip.url}}` / `{{date}}` / `{{time}}` / `{{activeApp}}` + 运行时变量识别
+- [ ] 实现按 `output.format` + `guards` 的输出校验适配器（非空、去寒暄、路径与 `{{变量}}` 保留校验、JSON 校验复用 `ContentFormatter`）
+- [ ] 新增单测 `Tests/ClipForgeNativeTests/PromptProtocolTests.swift`（覆盖变量注入、脱敏、默认值、格式校验、`delivery` 分流、JSON 导入导出）
+
+### P2 · Apple 快捷指令式模板维护界面
+- [ ] 新增 `Views/PromptProtocolEditorView.swift`：左栏分组列表 + 右栏三段编排卡片（输出格式与默认行为单选、适用类型勾选、悬浮条槽位固定、变量胶囊点击插入、真实剪贴板实时预览、`试跑`）
+- [ ] 挂载到设置页「AI 助手与模板」（替代零散静态表单，无脚本术语），支持从主面板下钻直达
+
+### P3 · 单一入口下钻触发 & 协议驱动执行接线
+- [ ] 在 `MainPanel` / `FloatingActionBar` 增加单一「下钻模板管理 / 更多」轻量入口（以及搜索框 `/` 前缀触发模板选择），不新增多余全局热键
+- [ ] 在 `AppModel` 按 `spec.delivery` 自动分流执行：`showInDetail`（展开详情回显并保留新条目）、`insertTopAndCopy`（置顶第 1 条不丢原稿 + 写剪贴板）、`autoPaste`（直接 `⌘V` 键入原应用）、`copyOnly`；若含运行时变量，先弹出 `TemplateVarFillView` 填值后执行
+- [ ] 支持剪贴板任意条目「存为快捷提示词」（预填正文与内容类型，直达编排器）
+- [ ] 清理/收起主线中与 Todo 分组强绑定的冗余 Tab 入口（Todo 留待后续独立可插拔提案维护）
+
+### P4 · 验收与文档同步
+- [ ] 跑通 `swift build && swift test && swift build -c release`、打包签验、0 Swift warnings、全文件 `≤ 500` 行
+- [ ] 重启 `dist/ClipForgeNative.app`，实测 `vmmap` 与老库零改动，同步更新本清单并推送 `origin/feat/macos-native-v2`

@@ -1,0 +1,175 @@
+import Foundation
+import SwiftUI
+
+/// 悬浮动作条几何常量（pt）：胶囊搜索栏高 = 圆形按钮直径 = 46，与 MainPanel 贴边间距 8。
+enum FloatingBarStyle {
+    static let height: CGFloat = 46
+    static let circleSize: CGFloat = 46
+    static let gap: CGFloat = 8
+    /// 胶囊搜索栏与按钮组、按钮彼此之间的水平间距。
+    static let spacing: CGFloat = 8
+    /// 透明外扩边距：承载窗口比可见内容四周各大 3pt，hover 缩放与呼吸环不会被窗口边界裁切。
+    static let outset: CGFloat = 3
+}
+
+/// macOS 聚焦搜索（Spotlight）风格的悬浮动作条：左侧 46pt 液态毛玻璃搜索胶囊，右侧 4 颗 46×46 圆形玻璃动作钮。
+/// 不依赖 `AppModel`：仅通过 `query` 绑定与三个回调与宿主通信，数据与动作由宿主接线。
+struct FloatingActionBarView: View {
+    /// 搜索 / 补充指令文本，由宿主持有。
+    @Binding var query: String
+    /// 固定 4 颗槽位（`resolveSlots` 的结果）。
+    let slots: [SpotlightActionSlot]
+    /// 正在执行的动作标识；等于某槽位 `actionID` 时该钮保持苹果蓝运行态。
+    let runningActionID: String?
+    /// 点击圆形按钮时回调对应槽位（宿主按 `actionID` 路由到 `performSmartAction`，`agentPrompt` 走 ⌥2 直达生成）。
+    let onTriggerSlot: (SpotlightActionSlot) -> Void
+    /// 胶囊输入框获得 / 失去键盘焦点时回调；宿主据此让位 ⌥ 快捷键路由。
+    let onFocusChanged: (Bool) -> Void
+    /// 胶囊输入框回车提交时回调。
+    let onSubmit: () -> Void
+
+    @FocusState private var isFocused: Bool
+
+    /// 初始化动作条；`runningActionID` 默认为空（无运行中动作）。
+    init(
+        query: Binding<String>,
+        slots: [SpotlightActionSlot],
+        runningActionID: String? = nil,
+        onTriggerSlot: @escaping (SpotlightActionSlot) -> Void,
+        onFocusChanged: @escaping (Bool) -> Void,
+        onSubmit: @escaping () -> Void
+    ) {
+        _query = query
+        self.slots = slots
+        self.runningActionID = runningActionID
+        self.onTriggerSlot = onTriggerSlot
+        self.onFocusChanged = onFocusChanged
+        self.onSubmit = onSubmit
+    }
+
+    var body: some View {
+        HStack(spacing: FloatingBarStyle.spacing) {
+            searchCapsule
+            HStack(spacing: FloatingBarStyle.spacing) {
+                ForEach(slots) { slot in
+                    SpotlightCircleButton(
+                        slot: slot,
+                        isRunning: runningActionID == slot.actionID,
+                        action: { onTriggerSlot(slot) }
+                    )
+                }
+            }
+        }
+        .padding(FloatingBarStyle.outset)
+        .onChange(of: isFocused) { _, focused in onFocusChanged(focused) }
+        .onReceive(NotificationCenter.default.publisher(for: .cfFocusSearchRequest)) { _ in
+            // 宿主请求聚焦（唤起 / ⌘F / 点击列表行）：沿用主面板搜索框的「先失焦再聚焦」两拍，保证键入即筛选。
+            isFocused = false
+            DispatchQueue.main.async { isFocused = true }
+        }
+    }
+
+    // MARK: - 搜索胶囊
+
+    /// 46pt 液态毛玻璃胶囊：放大镜 + 输入框（回车即 `onSubmit`）+ 右侧 ⌃V 键帽提示；连续圆角 + 顶边渐隐高光，无黑框。
+    private var searchCapsule: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(CFColor.ink2)
+            TextField("搜索，或输入补充指令…", text: $query)
+                .textFieldStyle(.plain)
+                .font(.cfSans(14))
+                .foregroundStyle(CFColor.ink)
+                .focused($isFocused)
+                .onSubmit { onSubmit() }
+            KeyCap("⌃V")
+        }
+        .padding(.horizontal, 13)
+        .frame(maxWidth: .infinity)
+        .frame(height: FloatingBarStyle.height)
+        .background {
+            ZStack {
+                VisualEffectView(
+                    material: .sidebar,
+                    blendingMode: .behindWindow,
+                    intensity: 42,
+                    cornerRadius: FloatingBarStyle.height / 2
+                )
+                Capsule(style: .continuous).fill(CFColor.glassTint(blur: 42))
+            }
+        }
+        .clipShape(Capsule(style: .continuous))
+        .overlay {
+            Capsule(style: .continuous)
+                .strokeBorder(
+                    LinearGradient(colors: [CFColor.topHighlight, Color.clear], startPoint: .top, endPoint: .bottom),
+                    lineWidth: 0.5
+                )
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+/// 单颗 46×46 圆形玻璃动作钮：常态浅毛玻璃 + 细高光描边；主打位或运行态填充苹果蓝 + 白色 SF Symbol；hover 1.06 缩放。
+private struct SpotlightCircleButton: View {
+    let slot: SpotlightActionSlot
+    let isRunning: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+    @State private var breathing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var isLit: Bool { slot.isPrimary || isRunning }
+
+    var body: some View {
+        Button(action: action) { label }
+            .buttonStyle(PressScaleStyle(scale: 0.94))
+            .onHover { isHovered = $0 }
+            .help("\(slot.title) · \(slot.shortcut)")
+            .accessibilityLabel("\(slot.title)，快捷键 \(slot.shortcut)")
+            .onChange(of: isRunning) { _, running in breathing = running }
+    }
+
+    private var label: some View {
+        ZStack {
+            Image(systemName: slot.systemImage)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(isLit ? CFColor.onAccent : CFColor.ink)
+            // 运行态细环：苹果蓝呼吸（reduceMotion 时静态显示）。
+            Circle().strokeBorder(CFColor.blue.opacity(0.6), lineWidth: 2)
+                .padding(2)
+                .opacity(isRunning ? (reduceMotion || !breathing ? 0.85 : 0.25) : 0)
+                .animation(reduceMotion || !isRunning ? nil : .easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: breathing)
+                .allowsHitTesting(false)
+        }
+        .frame(width: FloatingBarStyle.circleSize, height: FloatingBarStyle.circleSize)
+        .background {
+            if isLit {
+                Circle().fill(CFColor.blue)
+            } else {
+                ZStack {
+                    VisualEffectView(
+                        material: .sidebar,
+                        blendingMode: .behindWindow,
+                        intensity: 42,
+                        cornerRadius: FloatingBarStyle.circleSize / 2
+                    )
+                    Circle().fill(CFColor.glassTint(blur: 42))
+                }
+            }
+        }
+        .clipShape(Circle())
+        .overlay {
+            Circle().strokeBorder(
+                LinearGradient(colors: [CFColor.topHighlight, Color.clear], startPoint: .top, endPoint: .bottom),
+                lineWidth: 0.5
+            )
+            .allowsHitTesting(false)
+        }
+        .scaleEffect(isHovered && !reduceMotion ? 1.06 : 1)
+        .animation(reduceMotion ? nil : DesignTokens.easeFast, value: isHovered)
+        .contentShape(Circle())
+    }
+}

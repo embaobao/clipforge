@@ -9,7 +9,7 @@ private struct SmartAISpec {
     let presetID: String?
 }
 
-/// 顶部内容感知智能按钮组：配置持久化、动作分发、AI 流式直达与标签 / 分组 / 脱敏闭环。
+/// 内容感知智能动作：配置持久化、动作分发（悬浮动作条 ⌥3 / ⌥4 与详情页复用）、AI 流式直达与标签 / 分组 / 脱敏闭环。
 extension AppModel {
     /// 当前条目对应的智能内容类别（正文为真实存在的本地路径时按文件处理）。
     func smartKind(for clip: ClipItem) -> SmartContentKind {
@@ -20,22 +20,7 @@ extension AppModel {
         )
     }
 
-    /// 当前条目启用的智能动作（总开关关闭或多选态时为空）。
-    func smartActions(for clip: ClipItem) -> [SmartActionKind] {
-        guard smartActionsConfig.isEnabled, selectedClipIDs.isEmpty else { return [] }
-        return smartActionsConfig.enabledActions(for: smartKind(for: clip))
-    }
-
-    /// 密钥类条目的琥珀提示预览（前后脱敏，绝不展示原密钥）。
-    func smartSecretPreview(for clip: ClipItem) -> String? {
-        guard smartKind(for: clip) == .secretToken else { return nil }
-        let masked = SmartActions.maskEdges(clip.content)
-        let firstLine = masked.split(separator: "\n").first.map(String.init) ?? masked
-        guard !firstLine.isEmpty else { return nil }
-        return firstLine.count > 28 ? String(firstLine.prefix(28)) + "…" : firstLine
-    }
-
-    /// 启停顶部智能条并持久化。
+    /// 启停悬浮动作条 ⌥3 / ⌥4 智能按钮并持久化（⌥1 / ⌥2 置顶模板不受影响）。
     func setSmartActionsEnabled(_ enabled: Bool) {
         guard smartActionsConfig.isEnabled != enabled else { return }
         smartActionsConfig.isEnabled = enabled
@@ -55,23 +40,13 @@ extension AppModel {
         return true
     }
 
-    /// 恢复智能条默认动作配置并持久化。
+    /// 恢复智能按钮默认动作配置并持久化。
     func resetSmartActions() {
         var config = smartActionsConfig
         config.resetActions()
         smartActionsConfig = config
         smartActionsConfig.save()
         showToast("已恢复默认智能快捷按钮")
-    }
-
-    /// ⌥1–⌥4 直触发顶部第 N 个智能按钮；无该按钮或输入态时安全忽略。
-    func triggerSmartActionShortcut(_ number: Int) {
-        guard (1...SmartActionsConfig.maxButtonsPerKind).contains(number),
-              let clip = currentClip else { return }
-        let actions = smartActions(for: clip)
-        let index = number - 1
-        guard actions.indices.contains(index) else { return }
-        performSmartAction(actions[index], clip: clip)
     }
 
     /// 执行智能动作：脱敏 / 打标 / 分组 / 删除 / 本地变换 / AI 流式直达。
@@ -210,7 +185,11 @@ extension AppModel {
         case .polish:
             return spec(templateID: "cf_polish", label: kind == .prompt ? "润色改写" : "润色", fallbackInstruction: "润色改写这段内容，保持原意与格式")
         case .summarize:
-            return spec(templateID: "cf_summarize", label: "精简总结", fallbackInstruction: "精简总结这段内容，保留关键事实与结论")
+            return spec(
+                templateID: SpotlightPromptTemplates.summarizeTemplateID,
+                label: "总结提炼",
+                fallbackInstruction: "总结提炼这段内容的核心结论、要点、风险与待办"
+            )
         case .translate:
             return spec(templateID: "cf_translate_zh", label: "翻译成中文", fallbackInstruction: "翻译成自然流畅的简体中文，保持格式")
         case .extractTodos:

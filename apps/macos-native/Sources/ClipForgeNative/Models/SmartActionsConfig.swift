@@ -46,7 +46,7 @@ enum SmartActionKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .revealInFinder: return "在 Finder 显示"
         case .translate: return "翻译"
         case .polish: return kind == .prompt ? "润色改写" : "润色"
-        case .summarize: return "精简总结"
+        case .summarize: return "总结提炼"
         case .extractTodos: return "提炼待办"
         }
     }

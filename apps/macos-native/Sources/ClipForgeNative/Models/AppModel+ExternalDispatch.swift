@@ -48,6 +48,7 @@ extension AppModel {
 
     /// 应用快速直连派发结果。
     func applyDispatchResult(_ result: DispatchResult, agent: ExternalAgent, toast message: String) {
+        spotlightRunningActionID = nil
         outputValidation = nil; autoCopyStatus = nil; editingResult = false
         dispatchResult = result
         activeKey = "ext-\(agent.rawValue)"

@@ -172,20 +172,34 @@ extension AppModel {
         )
     }
 
-    /// 统一派发入口：保存上下文与三段预览元数据，初始化状态并按通道分发到网关 / CLI / 直连。
+    /// 默认通道启动前的可用性检查：本地 / 在线路由缺网关时返回可操作的中文引导，可用时返回 nil。
+    func dispatchReadinessError() -> String? {
+        guard selectedChannel == .agent(.ompACP) else { return nil }
+        if dispatchRouteMode == .local, preferredLocalGateway() == nil {
+            return "还没有可用的本地模型：请到设置 → 网关与模型 点「探测本地模型」"
+        }
+        if dispatchRouteMode == .online, preferredOnlineGateway() == nil {
+            return "还没有可用的在线网关：请到设置 → 网关与模型 添加网关并填入 API Key"
+        }
+        return nil
+    }
+
+    /// 统一派发入口：保存上下文与三段预览元数据，初始化状态并按通道分发到网关 / CLI / 直连；
+    /// `userPrompt` 非空时直接作为用户消息（悬浮条 ⌥1 / ⌥2 自带拼装），否则按「指令 + 内容」组合。
     func startDispatch(
         clip: ClipItem,
         original: String,
         instruction: String,
         systemPrompt: String,
-        templateLabel: String? = nil
+        templateLabel: String? = nil,
+        userPrompt overridePrompt: String? = nil
     ) {
         guard !isDispatchRunning else {
             showToast("正在生成中，可按 Esc 停止")
             return
         }
         let channel = effectiveDispatchChannel()
-        let userPrompt = composeDispatchUserPrompt(clip: clip, instruction: instruction)
+        let userPrompt = overridePrompt ?? composeDispatchUserPrompt(clip: clip, instruction: instruction)
         let presetLabel = promptPresets.first(where: { $0.id == selectedPresetID })?.label ?? ""
         let explicitLabel = templateLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         lastTemplateLabel = explicitLabel.isEmpty ? (presetLabel.isEmpty ? "AI 生成" : presetLabel) : explicitLabel

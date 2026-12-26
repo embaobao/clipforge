@@ -25,6 +25,8 @@ final class PanelManager: NSObject, NSWindowDelegate {
     var companionHideGeneration = 0
     /// 最近一次主面板位置（供「记忆位置」模式恢复）。
     var lastMainOrigin: CGPoint?
+    /// 悬浮动作条控制器（贴边 / 焦点 / 键盘接线见 PanelManager+ActionBar.swift）。
+    var actionBar: FloatingActionBarController?
 
     init(model: AppModel) {
         self.model = model
@@ -41,6 +43,7 @@ final class PanelManager: NSObject, NSWindowDelegate {
         guard !isStarted else { return }
         isStarted = true
         setupPanels()
+        setupActionBar()
         wireModel()
         applyTheme(model.themeMode)
         installKeyMonitor()
@@ -111,6 +114,7 @@ final class PanelManager: NSObject, NSWindowDelegate {
         removeFocusObservers()
         model.stopClipboardWatcher()
         mainPanel?.orderOut(nil)
+        actionBar?.panel.orderOut(nil)
         companionPanel?.orderOut(nil)
         notesWindow?.orderOut(nil)
         settingsWindow?.orderOut(nil)
@@ -228,7 +232,7 @@ final class PanelManager: NSObject, NSWindowDelegate {
 
     // MARK: - 显示 / 隐藏主面板与 Companion
 
-    /// 显示主面板、记录唤起前前台应用、预热 Companion，并异步聚焦搜索框。
+    /// 显示主面板、记录唤起前前台应用、预热 Companion 与悬浮动作条，并异步聚焦悬浮搜索胶囊。
     func showMain() {
         if mainPanel == nil { setupPanels() }
         guard let main = mainPanel, let companion = companionPanel else { return }
@@ -248,6 +252,7 @@ final class PanelManager: NSObject, NSWindowDelegate {
             main.setFrame(target, display: false)
         }
         presentMainPanel(main, target: target)
+        syncActionBarAfterEntrance()
         main.invalidateShadow()
         let previousVisible = companion.isVisible
         relayoutCompanion(animated: true)
@@ -270,15 +275,14 @@ final class PanelManager: NSObject, NSWindowDelegate {
         let state = ClipForgeSignposts.signposter.beginInterval("toggleCompanion")
         model.collapseCompanionForNextShow()
         hideMainPanel(animated: true)
+        actionBar?.hide()
         relayoutCompanion(animated: true)
         ClipForgeSignposts.signposter.endInterval("toggleCompanion", state)
     }
 
     /// 失焦自动收起：置顶参考时仅收起主面板，Companion 继续悬浮在桌面上。
     private func handleAppResignActive() {
-        mainHideGeneration += 1
-        mainPanel?.orderOut(nil)
-        mainPanel?.alphaValue = 1
+        orderOutMainPanelNow()
         model.collapseCompanionForNextShow()
         relayoutCompanion(animated: true)
     }
@@ -355,9 +359,7 @@ final class PanelManager: NSObject, NSWindowDelegate {
         }
         recordPreviousAppIfNeeded()
         NSApp.activate(ignoringOtherApps: true)
-        mainHideGeneration += 1
-        mainPanel?.orderOut(nil)
-        mainPanel?.alphaValue = 1
+        orderOutMainPanelNow()
         model.collapseCompanionForNextShow()
         relayoutCompanion(animated: true)
         notesWindow?.makeKeyAndOrderFront(nil)
@@ -376,9 +378,7 @@ final class PanelManager: NSObject, NSWindowDelegate {
         }
         recordPreviousAppIfNeeded()
         NSApp.activate(ignoringOtherApps: true)
-        mainHideGeneration += 1
-        mainPanel?.orderOut(nil)
-        mainPanel?.alphaValue = 1
+        orderOutMainPanelNow()
         model.collapseCompanionForNextShow()
         relayoutCompanion(animated: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
@@ -431,9 +431,10 @@ final class PanelManager: NSObject, NSWindowDelegate {
     func applyTheme(_ mode: ThemeMode) {
         let appearance = NSAppearance(named: mode == .dark ? .darkAqua : .aqua)
         NSApp.appearance = appearance
-        for window in [mainPanel, companionPanel, notesWindow, settingsWindow].compactMap({ $0 }) {
+        for window in [mainPanel, companionPanel, notesWindow, settingsWindow, actionBar?.panel].compactMap({ $0 }) {
             window.appearance = appearance
         }
+        syncActionBar(animated: false)
     }
 
     // MARK: - NSWindowDelegate
@@ -442,16 +443,20 @@ final class PanelManager: NSObject, NSWindowDelegate {
         guard let window = notification.object as? NSWindow, window === mainPanel else { return }
         persistMainOrigin(window.frame.origin)
         relayoutCompanion(animated: false)
+        syncActionBar(animated: false)
     }
 
     func windowDidResignKey(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
         syncToastHost()
+        // 悬浮动作条（胶囊输入 / 圆钮）成为 key 属于主面板交互的延伸：绝不触发主面板自动收起。
+        guard window !== actionBar?.panel else { return }
         guard window === mainPanel else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, let main = self.mainPanel, main.isVisible, !main.isKeyWindow else { return }
             if self.companionPanel?.isKeyWindow == true { return }
             if self.notesWindow?.isKeyWindow == true || self.settingsWindow?.isKeyWindow == true { return }
+            if self.actionBar?.panel.isKeyWindow == true { return }
             guard let key = NSApp.keyWindow else {
                 if !NSApp.isActive { self.handleAppResignActive() }
                 return
