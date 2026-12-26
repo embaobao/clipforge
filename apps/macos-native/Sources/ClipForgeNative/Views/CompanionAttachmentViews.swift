@@ -46,7 +46,8 @@ struct CompanionImageCard: View {
                     .disabled(isOCRing)
                     .opacity(isOCRing ? 0.6 : 1)
                     .help("离线 Vision OCR（快捷键 O）")
-                CFButton("在 Finder 显示", kind: .ghost, height: 25) { model.revealClipInFinder(clip) }
+                // 「打开 ⌘O」默认应用打开；Finder 定位 / VS Code / Cursor 等在右侧极轻下拉切换
+                OpenWithControl(subject: .path(imageFile), primaryKind: .ghost, height: 25)
                 Spacer(minLength: 0)
             }
             HStack(spacing: 6) {
@@ -108,12 +109,14 @@ struct CompanionFileList: View {
             HStack(spacing: 6) {
                 CFButton("复制文件", kind: .blue, height: 25) { model.copyClip(clip) }
                 CFButton("复制文件路径", height: 25) { model.copyFilePaths(clip) }
-                CFButton("在 Finder 显示", kind: .ghost, height: 25) { model.revealClipInFinder(clip) }
+                if let first = clip.filePaths.first {
+                    OpenWithControl(subject: .path(first), primaryKind: .ghost, height: 25)
+                }
                 Spacer(minLength: 0)
             }
             VStack(spacing: 2) {
                 ForEach(Array(clip.filePaths.enumerated()), id: \.offset) { _, path in
-                    CompanionFileRow(path: path)
+                    CompanionFileRow(path: path) { model.openSubject(.path(path), with: nil) }
                 }
             }
         }
@@ -125,6 +128,8 @@ struct CompanionFileList: View {
 /// 单个文件行：状态灯（绿 = 存在 / 琥珀 = 已移动）+ 真实图标 + 文件名 + 路径；图标与存在性在后台加载。
 private struct CompanionFileRow: View {
     let path: String
+    /// 点击行：用系统默认应用打开（已移动的文件不响应）。
+    let onOpen: () -> Void
     @State private var icon: NSImage?
     @State private var exists: Bool?
 
@@ -164,6 +169,11 @@ private struct CompanionFileRow: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(CFColor.elevated))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard exists == true else { return }
+            onOpen()
+        }
         .task(id: path) {
             let cache = ClipThumbnailCache.shared
             let loaded = await cache.fileIcon(path: path, pointSize: 20)

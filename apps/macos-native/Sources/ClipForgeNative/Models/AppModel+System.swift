@@ -163,8 +163,9 @@ extension AppModel {
 
     // MARK: Toast
 
-    func showToast(_ message: String, undo: (() -> Void)? = nil, duration: TimeInterval? = nil) {
-        let state = ToastState(message: message, undo: undo, duration: duration ?? (undo != nil ? 4.0 : 1.7))
+    /// 显示吐司；`undo` 为右侧动作（默认标题「撤销」，权限引导等场景用 `actionTitle` 自定义标题）。
+    func showToast(_ message: String, undo: (() -> Void)? = nil, actionTitle: String? = nil, duration: TimeInterval? = nil) {
+        let state = ToastState(message: message, undo: undo, actionTitle: actionTitle, duration: duration ?? (undo != nil ? 4.0 : 1.7))
         withAnimation(DesignTokens.ease) { toast = state }
         toastWorkItem?.cancel()
         let item = DispatchWorkItem { [weak self] in

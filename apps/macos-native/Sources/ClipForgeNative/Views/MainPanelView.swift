@@ -197,6 +197,7 @@ struct MainPanelView: View {
                                             && model.hasPriorityFilter
                                             && !model.isClipInPriorityGroup(clip),
                                         onTap: { handleRowTap(clip) },
+                                        onDoubleTap: { model.requestPasteClip(clip) },
                                         onPreview: {
                                             model.clearSelection()
                                             model.openPreview(clipID: clip.id)
@@ -294,8 +295,8 @@ struct MainPanelView: View {
         isAtBottom = false
     }
 
-    /// 行点击：⌘Click 切换多选、⇧Click 从锚点扩展区间，普通点击退出多选并选中单条；
-    /// 点击若意外夺走搜索框焦点则立即还给搜索框，保证点完即可直接键入筛选 / ↵ 回贴 / Space 预览。
+    /// 行点击：⌘Click 切换多选、⇧Click 从锚点扩展区间（均不误开详情）；普通点击零延迟退出多选、选中并直接展开 / 更新右侧详情预览
+    /// （首次展开落到预览态）；点击若意外夺走搜索框焦点则立即还给搜索框，保证点完即可直接键入筛选 / ↵ 回贴 / Space 收起。
     private func handleRowTap(_ clip: ClipItem) {
         let flags = NSEvent.modifierFlags
         if flags.contains(.command) {
@@ -303,8 +304,10 @@ struct MainPanelView: View {
         } else if flags.contains(.shift) {
             model.extendSelection(to: clip.id)
         } else {
+            let wasOpen = model.companionOpen
             model.clearSelection()
-            model.selectClip(clip.id, openCompanion: false)
+            model.selectClip(clip.id, openCompanion: true)
+            if !wasOpen { model.companionMode = .preview }
         }
         if !searchFocused { searchFocused = true }
     }

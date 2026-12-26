@@ -184,10 +184,6 @@ struct CompanionPreviewPane: View {
     @State private var ocrText: String?
     @State private var isOCRing = false
 
-    private var isMono: Bool {
-        clip.kind == "CODE" || clip.kind == "JSON"
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
@@ -240,19 +236,13 @@ struct CompanionPreviewPane: View {
                         .fill(CFColor.amberSoft)
                 }
             }
-            // 附件条目（图片 / 文件）的内容已由上方卡片承载，不再重复渲染正文文本
+            // 附件条目（图片 / 文件）的内容已由上方卡片承载，不再重复渲染正文文本；
+            // 正文为本地路径时先展示文件卡片（真实图标 / 类型名 / 打开方式），HTML / 富文本由正文卡片默认安全渲染
+            if clip.imageFile == nil, clip.filePaths.isEmpty, case .path(let local)? = OpenTargets.subject(for: clip) {
+                CompanionLocalPathCard(path: local)
+            }
             if clip.imageFile == nil, clip.filePaths.isEmpty {
-                Text(RichText.highlight(clip.content))
-                    .font(isMono ? .cfMono(12, .regular) : .cfSans(12.8, .regular))
-                    .lineSpacing(isMono ? 3.5 : 4.8)
-                    .foregroundStyle(CFColor.ink)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background {
-                        RoundedRectangle(cornerRadius: DesignTokens.rCard, style: .continuous)
-                            .fill(CFColor.well)
-                    }
+                CompanionPreviewTextCard(clip: clip)
             }
             if !clip.fields.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {

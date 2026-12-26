@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// 条目附件解析（纯函数，便于单测）：
 /// - 文件条目：优先用核心保存的 `filePaths`；老库迁移条目缺失时，正文每一行都是「已存在的绝对路径」才自动识别；
@@ -23,6 +24,42 @@ enum ClipAttachments {
     /// 是否图片文件（按扩展名）。
     static func isImagePath(_ path: String) -> Bool {
         imageExtensions.contains((path as NSString).pathExtension.lowercased())
+    }
+
+    /// 正文中的首个本地路径：整行（含空白时优先首个空白分隔的词；带引号取引号内）为 `~/…` / `/…` 形态，去掉引号与尾随标点后展开 `~`。
+    /// `mustExist` 为 true 时仅真实存在才返回（智能识别用）；false 时按形态返回，供「打开」明确提示「文件不存在或已移动」。
+    static func localPath(
+        in content: String,
+        mustExist: Bool = true,
+        fileExists: (String) -> Bool = ClipAttachments.fileExists
+    ) -> String? {
+        let line = content.split(whereSeparator: \.isNewline).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        var candidates = [line]
+        if let quote = line.first, "\"'`".contains(quote), let end = line.dropFirst().firstIndex(of: quote) {
+            candidates = [String(line[line.index(after: line.startIndex)..<end])]
+        } else if let space = line.firstIndex(where: \.isWhitespace) {
+            candidates = [String(line[..<space]), line]
+        }
+        for candidate in candidates {
+            var text = candidate.trimmingCharacters(in: CharacterSet(charactersIn: "\"'`"))
+            while let last = text.last, ".,:;，。：；".contains(last) { text.removeLast() }
+            guard text.count > 1, text.hasPrefix("~") || (text.hasPrefix("/") && !text.hasPrefix("//")) else { continue }
+            let path = (text as NSString).expandingTildeInPath
+            if !mustExist || fileExists(path) { return path }
+        }
+        return nil
+    }
+
+    /// 本地路径的友好类型名：文件夹 → 「文件夹」；文件 → 按扩展名的 UTType 本地化描述（未知扩展名 → 「文件」）。
+    static func typeDescription(forPath path: String) -> String {
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue { return "文件夹" }
+        return UTType(filenameExtension: (path as NSString).pathExtension)?.localizedDescription ?? "文件"
+    }
+
+    /// 条目的首个本地路径：文件附件 → 图片文件 → 正文中的本地路径（真实存在）。
+    static func primaryPath(for clip: ClipItem, fileExists: (String) -> Bool = ClipAttachments.fileExists) -> String? {
+        clip.filePaths.first ?? clip.imageFile ?? localPath(in: clip.content, fileExists: fileExists)
     }
 
     /// 解析文件条目的完整绝对路径：核心已存 `filePaths` 时直接采用（含已移动项，保证列表如实展示）；

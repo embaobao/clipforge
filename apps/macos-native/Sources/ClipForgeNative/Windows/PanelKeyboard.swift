@@ -177,6 +177,11 @@ extension PanelManager {
             toggleNotes()
             return nil
         }
+        // ⌘O：链接 → 系统默认浏览器；文件 / 文件夹（含正文路径）→ 系统默认应用（主面板与详情页通用）
+        if command && !shift && !option && !control && key == "o" {
+            model.openCurrentClipDefault()
+            return nil
+        }
         if command && shift && key == "o" {
             model.triggerCurrentSenseAction()
             return nil
@@ -238,7 +243,8 @@ extension PanelManager {
             return nil
         }
         if command && !shift && key == "z" {
-            if model.toast?.undo != nil && !isMultiLineEditor {
+            // 仅真正的「撤销」动作响应 ⌘Z；权限引导等自定义动作不劫持撤销键
+            if let toast = model.toast, toast.undo != nil, toast.actionTitle == nil, !isMultiLineEditor {
                 model.performUndo()
                 return nil
             }

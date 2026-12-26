@@ -22,6 +22,7 @@ struct ShortcutHelpOverlay: View {
 
     private static let groups: [ShortcutHelpGroup] = [
         ShortcutHelpGroup(title: "导航与筛选", items: [
+            ShortcutHelpItem(keys: "Click / 双击", label: "单击展开详情 · 双击回贴"),
             ShortcutHelpItem(keys: "↑ ↓", label: "上下切条"),
             ShortcutHelpItem(keys: "⌘Click", label: "多选 / 取消选中"),
             ShortcutHelpItem(keys: "⇧Click / ⇧↑↓", label: "扩展区间多选"),
@@ -43,6 +44,7 @@ struct ShortcutHelpOverlay: View {
             ShortcutHelpItem(keys: "↵", label: "粘贴当前条"),
             ShortcutHelpItem(keys: "⌘1–9", label: "粘贴当前页第 N 条"),
             ShortcutHelpItem(keys: "⌘C", label: "复制当前条"),
+            ShortcutHelpItem(keys: "⌘O", label: "打开链接 / 文件（默认应用）"),
             ShortcutHelpItem(keys: "⌘⇧F", label: "收藏 / 取消收藏"),
             ShortcutHelpItem(keys: "⌘G", label: "打标签 / 归组"),
             ShortcutHelpItem(keys: "⌘⌫", label: "删除条目（跳过收藏）")
@@ -54,6 +56,7 @@ struct ShortcutHelpOverlay: View {
             ShortcutHelpItem(keys: "T / O / F", label: "翻译 / 图片 OCR / 收藏"),
             ShortcutHelpItem(keys: "G / E / A", label: "归组 · 编辑 · AI 优化"),
             ShortcutHelpItem(keys: "⌘C / ⇧↵", label: "复制全文 / 纯文本回贴"),
+            ShortcutHelpItem(keys: "⌘O", label: "打开链接 / 文件 · 打开方式"),
             ShortcutHelpItem(keys: "⌥1–4", label: "直跑前 4 个模板（优化态）"),
             ShortcutHelpItem(keys: "⌘↵ / ⌘C / ⌘R", label: "回贴 / 复制结果 / 撤回重来"),
             ShortcutHelpItem(keys: "⌃← / ⌃→", label: "切换生成草稿版本"),

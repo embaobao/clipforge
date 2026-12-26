@@ -396,7 +396,9 @@ enum ExternalAgent: String, CaseIterable, Identifiable, Hashable, Sendable {
 struct ToastState: Identifiable {
     let id = UUID()
     let message: String
+    /// 右侧动作回调（可撤销操作的「撤销」，或权限引导等自定义动作；nil 不展示按钮）与自定义标题（nil → 「撤销」，此时 ⌘Z 也可触发）。
     let undo: (() -> Void)?
+    var actionTitle: String? = nil
     let duration: TimeInterval
 }
 

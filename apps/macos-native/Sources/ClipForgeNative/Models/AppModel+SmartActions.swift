@@ -11,11 +11,12 @@ private struct SmartAISpec {
 
 /// 顶部内容感知智能按钮组：配置持久化、动作分发、AI 流式直达与标签 / 分组 / 脱敏闭环。
 extension AppModel {
-    /// 当前条目对应的智能内容类别。
+    /// 当前条目对应的智能内容类别（正文为真实存在的本地路径时按文件处理）。
     func smartKind(for clip: ClipItem) -> SmartContentKind {
         SmartActions.detectKind(
             clip.content, kind: clip.kind, url: clip.url,
-            hasImage: clip.imageFile != nil, hasFile: !clip.filePaths.isEmpty
+            hasImage: clip.imageFile != nil, hasFile: !clip.filePaths.isEmpty,
+            hasLocalPath: ClipAttachments.localPath(in: clip.content) != nil
         )
     }
 

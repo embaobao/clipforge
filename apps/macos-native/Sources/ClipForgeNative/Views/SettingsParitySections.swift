@@ -65,10 +65,11 @@ struct SettingsCaptureSection: View {
                 }
             }
             PreferenceGroupCard {
-                PreferenceRow(title: "默认纯文本粘贴", subtitle: "回贴时自动剥离富文本样式；如需保留原格式，可在预览中按住 ⌥ 粘贴") {
-                    StatusPill(text: "纯文本", fg: CFColor.blueInk, bg: CFColor.blueSoft)
+                PreferenceRow(title: "回贴格式", subtitle: "↵ 按原格式回贴（HTML / RTF / 文件保真）；⇧↵ 剥离样式按纯文本回贴") {
+                    StatusPill(text: "↵ 原格式 · ⇧↵ 纯文本", fg: CFColor.blueInk, bg: CFColor.blueSoft)
                 }
             }
+            SettingsOpenTargetsSection()
         }
     }
 

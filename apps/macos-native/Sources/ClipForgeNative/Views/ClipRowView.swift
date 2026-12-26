@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 /// 剪贴板单行：克制数字角标 + 图标位（真实应用图标 / 图片缩略图 / 真实文件图标）+ 标题 / 极简元数据（类型 SF Symbol + 时间）。
-/// 单击零延迟立即选中高亮；双击由 `RowTapTracker` 按 0.28s 时间窗手动判定，不叠用 `.onTapGesture(count: 2)`。
+/// 单击零延迟立即选中并展开详情预览；双击（`RowTapTracker` 0.28s 时间窗手动判定，不叠用 `.onTapGesture(count: 2)`）直接回贴该条。
 struct ClipRowView: View {
     let clip: ClipItem
     let isActive: Bool
@@ -11,6 +11,8 @@ struct ClipRowView: View {
     /// 全局搜索且存在当前分组优先级时，非当前分组结果展示极淡提示。
     let showsPriorityHint: Bool
     let onTap: () -> Void
+    /// 双击同一行（0.28s 内再次点击）：直接回贴该条目。
+    let onDoubleTap: () -> Void
     let onPreview: () -> Void
     let onToggleFavorite: () -> Void
     let onCopy: () -> Void
@@ -89,6 +91,10 @@ struct ClipRowView: View {
                 Button("在 Finder 显示") { onRevealInFinder?() }
             }
             Button("粘贴为纯文本") { onPastePlainText?() }
+            if OpenTargets.subject(for: clip) != nil {
+                Divider()
+                OpenWithMenuItems(clip: clip)
+            }
             Divider()
             Button("删除", role: .destructive) { onDelete() }
                 .disabled(clip.isFavorite)
@@ -138,11 +144,11 @@ struct ClipRowView: View {
         }
     }
 
-    /// 零延迟单击：立即选中高亮；同一行 0.28s 内再次点击判定为双击并打开预览。⌘ / ⇧ 多选点击恒为单击。
+    /// 零延迟单击：立即选中并展开详情预览；同一行 0.28s 内再次点击判定为双击并直接回贴。⌘ / ⇧ 多选点击恒为单击。
     private func handleTap() {
         let modified = !NSEvent.modifierFlags.intersection([.command, .shift]).isEmpty
         if taps.register(now: ProcessInfo.processInfo.systemUptime, modified: modified) {
-            onPreview()
+            onDoubleTap()
         } else {
             onTap()
         }

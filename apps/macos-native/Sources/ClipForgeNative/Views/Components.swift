@@ -405,7 +405,7 @@ struct UndoToastBanner: View {
                     Button {
                         model.performUndo()
                     } label: {
-                        Text("撤销")
+                        Text(toast.actionTitle ?? "撤销")
                             .font(.cfSans(11.5, .semibold))
                             .foregroundStyle(CFColor.blue)
                     }

@@ -30,6 +30,10 @@ struct SmartActionStrip: View {
             ForEach(Array(actions.prefix(SmartActionsConfig.maxButtonsPerKind).enumerated()), id: \.element) { index, action in
                 actionButton(action, kind: kind, shortcut: index + 1, clip: clip)
             }
+            // 「打开」：链接条目主按钮「在浏览器打开 ⌘O」；文件 / 文件夹仅保留下拉（Finder / VS Code / Cursor / iTerm2 / Terminal）
+            if let subject = OpenTargets.subject(for: clip) {
+                OpenWithControl(subject: subject, showsPrimary: subject.scope == .url, height: 25)
+            }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 7)
@@ -42,6 +46,7 @@ struct SmartActionStrip: View {
                 .strokeBorder(CFColor.hairline, lineWidth: 0.5)
                 .allowsHitTesting(false)
         }
+        .contextMenu { OpenWithMenuItems(clip: clip) }
     }
 
     /// Token 条目的琥珀脱敏提示：只展示首尾保留的预览，绝不展示原始密钥。

@@ -49,6 +49,9 @@ struct ClipAttachmentIcon: View {
             image = await cache.thumbnail(path: imageFile, pointSize: 24)
         } else if let path = clip.filePaths.first {
             image = await cache.fileIcon(path: path)
+        } else if let local = ClipAttachments.localPath(in: clip.content, mustExist: false), await cache.existingCount([local]) == 1 {
+            // 正文为本地路径：按真实文件 / 文件夹类型渲染图标（存在性探测在缓存后台队列完成，不阻塞主线程）
+            image = await cache.fileIcon(path: local)
         } else {
             image = nil
         }
