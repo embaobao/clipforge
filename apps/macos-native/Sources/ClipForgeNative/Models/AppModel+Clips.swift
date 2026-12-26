@@ -71,7 +71,7 @@ struct ClipSearchQuery: Equatable, Sendable {
     var tagOnly: String? { tag }
 }
 
-/// 剪贴板库接入、分页、70ms 防抖全局搜索与实时系统剪贴板监听。
+/// 剪贴板库接入、无限窗口分页（首页重拉 / 滚动追加 / 置顶合并）、70ms 防抖全局搜索与实时系统剪贴板监听。
 extension AppModel {
     /// 单测环境：跳过真实库迁移与剪贴板监听，保证种子数据确定性。
     static var isRunningUnitTests: Bool {
@@ -97,10 +97,11 @@ extension AppModel {
             DispatchQueue.main.async {
                 guard let self else { return }
                 if let initResult, initResult.ok {
-                    self.nativeClips = (list?.clips ?? []).map { $0.toClipItem() }
-                    self.totalClips = list?.total ?? self.nativeClips.count
-                    self.currentPage = 0
                     self.nativeClipsMode = true
+                    let page = (list?.clips ?? []).map { $0.toClipItem() }
+                    self.clipFeed.applyFirstPage(page, total: list?.total ?? page.count, generation: self.clipFeed.beginReset())
+                    self.publishClipFeed()
+                    self.currentPage = 0
                     if !self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         self.scheduleNativeClipsSearch()
                     }
@@ -128,7 +129,7 @@ extension AppModel {
         clipboardWatcher?.stop()
     }
 
-    /// 实时捕获写入 Rust SQLite 并按当前分页 / 筛选刷新；无 DB 环境回退内存列表。
+    /// 实时捕获写入 Rust SQLite：纯列表态置顶合并进已加载窗口，否则按当前搜索 / 分组重拉；无 DB 环境回退内存列表。
     func handleClipboardCapture(_ capture: ClipboardCapture) {
         let content = capture.content
         guard !content.isEmpty else { return }
@@ -154,18 +155,10 @@ extension AppModel {
                     // 重复哈希也会刷新 lastSeenAt：统一显示「刚刚」，避免旧 createdAt 让时间显示陈旧。
                     item.time = "刚刚"
                     self.nativeClipsMode = true
-                    if self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                       self.groupFilter == "all", self.currentPage == 0 {
-                        self.nativeClips.removeAll { $0.id == item.id }
-                        self.nativeClips.insert(item, at: 0)
-                        if self.nativeClips.count > self.pageSize {
-                            self.nativeClips = Array(self.nativeClips.prefix(self.pageSize))
-                        }
-                        if upserted?.inserted == true {
-                            self.totalClips += 1
-                        } else if self.totalClips == 0 {
-                            self.totalClips = 1
-                        }
+                    if self.isPureClipList {
+                        // 纯列表：新条目置顶合并进已加载窗口（不再限首页），不清空历史、不重置滚动位置。
+                        self.clipFeed.mergeTop(item, isNewInsert: upserted?.inserted == true)
+                        self.publishClipFeed()
                         if self.selectedClipIDs.isEmpty {
                             self.ensureSelectionVisible()
                         } else {
@@ -211,26 +204,38 @@ extension AppModel {
 
     /// query 变化后 70ms 防抖；每次输入递增 `searchGeneration`，过期回调直接丢弃。
     func scheduleNativeClipsSearch() {
-        beginNativeReload(debounce: true)
+        beginNativeReload(debounce: true, keepingWindow: false)
     }
 
-    /// 翻页 / 切分组 / 收藏变化后立即刷新 Rust 列表（不防抖）。
-    func reloadNativeClips() {
-        beginNativeReload(debounce: false)
+    /// 立即刷新 Rust 列表（不防抖）。`keepingWindow` 默认按已加载窗口大小整窗重拉，收藏 / 删除 / 归组后滚动位置纹丝不动；
+    /// 传 false 只拉首页并回顶（切分组）。
+    func reloadNativeClips(keepingWindow: Bool = true) {
+        beginNativeReload(debounce: false, keepingWindow: keepingWindow)
     }
 
-    private func beginNativeReload(debounce: Bool) {
+    /// 纯列表态：无搜索词且在「全部」分组，此时新采集直接置顶合并进已加载窗口。
+    private var isPureClipList: Bool { !isGlobalSearch && groupFilter == "all" }
+
+    /// 把 feed 窗口回写到列表与总数（真实模式下 `nativeClips` 恒等于 `clipFeed.items`）。
+    private func publishClipFeed() {
+        nativeClips = clipFeed.items
+        totalClips = clipFeed.total
+    }
+
+    private func beginNativeReload(debounce: Bool, keepingWindow: Bool) {
         searchWorkItem?.cancel()
         searchWorkItem = nil
         searchGeneration &+= 1
         let generation = searchGeneration
         guard nativeClipsMode else { return }
+        // 递增 feed 代际：旧代际追加回调直接丢弃；首批落地前保留旧列表且禁止加载更多，避免按旧 offset 错位追加。
+        clipFeed.beginReset()
         if debounce {
-            let item = DispatchWorkItem { [weak self] in self?.fetchNativeClips(generation: generation) }
+            let item = DispatchWorkItem { [weak self] in self?.fetchNativeClips(generation: generation, keepingWindow: false) }
             searchWorkItem = item
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.07, execute: item)
         } else {
-            fetchNativeClips(generation: generation)
+            fetchNativeClips(generation: generation, keepingWindow: keepingWindow)
         }
     }
 
@@ -239,49 +244,99 @@ extension AppModel {
         generation == searchGeneration
     }
 
-    private func fetchNativeClips(generation: UInt64) {
+    /// 重拉窗口首页：`keepingWindow` 时 limit 取已加载窗口大小（行集合不变、滚动位置不动），否则只取一页；
+    /// 过期回调严格丢弃，旧列表保留到新首批落地，不再白屏闪。
+    private func fetchNativeClips(generation: UInt64, keepingWindow: Bool) {
         guard searchGeneration == generation else { return }
         let dbPath = RustCoreClient.defaultClipsDBPath
-        let parsed = ClipSearchQuery.parse(query)
-        let hasQuery = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let activeGroup = groupFilter
-        let isFavoriteGroup = activeGroup == "fav"
-        let customGroup = groups.contains(where: { $0.id == activeGroup }) ? activeGroup : nil
-        let strictFavorite = parsed.favoriteOnly || (!hasQuery && isFavoriteGroup)
-        let priorityFavorite = hasQuery && isFavoriteGroup
-        let strictGroup = hasQuery ? nil : customGroup
-        let priorityGroup = hasQuery ? customGroup : nil
-        let tag = parsed.tagOnly ?? Self.semanticTag(for: parsed.kind)
-        let queryText = parsed.text.isEmpty ? nil : parsed.text
-        let limit = pageSize
-        let offset = currentPage * pageSize
+        let filter = nativeListFilter()
+        let limit = keepingWindow ? max(pageSize, clipFeed.items.count) : pageSize
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = try? RustCoreClient.shared.clipsList(
                 dbPath: dbPath,
-                query: queryText,
-                tag: tag,
-                favoriteOnly: strictFavorite ? true : nil,
-                groupId: strictGroup,
-                priorityFavorite: priorityFavorite ? true : nil,
-                priorityGroupId: priorityGroup,
+                query: filter.query,
+                tag: filter.tag,
+                favoriteOnly: filter.favoriteOnly,
+                groupId: filter.groupId,
+                priorityFavorite: filter.priorityFavorite,
+                priorityGroupId: filter.priorityGroupId,
                 limit: limit,
-                offset: offset
+                offset: 0
             )
             DispatchQueue.main.async {
                 guard let self, self.searchGeneration == generation, let result else { return }
-                let total = result.total ?? result.clips.count
-                let pages = max(1, (total + self.pageSize - 1) / self.pageSize)
-                if self.currentPage >= pages {
-                    self.currentPage = pages - 1
-                    self.reloadNativeClips()
-                    return
+                self.clipFeed.applyFirstPage(
+                    result.clips.map { $0.toClipItem() },
+                    total: result.total ?? result.clips.count,
+                    generation: self.clipFeed.generation
+                )
+                self.publishClipFeed()
+                if !keepingWindow {
+                    // 搜索 / 切分组首页：选中回落首条并回顶（等新行布局完成再滚）。
+                    self.selectedClipID = nil
+                    DispatchQueue.main.async { NotificationCenter.default.post(name: .cfScrollToTop, object: nil) }
                 }
-                self.totalClips = total
-                self.nativeClips = result.clips.map { $0.toClipItem() }
                 self.ensureSelectionVisible()
                 self.bump()
             }
         }
+    }
+
+    /// 滚动触底 / 键盘靠近末尾时追加下一批：单飞锁 + hasMore 由 ClipFeedState 保护（连发只放行一次）；
+    /// 响应按 id 去重追加到底部，绝不替换已有行、不回顶，过期代际回调由 feed 丢弃；失败解锁允许重试。
+    func loadMoreNativeClips() {
+        guard let request = clipFeed.beginLoadMore() else { return }
+        let dbPath = RustCoreClient.defaultClipsDBPath
+        let filter = nativeListFilter()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = try? RustCoreClient.shared.clipsList(
+                dbPath: dbPath,
+                query: filter.query,
+                tag: filter.tag,
+                favoriteOnly: filter.favoriteOnly,
+                groupId: filter.groupId,
+                priorityFavorite: filter.priorityFavorite,
+                priorityGroupId: filter.priorityGroupId,
+                limit: request.limit,
+                offset: request.offset
+            )
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard let result else {
+                    self.clipFeed.failLoadMore(generation: request.generation)
+                    return
+                }
+                let added = self.clipFeed.appendPage(
+                    result.clips.map { $0.toClipItem() },
+                    total: result.total ?? (request.offset + result.clips.count),
+                    generation: request.generation
+                )
+                if added > 0 {
+                    self.publishClipFeed()
+                    self.bump()
+                }
+            }
+        }
+    }
+
+    /// 当前搜索 / 分组条件快照；首页重拉与滚动追加共用，保证两批查询口径一致。
+    private func nativeListFilter() -> (
+        query: String?, tag: String?, favoriteOnly: Bool?, groupId: String?,
+        priorityFavorite: Bool?, priorityGroupId: String?
+    ) {
+        let parsed = ClipSearchQuery.parse(query)
+        let hasQuery = isGlobalSearch
+        let isFavoriteGroup = groupFilter == "fav"
+        let customGroup = groups.contains(where: { $0.id == groupFilter }) ? groupFilter : nil
+        let strictFavorite = parsed.favoriteOnly || (!hasQuery && isFavoriteGroup)
+        return (
+            query: parsed.text.isEmpty ? nil : parsed.text,
+            tag: parsed.tagOnly ?? Self.semanticTag(for: parsed.kind),
+            favoriteOnly: strictFavorite ? true : nil,
+            groupId: hasQuery ? nil : customGroup,
+            priorityFavorite: hasQuery && isFavoriteGroup ? true : nil,
+            priorityGroupId: hasQuery ? customGroup : nil
+        )
     }
 
     // MARK: - 内存回退分页 / 全局搜索（真实模式走 Rust SQLite）

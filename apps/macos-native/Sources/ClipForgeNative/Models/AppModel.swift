@@ -96,14 +96,20 @@ final class AppModel: ObservableObject {
     @Published var ocrMode: OCRMode
     /// 顶部内容感知智能快捷按钮配置（`cf.smartActions.config` 持久化）。
     @Published var smartActionsConfig: SmartActionsConfig
-    /// Rust SQLite 剪贴板库当前列表（仅在 nativeClipsMode 生效）。
+    /// Rust SQLite 剪贴板库当前列表（仅在 nativeClipsMode 生效）；真实模式下恒等于 clipFeed.items，didSet 把其余路径的本地改动（原地编辑 / 置顶 / 删除）收编进窗口、避免被回写冲掉。
     @Published var nativeClips: [ClipItem] = [] {
-        didSet { invalidateFilterCache() }
+        didSet {
+            invalidateFilterCache()
+            guard nativeClipsMode, nativeClips != clipFeed.items else { return }
+            clipFeed.applyFirstPage(nativeClips, total: totalClips, generation: clipFeed.beginReset())
+        }
     }
     /// 当前页（0-based）与全库命中总数；固定每页 20 条，翻页覆盖全库。
     @Published var currentPage: Int = 0
     @Published var totalClips: Int = 0
     let pageSize: Int = 20
+    /// 滚动懒加载窗口（首批 + 追加页，见 ClipFeedState）：单飞锁、hasMore、代际隔离；@Published 驱动底栏「加载中…」。
+    @Published var clipFeed = ClipFeedState(pageSize: 20, maxItems: 400)
     /// 搜索代际号：每次输入 / 翻页 / 切分组递增，用于丢弃过期 Rust 回调。
     var searchGeneration: UInt64 = 0
     /// 是否已成功接入 Rust 剪贴板库；false 时回退内存种子。
@@ -317,7 +323,7 @@ final class AppModel: ObservableObject {
         currentPage = 0
         refreshTotalForMemoryMode()
         ensureSelectionVisible()
-        if nativeClipsMode { reloadNativeClips() }
+        if nativeClipsMode { reloadNativeClips(keepingWindow: false) }
     }
 
     /// 切换主面板唤起位置并实时持久化到 `cf.placement`。
@@ -365,8 +371,9 @@ final class AppModel: ObservableObject {
         onClipSwitch?(id)
     }
 
-    /// 键盘 ↑ / ↓ 切条；中间页在页末继续向下 / 页首继续向上时自动翻页并锚定新页第 1 条。
+    /// 键盘 ↑ / ↓ 切条；内存模式中间页在页末继续向下 / 页首继续向上时自动翻页并锚定新页第 1 条。
     /// 第 1 页首条按 ↑ / 末页末条按 ↓ 稳稳停住（不隐身回绕到另一端）；首条时发滚动回顶信号确保第 1 条完全可见。
+    /// 真实模式为无限窗口：靠近已加载末尾 3 条内即预拉下一批，末尾再按 ↓ 只触发追加、不整页替换。
     func moveSelection(_ delta: Int) {
         if !selectedClipIDs.isEmpty { clearSelection() }
         let list = filteredClips
@@ -374,7 +381,7 @@ final class AppModel: ObservableObject {
         let current = list.firstIndex(where: { $0.id == selectedClipID }) ?? (delta > 0 ? -1 : 0)
         let target = current + delta
         if target >= list.count {
-            if currentPage + 1 < totalPages { nextPage() }
+            if nativeClipsMode { loadMoreNativeClips() } else if currentPage + 1 < totalPages { nextPage() }
             return
         }
         if target < 0 {
@@ -387,6 +394,7 @@ final class AppModel: ObservableObject {
             }
             return
         }
+        if nativeClipsMode, target + 3 >= list.count { loadMoreNativeClips() }
         selectClip(list[target].id, openCompanion: false)
     }
 

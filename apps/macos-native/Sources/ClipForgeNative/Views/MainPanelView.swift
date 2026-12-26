@@ -2,13 +2,12 @@ import SwiftUI
 import Foundation
 import AppKit
 
-/// 主面板（468×560）：分组筛选条（含设置 / 速查入口）+ 感知条 + 54pt 双行列表（LazyVStack）+ 极简翻页底栏。
+/// 主面板（468×560）：分组筛选条（含设置 / 速查入口）+ 感知条 + 54pt 双行列表（LazyVStack，真实模式滚动懒加载）+ 极简底栏。
 /// 搜索输入与 ⌥1–⌥4 动作钮已上移到紧贴面板上方的悬浮动作条（见 FloatingActionBarView），列表独占全部垂直空间。
 struct MainPanelView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var wheelPageTask: DispatchWorkItem?
-    @State private var isAtBottom = false
 
     var body: some View {
         let items = model.filteredClips
@@ -137,71 +136,55 @@ struct MainPanelView: View {
             if items.isEmpty {
                 emptyState
             } else {
-                GeometryReader { geo in
-                    ScrollViewReader { proxy in
-                        ScrollView(.vertical, showsIndicators: false) {
-                            LazyVStack(spacing: 2) {
-                                ForEach(Array(items.enumerated()), id: \.element.id) { index, clip in
-                                    ClipRowView(
-                                        clip: clip,
-                                        isActive: clip.id == model.selectedClipID,
-                                        shortcutNumber: index < 9 ? index + 1 : nil,
-                                        showsPriorityHint: model.isGlobalSearch
-                                            && model.hasPriorityFilter
-                                            && !model.isClipInPriorityGroup(clip),
-                                        onTap: { handleRowTap(clip) },
-                                        onDoubleTap: { model.requestPasteClip(clip) },
-                                        onPreview: {
-                                            model.clearSelection()
-                                            model.openPreview(clipID: clip.id)
-                                        },
-                                        onToggleFavorite: { model.toggleFavorite(clipID: clip.id) },
-                                        onCopy: { model.copyClipAndToast(clip) },
-                                        onDelete: { _ = model.deleteClip(clip.id) },
-                                        onPastePlainText: { model.requestPasteClip(clip, plainText: true) },
-                                        onCopyFilePaths: { model.copyFilePaths(clip) },
-                                        onCopyImage: { model.copyClip(clip, form: .image) },
-                                        onRevealInFinder: { model.revealClipInFinder(clip) },
-                                        isMultiSelected: model.selectedClipIDs.contains(clip.id),
-                                        density: model.listDensity
-                                    )
-                                    .id(clip.id)
-                                }
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVStack(spacing: 2) {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { index, clip in
+                                ClipRowView(
+                                    clip: clip,
+                                    isActive: clip.id == model.selectedClipID,
+                                    shortcutNumber: index < 9 ? index + 1 : nil,
+                                    showsPriorityHint: model.isGlobalSearch
+                                        && model.hasPriorityFilter
+                                        && !model.isClipInPriorityGroup(clip),
+                                    onTap: { handleRowTap(clip) },
+                                    onDoubleTap: { model.requestPasteClip(clip) },
+                                    onPreview: {
+                                        model.clearSelection()
+                                        model.openPreview(clipID: clip.id)
+                                    },
+                                    onToggleFavorite: { model.toggleFavorite(clipID: clip.id) },
+                                    onCopy: { model.copyClipAndToast(clip) },
+                                    onDelete: { _ = model.deleteClip(clip.id) },
+                                    onPastePlainText: { model.requestPasteClip(clip, plainText: true) },
+                                    onCopyFilePaths: { model.copyFilePaths(clip) },
+                                    onCopyImage: { model.copyClip(clip, form: .image) },
+                                    onRevealInFinder: { model.revealClipInFinder(clip) },
+                                    isMultiSelected: model.selectedClipIDs.contains(clip.id),
+                                    density: model.listDensity
+                                )
+                                .id(clip.id)
                             }
-                            .padding(.top, 4)
-                            .padding(.horizontal, 8)
-                            .padding(.bottom, 8)
-                            // 触底哨兵：滚到底部停留 220ms 才触发翻页，避免快速滚动误跳。
-                            Color.clear
-                                .frame(height: 1)
-                                .background {
-                                    GeometryReader { inner in
-                                        Color.clear.preference(
-                                            key: ClipBottomOffsetKey.self,
-                                            value: inner.frame(in: .named("cfClipScroll")).maxY
-                                        )
-                                    }
-                                }
+                            // 触底哨兵：作为懒加载子项仅在滚入视口时实例化、滚离即销毁，
+                            // 不再经 GeometryReader / preference 逐像素冒泡触发整页 body 重算。
+                            ClipBottomSentinel(onVisible: startWheelPageTask, onHidden: cancelWheelPageTask)
                         }
-                        .coordinateSpace(name: "cfClipScroll")
-                        .onPreferenceChange(ClipBottomOffsetKey.self) { bottom in
-                            handleBottomOffset(bottom, viewport: geo.size.height, items: items)
-                        }
-                        .onChange(of: model.selectedClipID) { _, newValue in
-                            guard let newValue else { return }
-                            // 始终带轻柔动画滚到选中行：首条置顶（紧贴筛选条下方、不被遮挡），其余最小滚动到可见，任何时候都一眼看清选中了哪一条。
-                            let anchor: UnitPoint? = newValue == model.filteredClips.first?.id ? .top : nil
-                            withAnimation(reduceMotion ? nil : DesignTokens.easeFast) {
-                                proxy.scrollTo(newValue, anchor: anchor)
-                            }
-                        }
-                        .onChange(of: model.currentPage) { _, _ in
-                            cancelWheelPageTask()
-                            scrollToPageTop(proxy)
-                        }
-                        .onReceive(NotificationCenter.default.publisher(for: .cfScrollToTop)) { _ in
-                            scrollToPageTop(proxy)
-                        }
+                        .padding(.top, 4)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 6) // 6 + 行距 2 + 哨兵 1 = 原底部 8 + 哨兵 1，内容高度不变
+                    }
+                    .onChange(of: model.selectedClipID) { _, newValue in
+                        guard let newValue else { return }
+                        // 无动画即时滚到选中行（键盘连按 ↑/↓ 零动画事务、零滞后）：首条置顶（紧贴筛选条下方、不被遮挡），其余最小滚动到可见。
+                        let anchor: UnitPoint? = newValue == model.filteredClips.first?.id ? .top : nil
+                        proxy.scrollTo(newValue, anchor: anchor)
+                    }
+                    .onChange(of: model.currentPage) { _, _ in
+                        cancelWheelPageTask()
+                        scrollToPageTop(proxy)
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: .cfScrollToTop)) { _ in
+                        scrollToPageTop(proxy)
                     }
                 }
             }
@@ -215,35 +198,24 @@ struct MainPanelView: View {
         proxy.scrollTo(first, anchor: .top)
     }
 
-    /// 列表触底检测：仅在满页且还有下一页时，停留 220ms 后翻页并锚定新页第 1 条。
-    private func handleBottomOffset(_ bottom: CGFloat, viewport: CGFloat, items: [ClipItem]) {
-        guard items.count == model.pageSize,
-              model.currentPage + 1 < model.totalPages,
-              viewport > 0 else {
-            cancelWheelPageTask()
-            return
-        }
-        guard bottom > 0 && bottom <= viewport + 2 else {
-            cancelWheelPageTask()
-            return
-        }
-        guard !isAtBottom else { return }
-        isAtBottom = true
+    /// 触底：真实模式有未加载行就追加下一批（单飞锁由 ClipFeedState 保护，哨兵连发无害；只追加到底部，绝不整页替换回顶）；
+    /// 内存模式仅在还有下一页时，哨兵滚入视口后停留 220ms 才翻页并锚定新页第 1 条（快速滚过不误跳）。
+    private func startWheelPageTask() {
+        let native = model.nativeClipsMode
+        guard (native ? model.clipFeed.hasMore : model.currentPage + 1 < model.totalPages) else { return }
         wheelPageTask?.cancel()
         let task = DispatchWorkItem { [model] in
             wheelPageTask = nil
-            guard model.currentPage + 1 < model.totalPages else { return }
-            model.nextPage()
+            if native { model.loadMoreNativeClips() } else if model.currentPage + 1 < model.totalPages { model.nextPage() }
         }
         wheelPageTask = task
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: task)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (native ? 0.0 : 0.22), execute: task)
     }
 
-    /// 取消触底翻页并解除锁定（离底 / 翻页后调用）。
+    /// 取消触底翻页（哨兵滚离视口 / 翻页后调用）。
     private func cancelWheelPageTask() {
         wheelPageTask?.cancel()
         wheelPageTask = nil
-        isAtBottom = false
     }
 
     /// 行点击：⌘Click 切换多选、⇧Click 从锚点扩展区间（均不误开详情）；普通点击零延迟退出多选、选中并直接展开 / 更新右侧详情预览
@@ -302,14 +274,27 @@ struct MainPanelView: View {
 
     private var footer: some View {
         HStack(spacing: 0) {
-            Text("\(model.totalClips) 条")
-                .font(.cfSans(10.5))
-                .foregroundStyle(CFColor.ink3)
-            if model.currentPage > 0 {
-                Text("第 \(model.currentPage + 1) 页")
-                    .font(.cfMono(10))
-                    .foregroundStyle(CFColor.ink3.opacity(0.75))
-                    .padding(.leading, 6)
+            if model.nativeClipsMode {
+                // 无限窗口：未全部加载时显示「已加载 N / 总数」，否则只显示总数；追加中轻显「加载中…」。
+                Text(model.nativeClips.count < model.totalClips ? "已加载 \(model.nativeClips.count) / \(model.totalClips)" : "\(model.totalClips) 条")
+                    .font(.cfSans(10.5))
+                    .foregroundStyle(CFColor.ink3)
+                if model.clipFeed.isLoadingMore {
+                    Text("加载中…")
+                        .font(.cfSans(10.5))
+                        .foregroundStyle(CFColor.ink3.opacity(0.75))
+                        .padding(.leading, 6)
+                }
+            } else {
+                Text("\(model.totalClips) 条")
+                    .font(.cfSans(10.5))
+                    .foregroundStyle(CFColor.ink3)
+                if model.currentPage > 0 {
+                    Text("第 \(model.currentPage + 1) 页")
+                        .font(.cfMono(10))
+                        .foregroundStyle(CFColor.ink3.opacity(0.75))
+                        .padding(.leading, 6)
+                }
             }
             Spacer(minLength: 6)
             HStack(spacing: 10) {
@@ -364,11 +349,16 @@ private struct FooterHint: View {
     }
 }
 
-/// 列表底部偏移 preference：判断滚动容器是否真正触底。
-private struct ClipBottomOffsetKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
+/// 列表触底哨兵（LazyVStack 末项）：滚入视口即上报可见、滚离即上报隐藏，替代逐像素 preference 冒泡。
+private struct ClipBottomSentinel: View {
+    let onVisible: () -> Void
+    let onHidden: () -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(height: 1)
+            .onAppear(perform: onVisible)
+            .onDisappear(perform: onHidden)
     }
 }
 

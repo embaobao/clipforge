@@ -196,7 +196,7 @@ extension PanelManager {
             model.togglePinnedRef()
             return nil
         }
-        if command && shift && key == "f" {
+        if command && shift && (key == "f" || keyCode == 3) {
             model.toggleFavoriteCurrentClip()
             return nil
         }

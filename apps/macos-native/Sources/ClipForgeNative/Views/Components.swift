@@ -56,20 +56,28 @@ struct VisualEffectView: NSViewRepresentable {
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
         if nsView.material != material { nsView.material = material }
         if nsView.blendingMode != blendingMode { nsView.blendingMode = blendingMode }
-        nsView.state = .active
-        nsView.isEmphasized = false
-        nsView.maskImage = Self.maskImage(for: cornerRadius)
-        nsView.layer?.cornerRadius = cornerRadius
-        nsView.layer?.cornerCurve = .continuous
-        nsView.layer?.masksToBounds = true
-        nsView.layer?.borderWidth = 0
-        nsView.layer?.backgroundColor = NSColor.clear.cgColor
+        // 每次 SwiftUI 重绘（哪怕只是 hover 了一行）都会走到这里：只在值真正变化时才写入，
+        // 无条件重设 maskImage / 图层属性会迫使 CoreAnimation 重算整窗毛玻璃。
+        if nsView.state != .active { nsView.state = .active }
+        if nsView.isEmphasized { nsView.isEmphasized = false }
+        // 圆角与遮罩成对更新（遮罩按圆角缓存），圆角未变则完全不触碰。
+        if nsView.layer?.cornerRadius != cornerRadius {
+            nsView.layer?.cornerRadius = cornerRadius
+            nsView.maskImage = Self.maskImage(for: cornerRadius)
+        }
+        if nsView.layer?.cornerCurve != .continuous { nsView.layer?.cornerCurve = .continuous }
+        if nsView.layer?.masksToBounds != true { nsView.layer?.masksToBounds = true }
+        if nsView.layer?.borderWidth != 0 { nsView.layer?.borderWidth = 0 }
+        if nsView.layer?.backgroundColor != NSColor.clear.cgColor {
+            nsView.layer?.backgroundColor = NSColor.clear.cgColor
+        }
         applyIntensity(to: nsView)
     }
 
     private func applyIntensity(to view: NSVisualEffectView) {
         let t = min(max((intensity - 16) / 48, 0), 1)
-        view.alphaValue = CGFloat(0.60 + 0.40 * t)
+        let alpha = CGFloat(0.60 + 0.40 * t)
+        if view.alphaValue != alpha { view.alphaValue = alpha }
     }
 }
 

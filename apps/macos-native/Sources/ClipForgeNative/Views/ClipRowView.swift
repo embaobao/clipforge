@@ -103,9 +103,7 @@ struct ClipRowView: View {
             NSItemProvider(object: "clip:\(clip.id)" as NSString)
         }
         .animation(reduceMotion ? nil : DesignTokens.easeFast, value: isHovered)
-        // 选中态高亮轻量顺滑过渡（reduceMotion 时直出），避免生硬闪烁。
-        .animation(reduceMotion ? nil : DesignTokens.easeSnappy, value: isActive)
-        .animation(reduceMotion ? nil : DesignTokens.easeFast, value: isMultiSelected)
+        // 选中 / 多选高亮直切不挂动画：键盘连按 ↑/↓ 时每按一次只改两行背景，零并发动效事务、零滞后（如 Alfred/Spotlight）。
     }
 
     /// 行背景优先级：多选浅蓝 > 当前行 > hover > 透明。
@@ -136,12 +134,7 @@ struct ClipRowView: View {
         if clip.imageFile != nil || !clip.filePaths.isEmpty {
             ClipAttachmentIcon(clip: clip)
         } else {
-            Image(nsImage: AppIconCache.shared.icon(for: clip.app))
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 18, height: 18)
-                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
-                .help(clip.app)
+            RowAppIcon(app: clip.app)
         }
     }
 
@@ -279,5 +272,36 @@ private struct RowActionButton: View {
         .onHover { hovering = $0 }
         .animation(DesignTokens.easeFast, value: hovering)
         .help(help)
+    }
+}
+
+/// 行首应用图标：构造时同步读一次内存缓存（命中零 I/O、首帧直出），未命中经 `AppIconCache.loadIconAsync`
+/// 后台解析后只更新一次 `@State`；行 body 内绝不同步扫盘或遍历运行中应用。
+private struct RowAppIcon: View {
+    let app: String
+    @State private var icon: NSImage?
+
+    init(app: String) {
+        self.app = app
+        _icon = State(initialValue: AppIconCache.shared.cachedIcon(for: app))
+    }
+
+    var body: some View {
+        Group {
+            if let icon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 18, height: 18)
+                    .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+            } else {
+                Color.clear.frame(width: 18, height: 18)
+            }
+        }
+        .task(id: app) {
+            guard icon == nil else { return }
+            icon = await AppIconCache.shared.loadIconAsync(for: app)
+        }
+        .help(app)
     }
 }

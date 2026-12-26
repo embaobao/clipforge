@@ -8,6 +8,8 @@ final class AppIconCache: @unchecked Sendable {
 
     private let cache = NSCache<NSString, NSImage>()
     private let lock = NSLock()
+    /// 串行解析队列：图标解析（运行中应用遍历 / 目录探测 / 重绘）全部离主线程。
+    private let resolveQueue = DispatchQueue(label: "dev.clipforge.native.appicon", qos: .userInitiated)
     private let iconSize: CGFloat = 18
 
     init() {
@@ -26,7 +28,16 @@ final class AppIconCache: @unchecked Sendable {
         return image
     }
 
-    /// 仅查询缓存（不触发解析），供测试与轻量校验使用。
+    /// 异步获取应用图标：内存命中直接返回；未命中在 `.userInitiated` 后台队列解析并写回 `NSCache`，主线程零扫盘。
+    /// 负结果（SF Symbol 兜底）同样入缓存，未知应用不会反复解析。
+    func loadIconAsync(for appName: String) async -> NSImage {
+        if let cached = cache.object(forKey: Self.cacheKey(appName) as NSString) { return cached }
+        return await withCheckedContinuation { continuation in
+            resolveQueue.async { continuation.resume(returning: self.icon(for: appName)) }
+        }
+    }
+
+    /// 仅查询缓存（不触发解析）：列表行首帧快速路径，也供测试与轻量校验使用。
     func cachedIcon(for appName: String) -> NSImage? {
         cache.object(forKey: Self.cacheKey(appName) as NSString)
     }

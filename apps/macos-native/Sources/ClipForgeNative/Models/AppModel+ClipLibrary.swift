@@ -272,9 +272,7 @@ extension AppModel {
                 item.time = "刚刚"
                 nativeClips.remove(at: index)
                 nativeClips.insert(item, at: 0)
-                if nativeClips.count > pageSize {
-                    nativeClips = Array(nativeClips.prefix(pageSize))
-                }
+                // 保持已加载滚动窗口不被截回 pageSize（统一由 clipFeed.maxItems 封顶）。
             }
             bump()
             let dbPath = RustCoreClient.defaultClipsDBPath
