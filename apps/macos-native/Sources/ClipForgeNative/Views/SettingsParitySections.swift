@@ -125,18 +125,26 @@ struct SettingsPermissionsSection: View {
             SettingsTitleBlock(title: "权限中心", subtitle: "系统权限红绿灯一眼看清：绿色已授权、琥珀待授权、红色已拒绝；点按按钮直达对应系统设置。")
             trafficLights
             PreferenceGroupCard {
-                PreferenceRow(title: "辅助功能（自动回贴）", subtitle: "用于自动粘贴回贴；未授权时仍可复制到剪贴板", showsDot: true, dotOk: accessibilityTrusted) {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 6) {
+                        DotIndicator(ok: accessibilityTrusted)
+                        Text("辅助功能（自动回贴）")
+                            .font(.cfSans(12.5, .medium))
+                            .foregroundStyle(CFColor.ink)
+                        Spacer(minLength: 6)
                         StatusPill(text: accessibilityTrusted ? "已授权" : "待授权", fg: accessibilityTrusted ? CFColor.green : CFColor.amber, bg: accessibilityTrusted ? CFColor.greenSoft : CFColor.amberSoft)
-                        CFButton(accessibilityTrusted ? "重新检查" : "打开系统设置", height: 25) {
-                            if accessibilityTrusted {
-                                accessibilityTrusted = AXIsProcessTrusted()
-                            } else {
-                                openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-                            }
-                        }
                     }
+                    Text("点击「请求并自动添加」让系统自动列入 ClipForge；如未出现可拖拽下方图标，或点「+」粘贴路径。")
+                        .font(.cfSans(11))
+                        .foregroundStyle(CFColor.ink2)
+                    AccessibilityGrantView(
+                        trusted: accessibilityTrusted,
+                        onRefresh: { accessibilityTrusted = AXIsProcessTrusted() },
+                        onNotify: { model.showToast($0) }
+                    )
                 }
+                .padding(.vertical, 10)
+                .padding(.horizontal, 12)
                 RowDivider()
                 PreferenceRow(title: "提醒事项（EventKit）", subtitle: "EventKit \(model.reminders.statusText) · Todo 双向同步", showsDot: true, dotOk: model.reminders.isAuthorized) {
                     HStack(spacing: 6) {
@@ -217,10 +225,10 @@ struct SettingsPermissionsSection: View {
             get: { launchAtLogin },
             set: { newValue in
                 switch AutostartService.setEnabled(newValue) {
-                case .enabled:
+                case .enabled(let method):
                     launchAtLogin = true
                     _ = model.patchAppConfig(["launchAtLogin": true])
-                    model.showToast("已开启开机自启")
+                    model.showToast("已开启开机自启（\(method)）")
                 case .disabled:
                     launchAtLogin = false
                     _ = model.patchAppConfig(["launchAtLogin": false])

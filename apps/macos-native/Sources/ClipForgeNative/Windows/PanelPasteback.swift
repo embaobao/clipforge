@@ -128,10 +128,9 @@ extension PanelManager {
         }
     }
 
-    /// 直达「系统设置 → 隐私与安全性 → 辅助功能」。
+    /// 自动向系统请求辅助功能授权（将 ClipForge 登记进列表）并直达「系统设置 → 隐私与安全性 → 辅助功能」。
     func openAccessibilitySettings() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else { return }
-        NSWorkspace.shared.open(url)
+        AccessibilityPermission.requestAndOpenSettings()
     }
 
     /// 激活原应用并等待焦点交接后派发 ⌘V：每 16ms 检查其是否成为 frontmost，成为后至少稳定 60ms 再发送；

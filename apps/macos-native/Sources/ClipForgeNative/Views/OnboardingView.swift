@@ -68,38 +68,11 @@ struct OnboardingView: View {
                 Text("授权后可按 ↵ 自动粘贴回原应用；未授权仍可复制到剪贴板。")
                     .font(.cfSans(11.2))
                     .foregroundStyle(CFColor.ink2)
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(spacing: 5) {
-                        if let icon = AppAssets.appIcon() {
-                            Image(nsImage: icon)
-                                .resizable()
-                                .frame(width: 44, height: 44)
-                                .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
-                                .help("拖到系统设置「辅助功能」列表中")
-                        }
-                        Text("拖我到「辅助功能」列表")
-                            .font(.cfSans(9.5, .medium))
-                            .foregroundStyle(CFColor.ink2)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(CFColor.well)
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        CFButton("在 Finder 中显示", height: 26) {
-                            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-                        }
-                        CFButton("打开系统设置", kind: .primary, height: 26) {
-                            openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-                        }
-                        CFButton("重新检查", kind: .ghost, height: 24) {
-                            accessibilityTrusted = AXIsProcessTrusted()
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
+                AccessibilityGrantView(
+                    trusted: accessibilityTrusted,
+                    onRefresh: { accessibilityTrusted = AXIsProcessTrusted() },
+                    onNotify: { model.showToast($0) }
+                )
             }
             .padding(.vertical, 12)
         }
