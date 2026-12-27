@@ -96,6 +96,7 @@ extension PanelManager {
     /// 主面板收起：0.12s 轻淡出后 orderOut；新唤起通过代际号打断收起，避免闪烁。
     func hideMainPanel(animated: Bool) {
         guard let main = mainPanel, main.isVisible else { return }
+        model.dismissPromptPalette()
         mainHideGeneration += 1
         let generation = mainHideGeneration
         guard animated && !reduceMotionEnabled else {

@@ -1,20 +1,78 @@
 import SwiftUI
 
-/// 普通用户友好区：一键开箱常用模板（开关 + 预览/编辑）与三个直白的自动衔接开关。
+/// 普通用户友好区：一键开箱常用模板（开关 + 预览/编辑）、可视化快捷提示词编排器（折叠直达）与三个直白的自动衔接开关。
 struct SettingsOnboardSection: View {
     @EnvironmentObject private var model: AppModel
     let onPresent: (SettingsModal) -> Void
+    /// 快捷提示词编排器折叠态。
+    @State private var editorExpanded = false
+    /// 编排器初始选中模板（「存为快捷提示词」/ 面板「管理快捷提示词…」直达时定位；变化时以 `.id` 重建编排器）。
+    @State private var editorSelectedID: String?
+    /// 编排器直达请求（见 `PromptEditorLaunch`），消费后清空。
+    @AppStorage(PromptEditorLaunch.key) private var editorRequest = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             templatesSection
+            editorSection
             autoActionsSection
             SettingsSmartActionsSection()
         }
         .onAppear {
             if model.appConfig == nil { model.refreshAppConfig() }
             model.ensureCommonTemplates()
+            consumeEditorRequest()
         }
+        .onChange(of: editorRequest) { _, _ in consumeEditorRequest() }
+    }
+
+    // MARK: - 快捷提示词编排器
+
+    /// 可视化编排快捷提示词（折叠卡片）：左栏模板列表 + 右栏三段卡片；预览取真实剪贴板，「试跑一次」按协议真实执行（结果按模板约定的去向落点）。
+    private var editorSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel("快捷提示词")
+                .padding(.horizontal, 2)
+            Text("主面板输入 / 或点悬浮条 ⋯ 即可调用；每条模板自己约定结果去向：复制 / 置顶 / 详情回显 / 直接键入。")
+                .font(.cfSans(10.5))
+                .foregroundStyle(CFColor.ink3)
+                .padding(.horizontal, 2)
+            PreferenceGroupCard {
+                DisclosureGroup(isExpanded: $editorExpanded) {
+                    PromptProtocolEditorView(
+                        previewContext: model.activeClipboardContext,
+                        initialSelectedID: editorSelectedID,
+                        onTemplatesChanged: { _ in model.bump() },
+                        onTestRun: { model.executePromptTemplate($0) }
+                    )
+                    .id(editorSelectedID)
+                    .frame(height: 420)
+                    .padding(.top, 8)
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("可视化编排快捷提示词")
+                            .font(.cfSans(11.5, .medium))
+                            .foregroundStyle(CFColor.ink)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text("\(model.promptTemplates.count) 条 · 点开调整说法与去向")
+                            .font(.cfSans(10))
+                            .foregroundStyle(CFColor.ink3)
+                            .lineLimit(1)
+                    }
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                }
+            }
+        }
+    }
+
+    /// 消费直达请求：展开编排器并定位到请求的模板（`*` 只展开）。
+    private func consumeEditorRequest() {
+        guard !editorRequest.isEmpty else { return }
+        editorExpanded = true
+        editorSelectedID = editorRequest == "*" ? nil : editorRequest
+        editorRequest = ""
     }
 
     // MARK: - 常用模板

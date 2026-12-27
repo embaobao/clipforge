@@ -8,6 +8,8 @@ struct SpotlightRunRequest: Sendable {
     let clip: ClipItem
     let systemPrompt: String
     let userPrompt: String
+    /// 快捷提示词协议模板；非 nil 时收尾改走模板守卫校验并按 `delivery` 落点（见 `AppModel+PromptProtocol.swift`）。
+    var promptSpec: PromptTemplateSpec? = nil
 }
 
 /// 悬浮动作条极速闭环（提案 floating-prompt-action-bar）：槽位解析、⌥1–⌥4 路由，以及 ⌥1 / ⌥2 的无回填直达生成——
@@ -114,6 +116,15 @@ extension AppModel {
     /// 生成结束：output_guard 完全通过才把结果作为新记录置顶并写入剪贴板；执行失败 / 校验不可用 / 告警 / 阻断一律不写，仅提示可重试。
     func completeSpotlightRun(_ request: SpotlightRunRequest, text: String, validation: OutputValidationModel?, failed: Bool) {
         spotlightRunningActionID = nil
+        // 快捷提示词协议：核心守卫只拦阻断项（空输出 / 报错回吐 / 密钥回泄 / 校验不可用），其余交给模板自身守卫与输出格式校验。
+        if let spec = request.promptSpec {
+            let blocked = validation == nil || validation?.isBlocked == true
+            completePromptTemplateRun(
+                spec, request: request, text: text, failed: failed || blocked,
+                failure: failed ? "执行失败" : spotlightValidationMessage(validation)
+            )
+            return
+        }
         guard !failed, let validation, validation.isOK else {
             failSpotlightRun(request, message: failed ? "执行失败" : spotlightValidationMessage(validation))
             return
@@ -124,10 +135,17 @@ extension AppModel {
     /// 生成失败：原稿与剪贴板都不动，清运行态并给出带「重试」入口的提示。
     func failSpotlightRun(_ request: SpotlightRunRequest, message: String) {
         spotlightRunningActionID = nil
-        let title = SpotlightPromptTemplates.pinnedTitle(forSlotID: request.actionID) ?? "生成"
+        let title = request.promptSpec?.name ?? SpotlightPromptTemplates.pinnedTitle(forSlotID: request.actionID) ?? "生成"
         showToast(
             "\(title)未完成：\(message) · 未改动剪贴板",
-            undo: { [weak self] in self?.runSpotlightTemplate(request.actionID, clip: request.clip) },
+            undo: { [weak self] in
+                // 快捷提示词按同一份渲染输入重试；⌥1 / ⌥2 槽位按原条目重跑。
+                if let spec = request.promptSpec {
+                    self?.executePromptTemplate(spec, preRenderedInput: request.userPrompt)
+                } else {
+                    self?.runSpotlightTemplate(request.actionID, clip: request.clip)
+                }
+            },
             actionTitle: "重试",
             duration: 6
         )
@@ -156,41 +174,51 @@ extension AppModel {
         return (clip.title + "\n" + clip.content).localizedCaseInsensitiveContains(text) ? nil : text
     }
 
-    /// 结果置顶：先重申原稿、再写入新结果（SQLite 按内容去重并置顶），保证新结果第 1 条、原稿第 2 条；
-    /// 新结果同时写入系统剪贴板（先标记自身写回再写，防止被再次采集）。
+    /// 结果置顶：按「结果通过检查后自动复制」开关写剪贴板（先标记自身写回，防止被再次采集），再经 `pinResult` 置顶并收尾。
     private func pinSpotlightResult(_ text: String, request: SpotlightRunRequest) {
         if appConfig?.autoCopyResult ?? true {
             clipboardWatcher?.markSelfWrite()
             _ = copyToPasteboardMarked(text)
         }
-        let original = request.clip
-        if nativeClipsMode {
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                _ = try? RustCoreClient.shared.clipsUpsert(
-                    content: original.content,
-                    appName: original.app == "剪贴板" ? nil : original.app,
-                    kind: original.kind,
-                    url: original.url,
-                    tags: original.tags,
-                    isSensitive: original.isSensitive,
-                    imageFile: original.imageFile,
-                    html: original.html,
-                    rtf: original.rtf,
-                    filePaths: original.filePaths
-                )
-                let result = try? RustCoreClient.shared.clipsUpsert(content: text, appName: "ClipForge")
-                DispatchQueue.main.async { self?.didPinSpotlightResult(result?.clip?.toClipItem()) }
-            }
-        } else if let store = core as? InMemoryCoreStore {
-            store.insertClip(original)
-            let item = makeSpotlightClip(text)
-            store.insertClip(item)
-            didPinSpotlightResult(item)
+        pinResult(text, original: request.clip, source: "ClipForge") { [weak self] clip in
+            self?.didPinSpotlightResult(clip, message: nil)
         }
     }
 
-    /// 置顶落库后：清空检索条件让新结果与原稿同页可见，选中新结果（↵ / ⌘V 直接可用）并刷新第 1 页。
-    private func didPinSpotlightResult(_ clip: ClipItem?) {
+    /// 结果置顶：先重申原稿、再写入新结果（SQLite 按内容去重并置顶），保证新结果第 1 条、原稿第 2 条；
+    /// `source` 为新结果的来源应用名（悬浮条直达为 ClipForge，快捷提示词为模板名），落库后回传新条目；无 DB 环境回退内存列表。
+    func pinResult(_ text: String, original: ClipItem?, source: String, completion: ((ClipItem?) -> Void)? = nil) {
+        if nativeClipsMode {
+            DispatchQueue.global(qos: .userInitiated).async {
+                if let original {
+                    _ = try? RustCoreClient.shared.clipsUpsert(
+                        content: original.content,
+                        appName: original.app == "剪贴板" ? nil : original.app,
+                        kind: original.kind,
+                        url: original.url,
+                        tags: original.tags,
+                        isSensitive: original.isSensitive,
+                        imageFile: original.imageFile,
+                        html: original.html,
+                        rtf: original.rtf,
+                        filePaths: original.filePaths
+                    )
+                }
+                let result = try? RustCoreClient.shared.clipsUpsert(content: text, appName: source)
+                DispatchQueue.main.async { completion?(result?.clip?.toClipItem()) }
+            }
+        } else if let store = core as? InMemoryCoreStore {
+            if let original { store.insertClip(original) }
+            var item = makeSpotlightClip(text)
+            item.app = source
+            store.insertClip(item)
+            completion?(item)
+        }
+    }
+
+    /// 置顶落库后：清空检索条件让新结果与原稿同页可见，选中新结果（↵ / ⌘V 直接可用）并刷新第 1 页；
+    /// `message` 缺省时按自动复制开关给文案。
+    func didPinSpotlightResult(_ clip: ClipItem?, message: String? = nil) {
         if !query.isEmpty { query = "" }
         if groupFilter != "all" { setGroupFilter("all") }
         if currentPage != 0 { currentPage = 0 }
@@ -201,7 +229,7 @@ extension AppModel {
             ensureSelectionVisible()
             bump()
         }
-        showToast((appConfig?.autoCopyResult ?? true) ? "已生成并置顶 · 可直接 ⌘V 键入" : "已生成并置顶")
+        showToast(message ?? ((appConfig?.autoCopyResult ?? true) ? "已生成并置顶 · 可直接 ⌘V 键入" : "已生成并置顶"))
     }
 
     /// 校验结果 → 一句话原因（优先首条问题文案）。

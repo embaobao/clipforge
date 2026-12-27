@@ -30,7 +30,7 @@ final class AppModel: ObservableObject {
             currentPage = 0
             refreshTotalForMemoryMode()
             ensureSelectionVisible()
-            scheduleNativeClipsSearch()
+            scheduleNativeClipsSearch(previous: oldValue)
         }
     }
     @Published var groupFilter: String = "all"

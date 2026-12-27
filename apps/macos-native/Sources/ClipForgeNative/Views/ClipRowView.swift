@@ -25,6 +25,8 @@ struct ClipRowView: View {
     var onCopyImage: (() -> Void)? = nil
     /// 右键「在 Finder 显示」回调（图片 / 文件条目）。
     var onRevealInFinder: (() -> Void)? = nil
+    /// 右键「存为快捷提示词」回调（由 MainPanelView 注入：预填草稿并打开设置页编排器）。
+    var onSaveAsPrompt: (() -> Void)? = nil
     /// 是否位于多选集合（浅蓝高亮 + 细描边）。
     var isMultiSelected: Bool = false
     /// 列表密度：舒适 54pt / 紧凑 42pt，实时生效。
@@ -91,6 +93,8 @@ struct ClipRowView: View {
                 Button("在 Finder 显示") { onRevealInFinder?() }
             }
             Button("粘贴为纯文本") { onPastePlainText?() }
+            Divider()
+            Button("存为快捷提示词") { onSaveAsPrompt?() }
             if OpenTargets.subject(for: clip) != nil {
                 Divider()
                 OpenWithMenuItems(clip: clip)

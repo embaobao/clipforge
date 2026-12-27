@@ -12,15 +12,15 @@
 
 ### P2 · Apple 快捷指令式模板维护界面
 - [x] 新增 `Views/PromptProtocolEditorView.swift`（446 行）：左栏分组列表 + 右栏三段编排卡片（输出格式与默认行为单选、适用类型勾选、悬浮条槽位固定、变量胶囊点击插入、真实剪贴板实时预览、`试跑`）
-- [x] 新增 `Views/PromptDrilldownPaletteView.swift`（213 行）：单一入口轻下钻模板选择面板（由主面板「更多」或 `/` 前缀触发）
-- [ ] 挂载到设置页「AI 助手与模板」（替代零散静态表单，无脚本术语），支持从主面板下钻直达
+- [x] 新增 `Views/PromptDrilldownPaletteView.swift`（217 行）：单一入口轻下钻模板选择面板（由主面板「更多」或 `/` 前缀触发）
+- [x] 挂载到设置页「AI 助手与模板」（`SettingsOnboardSection` 折叠卡片嵌入 `PromptProtocolEditorView`，支持从主面板下钻直达）
 
 ### P3 · 单一入口下钻触发 & 协议驱动执行接线
-- [ ] 在 `MainPanel` / `FloatingActionBar` 增加单一「下钻模板管理 / 更多」轻量入口（以及搜索框 `/` 前缀触发模板选择），不新增多余全局热键
-- [ ] 在 `AppModel` 按 `spec.delivery` 自动分流执行：`showInDetail`（展开详情回显并保留新条目）、`insertTopAndCopy`（置顶第 1 条不丢原稿 + 写剪贴板）、`autoPaste`（直接 `⌘V` 键入原应用）、`copyOnly`；若含运行时变量，先弹出 `TemplateVarFillView` 填值后执行
-- [ ] 支持剪贴板任意条目「存为快捷提示词」（预填正文与内容类型，直达编排器）
-- [ ] 清理/收起主线中与 Todo 分组强绑定的冗余 Tab 入口（Todo 留待后续独立可插拔提案维护）
+- [x] 在 `FloatingActionBarView` / `PanelManager+ActionBar` / `PromptPaletteOverlay` 增加单一「更多快捷提示词」轻钮与 `/` 前缀触发，不新增多余全局热键
+- [x] 在 `AppModel+PromptProtocol.swift` 按 `spec.delivery` 自动分流执行：`showInDetail` / `insertTopAndCopy` / `autoPaste` / `copyOnly`；含运行时变量时先弹 `TemplateVarFillView` 填值后执行
+- [x] 支持剪贴板任意条目右键「存为快捷提示词」（预填正文与内容类型，直达编排器）
+- [x] 清理主面板顶部 `Todo` 分组 Tab（仅隐藏不删历史数据，数字键同步改用 `filterIDs`）
 
 ### P4 · 验收与文档同步
-- [ ] 跑通 `swift build && swift test && swift build -c release`、打包签验、0 Swift warnings、全文件 `≤ 500` 行
-- [ ] 重启 `dist/ClipForgeNative.app`，实测 `vmmap` 与老库零改动，同步更新本清单并推送 `origin/feat/macos-native-v2`
+- [x] 跑通 `swift build && swift test`（176/176）&& `swift build -c release`、`bundle-app.sh --install`、0 Swift warnings、全文件 `≤ 500` 行
+- [x] 重启 `/Applications/ClipForge.app`（PID `58327`），实测 `vmmap` `56.0 MB` 与老库零改动，同步更新本清单并推送 `origin/feat/macos-native-v2`

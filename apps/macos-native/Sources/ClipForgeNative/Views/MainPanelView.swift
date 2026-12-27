@@ -47,6 +47,8 @@ struct MainPanelView: View {
         }
         .animation(reduceMotion ? nil : DesignTokens.ease, value: model.showShortcutHelp)
         .animation(reduceMotion ? nil : DesignTokens.ease, value: model.showGroupPicker)
+        // 快捷提示词下钻：胶囊 `/` 前缀或悬浮条「更多」触发时覆盖在顶部；可见性由覆盖层自己按 `/` 前缀判定，不占布局。
+        .overlay { PromptPaletteOverlay().zIndex(32) }
         .onDisappear { wheelPageTask?.cancel() }
     }
 
@@ -160,6 +162,7 @@ struct MainPanelView: View {
                                     onCopyFilePaths: { model.copyFilePaths(clip) },
                                     onCopyImage: { model.copyClip(clip, form: .image) },
                                     onRevealInFinder: { model.revealClipInFinder(clip) },
+                                    onSaveAsPrompt: { model.saveClipAsPromptTemplate(clip) },
                                     isMultiSelected: model.selectedClipIDs.contains(clip.id),
                                     density: model.listDensity
                                 )

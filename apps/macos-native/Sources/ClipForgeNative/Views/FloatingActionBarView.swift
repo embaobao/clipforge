@@ -11,9 +11,12 @@ enum FloatingBarStyle {
     static let spacing: CGFloat = 8
     /// 透明外扩边距：承载窗口比可见内容四周各大 10pt，给胶囊与每颗圆钮各自的柔和投影（radius 8 / y 3）与 hover 缩放留足绘制空间，绝不裁切。
     static let outset: CGFloat = 10
+    /// 「更多快捷提示词」小圆钮直径：比 46pt 动作钮低一档，不抢主打位；胶囊自适应让出这段宽度，整条可见宽度仍与主面板 1:1 齐平。
+    static let moreSize: CGFloat = 32
 }
 
-/// macOS 聚焦搜索（Spotlight）风格的悬浮动作条：左侧 46pt 液态毛玻璃搜索胶囊，右侧 4 颗 46×46 圆形玻璃动作钮。
+/// macOS 聚焦搜索（Spotlight）风格的悬浮动作条：左侧 46pt 液态毛玻璃搜索胶囊，右侧 4 颗 46×46 圆形玻璃动作钮 +
+/// 1 枚 32pt「更多快捷提示词」小圆钮（单一轻下钻入口，不新增全局热键）。
 /// 不依赖 `AppModel`：仅通过 `query` 绑定与三个回调与宿主通信，数据与动作由宿主接线。
 struct FloatingActionBarView: View {
     /// 搜索 / 补充指令文本，由宿主持有。
@@ -28,6 +31,8 @@ struct FloatingActionBarView: View {
     let onFocusChanged: (Bool) -> Void
     /// 胶囊输入框回车提交时回调。
     let onSubmit: () -> Void
+    /// 点击「更多快捷提示词」小圆钮（宿主打开 `/` 下钻面板）；nil 时不显示该按钮。
+    var onOpenPromptPalette: (() -> Void)? = nil
 
     @FocusState private var isFocused: Bool
 
@@ -36,6 +41,7 @@ struct FloatingActionBarView: View {
         query: Binding<String>,
         slots: [SpotlightActionSlot],
         runningActionID: String? = nil,
+        onOpenPromptPalette: (() -> Void)? = nil,
         onTriggerSlot: @escaping (SpotlightActionSlot) -> Void,
         onFocusChanged: @escaping (Bool) -> Void,
         onSubmit: @escaping () -> Void
@@ -43,6 +49,7 @@ struct FloatingActionBarView: View {
         _query = query
         self.slots = slots
         self.runningActionID = runningActionID
+        self.onOpenPromptPalette = onOpenPromptPalette
         self.onTriggerSlot = onTriggerSlot
         self.onFocusChanged = onFocusChanged
         self.onSubmit = onSubmit
@@ -58,6 +65,9 @@ struct FloatingActionBarView: View {
                         isRunning: runningActionID == slot.actionID,
                         action: { onTriggerSlot(slot) }
                     )
+                }
+                if let onOpenPromptPalette {
+                    MoreTemplatesButton(action: onOpenPromptPalette)
                 }
             }
         }
@@ -116,6 +126,43 @@ struct FloatingActionBarView: View {
                 )
                 .allowsHitTesting(false)
         }
+    }
+}
+
+/// 「更多快捷提示词」轻入口：32×32 小玻璃圆钮（与 46pt 圆钮同一套玻璃材质，低一档不抢主打位），`⋯` 图标，hover 轻提亮。
+private struct MoreTemplatesButton: View {
+    let action: () -> Void
+    @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(isHovered ? CFColor.ink : CFColor.ink2)
+                .frame(width: FloatingBarStyle.moreSize, height: FloatingBarStyle.moreSize)
+                .background {
+                    ZStack {
+                        VisualEffectView(material: .sidebar, blendingMode: .behindWindow, intensity: 42, cornerRadius: FloatingBarStyle.moreSize / 2)
+                        Circle().fill(CFColor.glassTint(blur: 42))
+                    }
+                }
+                .clipShape(Circle())
+                .overlay {
+                    Circle().strokeBorder(
+                        LinearGradient(colors: [CFColor.topHighlight, Color.clear], startPoint: .top, endPoint: .bottom),
+                        lineWidth: 0.5
+                    )
+                    .allowsHitTesting(false)
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressScaleStyle(scale: 0.94))
+        .onHover { isHovered = $0 }
+        .scaleEffect(isHovered && !reduceMotion ? 1.06 : 1)
+        .animation(reduceMotion ? nil : DesignTokens.easeFast, value: isHovered)
+        .help("更多快捷提示词 · /")
+        .accessibilityLabel("更多快捷提示词")
     }
 }
 

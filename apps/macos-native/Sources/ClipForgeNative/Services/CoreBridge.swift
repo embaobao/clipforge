@@ -127,6 +127,11 @@ final class InMemoryCoreStore: ObservableObject, ClipForgeCoreProviding {
         }
     }
 
+    /// 整体替换用户分组列表（供设置页增删改与排序持久化同步）。
+    func replaceGroups(_ next: [ClipGroup]) {
+        groups = next
+    }
+
     // MARK: - 条目与原子文本能力
 
     @discardableResult

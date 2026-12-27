@@ -35,6 +35,11 @@ struct SettingsCenterView: View {
         .overlay {
             SettingsModalLayer(modal: $modal)
         }
+        .environment(\.cfCopyToPasteboard) { text in
+            model.copyToPasteboardMarked(text)
+            model.showToast("已复制到剪贴板")
+            return true
+        }
         .onAppear {
             model.reminders.refreshStatus()
             model.refreshDetectedAgents()
@@ -62,7 +67,19 @@ struct SettingsCenterView: View {
         case .capture:
             SettingsCaptureSection()
         case .groups:
-            SettingsGroupsSection { modal = $0 }
+            VStack(spacing: 18) {
+                SettingsGroupsSection { modal = $0 }
+                SettingsFunnelRulesSection(
+                    clips: model.clips,
+                    groups: model.groups,
+                    customTags: model.customTags,
+                    onGroupsChanged: { model.applyFunnelGroups($0) },
+                    onRenameTag: { old, new in model.renameTagFilter(from: old, to: new) },
+                    onMergeTag: { src, dst in model.mergeTagAcrossClips(from: src, into: dst) },
+                    onDeleteTag: { model.deleteTagAcrossClips($0) },
+                    onBackfillHistory: { model.backfillFunnelRules($0) }
+                )
+            }
         case .permissions:
             SettingsPermissionsSection()
         case .privacy:

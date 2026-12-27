@@ -14,15 +14,31 @@ extension PanelManager {
                 onTriggerSlot: { [weak self] slot in self?.model.triggerSpotlightSlot(slot) },
                 // 路由已把动作条窗口视同主面板，⌥ 快捷键无需让位，焦点回调无需处理。
                 onFocusChanged: { _ in },
-                onSubmit: { [weak self] in self?.pasteCurrentClipAndHide() }
+                onSubmit: { [weak self] in self?.pasteCurrentClipAndHide() },
+                onOpenPromptPalette: { [weak self] in self?.openPromptPalette() }
             )
             .environmentObject(model)
         )
         actionBar = controller
+        // 快捷提示词 `.autoPaste` 落点：模型已把文本写入剪贴板，这里只走统一回贴通道（激活原应用并 ⌘V；无权限 / 无目标时如实提示）。
+        focusObservers.append(NotificationCenter.default.addObserver(
+            forName: .cfPasteTextBack, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.pasteBackOrPrompt(copiedToast: "已按快捷提示词写入剪贴板")
+        })
+    }
+
+    /// 悬浮条「更多快捷提示词」入口：等价于在胶囊键入 `/`——主面板顶部覆盖下钻面板（见 `PromptPaletteOverlay`），不新增全局热键；
+    /// 同时把 key 交给主面板，让面板自带的搜索框直接接管 ↑↓ / ↵ / Esc。
+    func openPromptPalette() {
+        guard mainPanel?.isVisible == true else { return }
+        model.query = "/"
+        mainPanel?.makeKeyAndOrderFront(nil)
     }
 
     /// 即时收起主面板与动作条（不等淡出）并作废进行中的收起动画：失活、失焦、打开辅助窗口共用。
     func orderOutMainPanelNow() {
+        model.dismissPromptPalette()
         mainHideGeneration += 1
         mainPanel?.orderOut(nil)
         mainPanel?.alphaValue = 1
@@ -77,12 +93,14 @@ private struct ActionBarRootView: View {
     let onTriggerSlot: (SpotlightActionSlot) -> Void
     let onFocusChanged: (Bool) -> Void
     let onSubmit: () -> Void
+    let onOpenPromptPalette: () -> Void
 
     var body: some View {
         FloatingActionBarView(
             query: $model.query,
             slots: model.spotlightSlots,
             runningActionID: model.spotlightRunningActionID,
+            onOpenPromptPalette: onOpenPromptPalette,
             onTriggerSlot: onTriggerSlot,
             onFocusChanged: onFocusChanged,
             onSubmit: onSubmit

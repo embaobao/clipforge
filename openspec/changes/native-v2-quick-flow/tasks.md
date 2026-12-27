@@ -14,7 +14,7 @@
 
 ## 待确认整体建议（用户确认后立项）
 
-- [ ] 每应用独立规则（不采集 / 强制纯文本 / 禁用热键）
-- [ ] JSON / HTML / 代码一键美化校验与变量占位符即时填充弹窗
+- [x] 每应用独立规则（不采集 / 强制纯文本 / 禁用热键）— 见 [per-app-rules](../per-app-rules/tasks.md)
+- [x] JSON / HTML / 代码一键美化校验与变量占位符即时填充弹窗 — 见 [content-formatter-and-vars](../content-formatter-and-vars/tasks.md)
 - [ ] 正式 Developer ID 签名公证 + Sparkle 2 自动更新
 - [ ] Windows 跨平台壳对齐

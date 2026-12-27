@@ -29,6 +29,8 @@ struct PromptDrilldownPaletteView: View {
     let onOpenManager: () -> Void
     /// 收起面板（`Esc`）。
     let onDismiss: () -> Void
+    /// 宿主实时下传的过滤词（如悬浮胶囊 `/` 之后的文本）；变化时同步进搜索框，用户仍在胶囊里打字也能实时过滤。
+    let externalQuery: String
 
     @State private var query: String
     /// 高亮行下标（随 `↑↓` 与鼠标悬停移动）。
@@ -39,13 +41,14 @@ struct PromptDrilldownPaletteView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 初始化：`initialQuery` 为触发时已输入的关键词（如 `/` 之后的部分），首行默认高亮。
-    init(templates: [PromptTemplateSpec], activeKind: SmartContentKind, initialQuery: String = "",
+    init(templates: [PromptTemplateSpec], activeKind: SmartContentKind, initialQuery: String = "", externalQuery: String? = nil,
          onSelect: @escaping (PromptTemplateSpec) -> Void, onOpenManager: @escaping () -> Void, onDismiss: @escaping () -> Void) {
         self.templates = templates
         self.activeKind = activeKind
         self.onSelect = onSelect
         self.onOpenManager = onOpenManager
         self.onDismiss = onDismiss
+        self.externalQuery = externalQuery ?? initialQuery
         _query = State(initialValue: initialQuery)
     }
 
@@ -85,6 +88,7 @@ struct PromptDrilldownPaletteView: View {
         .task { searchFocused = true; try? await Task.sleep(for: .milliseconds(80)); searchFocused = true }
         .onDisappear { removeKeyMonitor() }
         .onChange(of: query) { _, _ in cursor = 0 }
+        .onChange(of: externalQuery) { _, text in if text != query { query = text } }
     }
 
     /// 搜索胶囊：放大镜 + 输入框（实时过滤）+ 清除钮 + `Esc` 键帽。

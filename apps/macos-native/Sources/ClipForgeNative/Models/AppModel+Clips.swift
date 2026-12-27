@@ -103,7 +103,7 @@ extension AppModel {
                     self.publishClipFeed()
                     self.currentPage = 0
                     if !self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        self.scheduleNativeClipsSearch()
+                        self.scheduleNativeClipsSearch(previous: "")
                     }
                 }
                 self.bindClipboardWatcher()
@@ -130,28 +130,45 @@ extension AppModel {
     }
 
     /// 实时捕获写入 Rust SQLite：纯列表态置顶合并进已加载窗口，否则按当前搜索 / 分组重拉；无 DB 环境回退内存列表。
+    /// 写入前先跑标签分组漏斗（纯函数、后台线程，不占主线程）：命中的自动标签 / 敏感标记随入库写入——Rust 对重复内容只刷新
+    /// 时间与次数、不覆盖已有标签；建议分组只对全新条目（`inserted`）生效，绝不改动已有条目的手动分组。
     func handleClipboardCapture(_ capture: ClipboardCapture) {
         let content = capture.content
         guard !content.isEmpty else { return }
         let dbPath = RustCoreClient.defaultClipsDBPath
         DispatchQueue.global(qos: .utility).async { [weak self] in
+            // ponytail: 规则每次从 UserDefaults 读取并解码（几十条、微秒级）；若剖析显示开销再进程内缓存并在设置变更时失效。
+            let funnel = TagGroupFunnelEngine.evaluate(
+                FunnelEvalInput(
+                    content: content, sourceApp: capture.appName, url: capture.url, kindHint: capture.kind,
+                    filePaths: capture.filePaths, imageFile: capture.imageFile, isSensitive: capture.isSensitive
+                ),
+                rules: TagGroupFunnelStore.load()
+            )
+            let isSensitive = capture.isSensitive || funnel.markSensitive
             let upserted = try? RustCoreClient.shared.clipsUpsert(
                 dbPath: dbPath,
                 content: content,
                 appName: capture.appName.isEmpty ? nil : capture.appName,
                 kind: capture.kind,
                 url: capture.url,
-                tags: nil,
-                isSensitive: capture.isSensitive,
+                tags: funnel.tags,
+                isSensitive: isSensitive,
                 imageFile: capture.imageFile,
                 html: capture.html,
                 rtf: capture.rtf,
                 filePaths: capture.filePaths
             )
+            // 标签进组：仅全新条目按首个命中规则的建议分组自动归组；去重命中的已有条目保留手动分组。
+            let inserted = upserted?.inserted == true
+            if inserted, let groupID = funnel.suggestedGroupID, let id = upserted?.clip?.id {
+                _ = try? RustCoreClient.shared.clipsSetGroup(dbPath: dbPath, id: id, groupID: groupID)
+            }
             DispatchQueue.main.async {
                 guard let self else { return }
                 if let native = upserted?.clip {
                     var item = native.toClipItem()
+                    if inserted, let groupID = funnel.suggestedGroupID { item.groupID = groupID }
                     // 重复哈希也会刷新 lastSeenAt：统一显示「刚刚」，避免旧 createdAt 让时间显示陈旧。
                     item.time = "刚刚"
                     self.nativeClipsMode = true
@@ -185,8 +202,8 @@ extension AppModel {
                         sense: nil,
                         fields: ClipStyle.extractFields(content: content, url: capture.url),
                         diffAfter: "",
-                        tags: existing?.tags ?? [],
-                        isSensitive: capture.isSensitive,
+                        tags: existing?.tags ?? funnel.tags,
+                        isSensitive: isSensitive,
                         url: capture.url,
                         imageFile: capture.imageFile,
                         filePaths: capture.filePaths,
@@ -203,8 +220,10 @@ extension AppModel {
     // MARK: - 70ms 防抖搜索 + 单调递增代际
 
     /// query 变化后 70ms 防抖；每次输入递增 `searchGeneration`，过期回调直接丢弃。
-    func scheduleNativeClipsSearch() {
-        beginNativeReload(debounce: true, keepingWindow: false)
+    /// `previous` 为变化前的搜索词：空搜索 ↔ `/` 下钻指令之间切换时列表口径不变，整窗重拉即可（不清选中、不回顶）。
+    func scheduleNativeClipsSearch(previous: String) {
+        let keepsList = !Self.isSearchTerm(previous) && !Self.isSearchTerm(query)
+        beginNativeReload(debounce: true, keepingWindow: keepsList)
     }
 
     /// 立即刷新 Rust 列表（不防抖）。`keepingWindow` 默认按已加载窗口大小整窗重拉，收藏 / 删除 / 归组后滚动位置纹丝不动；
@@ -231,7 +250,7 @@ extension AppModel {
         // 递增 feed 代际：旧代际追加回调直接丢弃；首批落地前保留旧列表且禁止加载更多，避免按旧 offset 错位追加。
         clipFeed.beginReset()
         if debounce {
-            let item = DispatchWorkItem { [weak self] in self?.fetchNativeClips(generation: generation, keepingWindow: false) }
+            let item = DispatchWorkItem { [weak self] in self?.fetchNativeClips(generation: generation, keepingWindow: keepingWindow) }
             searchWorkItem = item
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.07, execute: item)
         } else {
@@ -330,7 +349,7 @@ extension AppModel {
         let customGroup = groups.contains(where: { $0.id == groupFilter }) ? groupFilter : nil
         let strictFavorite = parsed.favoriteOnly || (!hasQuery && isFavoriteGroup)
         return (
-            query: parsed.text.isEmpty ? nil : parsed.text,
+            query: hasQuery && !parsed.text.isEmpty ? parsed.text : nil,
             tag: parsed.tagOnly ?? Self.semanticTag(for: parsed.kind),
             favoriteOnly: strictFavorite ? true : nil,
             groupId: hasQuery ? nil : customGroup,
@@ -343,8 +362,9 @@ extension AppModel {
 
     /// 内存模式下的完整筛选结果；有关键词时全局匹配并优先当前分组 / 收藏。
     func memorySearchResult() -> [ClipItem] {
-        let parsed = ClipSearchQuery.parse(query)
-        let hasQuery = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        // `/` 下钻指令不是搜索词：按空查询解析，列表口径与无搜索时完全一致。
+        let hasQuery = isGlobalSearch
+        let parsed = ClipSearchQuery.parse(hasQuery ? query : "")
         let source = core.clips
         if !hasQuery {
             return source.filter { matchesFilter($0) && parsed.matches($0) }
@@ -387,9 +407,13 @@ extension AppModel {
         if currentPage >= pages { currentPage = pages - 1 }
     }
 
-    /// 是否处于全局搜索（有输入关键词，不改变当前分组）。
-    var isGlobalSearch: Bool {
-        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    /// 是否处于全局搜索（有输入关键词，不改变当前分组）；`/` 前缀是快捷提示词下钻指令而非搜索词，列表口径保持不变。
+    var isGlobalSearch: Bool { Self.isSearchTerm(query) }
+
+    /// 是否为真正的搜索词：非空且不是 `/` 下钻指令。
+    private static func isSearchTerm(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && !trimmed.hasPrefix("/")
     }
 
     /// 当前分组是否具备搜索优先级（收藏或用户自定义分组）。
