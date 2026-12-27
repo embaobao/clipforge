@@ -41,7 +41,7 @@ struct OpenWithControl: View {
     }
 }
 
-/// 右键菜单「打开」项：默认一键打开 + 「打开方式」子菜单；仅链接 / 本地文件（夹）条目渲染。
+/// 右键菜单「打开」项：默认一键打开 + 「打开方式」子菜单 + 末尾「唤起 Agent 会话」子段；打开部分仅链接 / 本地文件（夹）条目渲染。
 struct OpenWithMenuItems: View {
     let clip: ClipItem
     @EnvironmentObject private var model: AppModel
@@ -59,5 +59,61 @@ struct OpenWithMenuItems: View {
                 }
             }
         }
+        AgentSessionMenuItems(clip: clip)
+    }
+}
+
+/// 「唤起 Agent 会话」子段（M3）：仅列出 `AgentSessionLaunchers.recommendedLaunchers` 中已安装的模板；
+/// GitHub 链接时置顶高亮「分析仓库 / PR」提示词拉起，其余按推荐顺序。自带分隔线，可直接挂到任意右键菜单末尾。
+struct AgentSessionMenuItems: View {
+    let clip: ClipItem
+    /// 启动结果回调；缺省时直接以 toast 展示结果文案。
+    var onResult: ((AgentLaunchResult) -> Void)? = nil
+    @EnvironmentObject private var model: AppModel
+
+    private var launchers: [AgentLauncherSpec] {
+        AgentSessionLaunchers.recommendedLaunchers(for: clip).filter(AgentSessionLaunchers.isInstalled)
+    }
+
+    var body: some View {
+        let launchers = launchers
+        // GitHub 链接：首个已安装且带提示词的启动器置顶高亮。
+        let highlight = AgentLauncherRunner.buildLaunchContext(for: clip).repo.flatMap { ref in
+            launchers.first { $0.argumentTemplate.contains { $0.contains("{prompt}") } }
+                .map { (spec: $0, title: Self.analysisTitle(for: ref)) }
+        }
+        if !launchers.isEmpty {
+            Divider()
+            Menu("唤起 Agent 会话") {
+                if let highlight {
+                    Button { run(highlight.spec) } label: { Label("\(highlight.title) · \(highlight.spec.name)", systemImage: "sparkles") }
+                    Divider()
+                }
+                ForEach(launchers.filter { $0.id != highlight?.spec.id }) { spec in
+                    Button(spec.name) { run(spec) }
+                }
+            }
+        }
+    }
+
+    /// GitHub 分析动作名（与 `buildGitHubAnalysisPrompt` 的分析目标一致）。
+    private static func analysisTitle(for ref: GitHubRepoRef) -> String {
+        switch ref.kind {
+        case .pull: return "审查 PR"
+        case .issue: return "分析 Issue"
+        case .blob: return "解读文件"
+        case .repo: return "分析仓库"
+        case .unknown: return "分析页面"
+        }
+    }
+
+    /// 拉起并把结果交给回调（缺省 toast）；LaunchServices 的异步失败同样以 toast 报出，绝不静默。
+    private func run(_ spec: AgentLauncherSpec) {
+        let result = AgentLauncherRunner.launch(
+            spec, for: clip,
+            writePrompt: { model.copyToPasteboardMarked($0) },
+            onFailure: { model.showToast($0) }
+        )
+        if let onResult { onResult(result) } else { model.showToast(result.message) }
     }
 }

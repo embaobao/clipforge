@@ -19,10 +19,11 @@ struct FloatingExtensionSlot: Identifiable, Equatable, Sendable {
     let systemImage: String
     var isAccent: Bool = false
 
-    /// 当前内置的 3 个顶层扩展入口（后续插件启用后可动态追加）。
+    /// 当前内置的 4 个顶层扩展入口（有几个显示几个，后续插件启用后可动态增减）。
     static let defaults: [FloatingExtensionSlot] = [
         FloatingExtensionSlot(id: "prompts", title: "提示词管理", systemImage: "text.badge.star", isAccent: true),
         FloatingExtensionSlot(id: "rules", title: "分组与规则", systemImage: "line.3.horizontal.decrease.circle"),
+        FloatingExtensionSlot(id: "insights", title: "洞察与进度", systemImage: "chart.bar.xaxis"),
         FloatingExtensionSlot(id: "gateway", title: "AI 网关与插件", systemImage: "cpu")
     ]
 }

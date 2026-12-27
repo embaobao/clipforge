@@ -96,6 +96,56 @@ private struct ActionBarRootView: View {
         case "rules":
             model.prefsTab = .groups
             NotificationCenter.default.post(name: .cfOpenSettings, object: nil)
+        case "insights":
+            ActionBarInsightsHost.shared.show(
+                clips: model.clips,
+                selectedClips: model.selectedClipsOrdered,
+                onCopyPrompt: { text in
+                    model.copyToPasteboardMarked(text)
+                    model.showToast("已复制进度总结载荷")
+                },
+                onSendToAI: { prompt in
+                    model.copyToPasteboardMarked(prompt)
+                    let spec = PromptTemplateSpec(
+                        id: "insights_progress_summary",
+                        name: "项目进度总结",
+                        subtitle: "聚合多条剪贴板生成进展、决策与待办",
+                        icon: "chart.bar.xaxis",
+                        group: "洞察",
+                        enabled: true,
+                        pinnedSlot: nil,
+                        acceptedKinds: [],
+                        promptTemplate: prompt,
+                        systemPrompt: "你是资深技术项目经理。基于用户提供的多条剪贴板摘要，用简洁简体中文输出：本周进展 / 关键决策 / 遗留风险 / 下一步计划。零寒暄。",
+                        outputFormat: .markdown,
+                        guards: PromptOutputGuards(),
+                        execution: .aiStream,
+                        delivery: .showInDetail,
+                        updatedAt: Date()
+                    )
+                    ActionBarInsightsHost.shared.close()
+                    model.executePromptTemplate(spec, preRenderedInput: prompt)
+                },
+                onCreatePromptFromSnippet: { text in
+                    ActionBarInsightsHost.shared.close()
+                    if let clip = model.clips.first(where: { $0.content == text }) {
+                        model.saveClipAsPromptTemplate(clip)
+                    } else {
+                        let synthetic = ClipItem(
+                            id: "insight-\(UUID().uuidString.prefix(8))",
+                            kind: "TEXT", groupID: nil, app: "洞察", time: "刚刚",
+                            isFavorite: false, title: String(text.prefix(40)), content: text,
+                            sense: nil, fields: [], diffAfter: ""
+                        )
+                        model.saveClipAsPromptTemplate(synthetic)
+                    }
+                },
+                onOpenRules: {
+                    ActionBarInsightsHost.shared.close()
+                    model.prefsTab = .groups
+                    NotificationCenter.default.post(name: .cfOpenSettings, object: nil)
+                }
+            )
         case "gateway":
             model.prefsTab = .gateway
             NotificationCenter.default.post(name: .cfOpenSettings, object: nil)
@@ -103,4 +153,9 @@ private struct ActionBarRootView: View {
             NotificationCenter.default.post(name: .cfOpenSettings, object: nil)
         }
     }
+}
+
+/// 独立持有洞察与进度总结窗口控制器，避免向 `PanelManager.swift`（498 行）新增存储属性。
+private final class ActionBarInsightsHost {
+    static let shared = InsightsWindowController()
 }

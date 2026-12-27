@@ -17,9 +17,10 @@ enum PromptEditorLaunch {
 }
 
 /// 快捷提示词协议执行接线（提案 prompt-shortcut-protocol P3）：模板读写、剪贴板上下文拼装、按 `delivery` 协议分流落点，
-/// 以及「存为快捷提示词」草稿。纯本地模板 0ms 直接落点；AI 模板复用悬浮条直达生成的流式 / 收尾链路
+/// 以及「存为快捷提示词」草稿（本地启发式 + AI 生成）。纯本地模板 0ms 直接落点；AI 模板复用悬浮条直达生成的流式 / 收尾链路
 /// （`SpotlightRunRequest.promptSpec`），输出经模板守卫校验，未通过绝不写剪贴板并给出带「重试」的提示。
-/// 入口：主面板胶囊 `/` 前缀与悬浮条「更多」（选择面板见 `PromptPaletteOverlay`）、设置页编排器「试跑一次」、列表右键「存为快捷提示词」。
+/// 入口：主面板胶囊 `/` 前缀与悬浮条「更多」（选择面板见 `PromptPaletteOverlay`）、设置页编排器「试跑一次」、
+/// 列表右键「存为快捷提示词」（`saveClipAsPromptTemplate` / `generatePromptDraftWithAI`）。
 extension AppModel {
     // MARK: - 读写与上下文
 
@@ -124,32 +125,65 @@ extension AppModel {
         }
     }
 
-    // MARK: - 存为快捷提示词
+    // MARK: - 存为快捷提示词 / AI 生成草稿
 
-    /// 右键「存为快捷提示词」：预填草稿写入仓库，并打开设置页「AI 助手与模板」的可视化编排器定位到该模板。
+    /// 右键「存为快捷提示词」：本地启发式草稿（0ms、零 Token，见 `PromptDraftGenerator.buildHeuristicDraft`）写入仓库，
+    /// 并打开设置页「AI 助手与模板」的可视化编排器定位到该模板。
     func saveClipAsPromptTemplate(_ clip: ClipItem) {
         let spec = draftTemplate(from: clip)
-        PromptTemplateStore.shared.save(PromptTemplateStore.upsert(spec, in: promptTemplates))
-        PromptEditorLaunch.request(selecting: spec.id)
-        NotificationCenter.default.post(name: .cfOpenSettingsAgents, object: nil)
+        openDraftInEditor(spec)
         showToast("已存为快捷提示词「\(spec.name)」")
     }
 
-    /// 由条目预填草稿：提示词类条目本身就是指令，正文 = 条目原文 + `{{clipboard}}`（对当前剪贴板生效）；其余内容只放
-    /// `{{clipboard}}`，由用户在编排器里补充说法。适用类型取该条目的内容类型，默认 AI 生成 · 仅复制。
+    /// 由条目预填草稿：按内容类别推断 `delivery` / `outputFormat` / `icon`，提示词类正文保留已有 `{{变量}}` 或自动抽取可变段，敏感内容先脱敏。
     func draftTemplate(from clip: ClipItem) -> PromptTemplateSpec {
+        PromptDraftGenerator.buildHeuristicDraft(from: clip, kind: smartKind(for: clip))
+    }
+
+    /// AI 生成草稿（提案 stable-signing-and-agent-last-mile M2）：有可用网关时把脱敏后的条目经 `GatewayStreamRunner` 发一次请求，
+    /// 解析为标准 `PromptTemplateSpec` 并落盘入编排器；无网关直接降级为启发式草稿并提示原因。
+    /// `.success` 为已落盘的模板（AI 生成或降级）；AI 请求失败时同样已落盘启发式草稿并提示，再以 `.failure` 带回原因供调用方重试。
+    /// `completion` 在主线程回调。
+    func generatePromptDraftWithAI(from clip: ClipItem, completion: @escaping (Result<PromptTemplateSpec, Error>) -> Void) {
+        let fallback = draftTemplate(from: clip)
+        guard let gateway = preferredOnlineGateway() ?? preferredLocalGateway() else {
+            showToast("未配置可用网关，已用本地启发式生成草稿")
+            openDraftInEditor(fallback)
+            completion(.success(fallback))
+            return
+        }
         let kind = smartKind(for: clip)
-        let body = clip.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        return PromptTemplateSpec(
-            id: "custom.\(UUID().uuidString.prefix(8))",
-            name: clip.title.isEmpty ? "新快捷提示词" : String(clip.title.prefix(18)),
-            subtitle: "来自剪贴板 · \(kind.title)",
-            icon: "sparkles",
-            group: "自定义",
-            acceptedKinds: [kind],
-            promptTemplate: kind == .prompt ? body + "\n\n【原文开始】\n{{clipboard}}\n【原文结束】" : "{{clipboard}}",
-            outputFormat: .plainText,
-            delivery: .copyOnly
-        )
+        showToast("正在用 AI 生成快捷提示词…")
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let result = await GatewayStreamRunner.shared.run(
+                gateway: gateway,
+                messages: [
+                    GatewayChatMessage(role: "system", content: PromptDraftGenerator.generatorSystemPrompt),
+                    GatewayChatMessage(role: "user", content: PromptDraftGenerator.generatorUserPrompt(for: clip, kind: kind))
+                ],
+                keychain: self.keychain,
+                proxyURL: self.appConfig?.proxyUrl,
+                fallbackModels: self.availableModelsByGateway[gateway.id] ?? []
+            )
+            if result.ok {
+                let spec = PromptDraftGenerator.parseGeneratedSpec(raw: result.text, fallback: fallback)
+                self.openDraftInEditor(spec)
+                self.showToast("已用 AI 生成快捷提示词「\(spec.name)」")
+                completion(.success(spec))
+            } else {
+                let error = PromptDraftGenerator.DraftError.requestFailed(result.error ?? "已取消")
+                self.openDraftInEditor(fallback)
+                self.showToast("\(error.localizedDescription)，已回退为本地草稿")
+                completion(.failure(error))
+            }
+        }
+    }
+
+    /// 草稿落盘并打开编排器定位到该模板（右键存为模板与 AI 生成共用）。
+    private func openDraftInEditor(_ spec: PromptTemplateSpec) {
+        PromptTemplateStore.shared.save(PromptTemplateStore.upsert(spec, in: promptTemplates))
+        PromptEditorLaunch.request(selecting: spec.id)
+        NotificationCenter.default.post(name: .cfOpenSettingsAgents, object: nil)
     }
 }

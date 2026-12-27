@@ -107,6 +107,8 @@ struct ClipRowView: View {
             if OpenTargets.subject(for: clip) != nil {
                 Divider()
                 OpenWithMenuItems(clip: clip)
+            } else {
+                AgentSessionMenuItems(clip: clip)
             }
             Divider()
             Button("删除", role: .destructive) { onDelete() }

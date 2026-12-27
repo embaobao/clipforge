@@ -21,7 +21,7 @@
 | --- | --- | --- |
 | [macos-native-v2-parity](../openspec/changes/macos-native-v2-parity/tasks.md) | 30/32 | `33c07bb` Rust 核心 + 原生壳；`b81609b` `⌃V` 热键 / AppIcon / 分页；`87c30df` 完整对齐 + `TranslateGateway` + `.app` bundle；`9fae16d` 自定义热键 / 多选拼接 / 更新检查；`fb6dad3` 网关模型选择器。剩 2 项：Developer ID 公证 + Sparkle、Windows 壳 |
 | [detail-workspace-and-prompt-core](../openspec/changes/detail-workspace-and-prompt-core/proposal.md) | 20/24 | `094b968` Wave 2 详情窗 + Rust `prompt_optimizer` 内核；阶段 3「抽离 `crates/clipforge-core`」已由 v2 落地 |
-| [stable-signing-and-agent-last-mile](../openspec/changes/stable-signing-and-agent-last-mile/tasks.md) | 4/8（引擎已就绪） | `074e06f` 永久 `"ClipForge Dev"` 签名 + `--install` 单 App 收敛；`73f11c8` 自签包 AX 自动注册与 LaunchAgent 自启兜底；`39813fa` M3 `AgentSessionLaunchers` + M4/M5 `ClipInsightsEngine` 引擎与单测已完成（待按需接 UI） |
+| [stable-signing-and-agent-last-mile](../openspec/changes/stable-signing-and-agent-last-mile/tasks.md) | ✓ Complete | `074e06f` 永久 `"ClipForge Dev"` 签名 + `--install` 单 App 收敛；`73f11c8` 自签包 AX 自动注册与 LaunchAgent 自启兜底；`39813fa` M3/M4/M5 引擎；本轮 M2 `PromptDraftGenerator` + M3 `AgentLauncherRunner` + M4/M5 `ClipInsightsView` 全量接线并挂入第 4 颗扩展圆钮「洞察与进度」（`194/194` 单测） |
 | [floating-prompt-action-bar](../openspec/changes/floating-prompt-action-bar/tasks.md) | ✓ Complete | `074e06f` Spotlight 悬浮动作条；`013eb82` 修复重叠与 ArrowUp 跳条；`93ea5dc` 演进为「动态扩展圆钮 + 搜索下方 Tag 条」 |
 | [native-v2-quick-flow](../openspec/changes/native-v2-quick-flow/tasks.md) | 11/13 | `a2aeff4` 单击预览 / 可靠 `↵` 回贴 / 安全 HTML 渲染 / `OpenTargets` `⌘O`；`cb4ff22` 文件图片全链路 + 零延迟行点击。剩：正式签名 + Sparkle、Windows |
 | [prompt-shortcut-protocol](../openspec/changes/prompt-shortcut-protocol/tasks.md) | ✓ Complete | `73fd155` P1 引擎；`013eb82` P2 视图；`39813fa` P3 全量接线与 `delivery` 协议分流 |
