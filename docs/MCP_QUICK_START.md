@@ -1,210 +1,164 @@
 # ClipForge MCP 快速接入
 
-ClipForge MCP 工具面处于内测阶段，当前统一使用 `clipf.*` 命名空间，不保留旧别名。
+ClipForge v2 的 MCP 服务是独立的 stdio JSON-RPC 2.0 进程 `clipforge-mcp`，与原生壳、FFI 共用**同一份**按名排序的 `tool_specs()` 注册表（`crates/clipforge-core/src/mcp_registry.rs`），不存在第二份工具定义。当前 **31 个工具**，命名空间为 `clipf.*`（剪贴板）与 `clipforge.*`（配置 / 网关 / 插件 / 模板 / 分组 / 技能 / 翻译 / 日志 / 校验），不保留任何旧别名。
+
+> 旧版 Tauri 壳的 `/Applications/ClipForge.app/Contents/MacOS/clipforge --mcp` 与 `clipf.analyze` / `clipf.export` / `clipf.import` **已退役**，请勿再使用。
 
 ## 启动方式
 
-外部 MCP Client 使用应用二进制的 stdio 模式：
-
 ```bash
-/Applications/ClipForge.app/Contents/MacOS/clipforge --mcp
+# 二进制（先 cargo build --release）
+crates/clipforge-core/target/release/clipforge-mcp
+
+# 指定配置文件（推荐；clips.db 与之同目录）
+clipforge-mcp --config /path/to/ClipForgeNative/app-config.json
 ```
 
-开发环境可以使用：
+服务端逐行读 stdin、逐行写 stdout 并 flush，无后台线程、无网络监听。支持 `initialize` / `notifications/initialized` / `ping` / `tools/list` / `tools/call`。
 
-```bash
-src-tauri/target/debug/clipforge --mcp
-```
+### 路径隔离（4 个环境变量）
 
-应用启动后会自动托管一个 MCP 子进程用于状态检测和应用内展示；外部 Agent 仍按 MCP stdio 规范启动自己的 server 进程。
+| 变量 | 缺省 | 用途 |
+| --- | --- | --- |
+| `CLIPFORGE_NATIVE_CONFIG` | `~/Library/Application Support/ClipForgeNative/app-config.json` | 统一配置单源（也可用 `--config`） |
+| `CLIPFORGE_NATIVE_DB` | 与配置同目录的 `clips.db` | 剪贴板 SQLite（FTS5） |
+| `CLIPFORGE_NATIVE_LOG_DIR` | `…/ClipForgeNative/logs` | 审计日志 `events.jsonl`（10 MB × 3 轮转） |
+| `CLIPFORGE_NATIVE_TRANSLATE_DB` | `…/ClipForgeNative/translate_cache.db` | 翻译缓存 |
 
-## Agent 接入描述
+把 4 个变量全部指向临时目录并把 `HOME` 指向临时 HOME，即可完全隔离地跑一个 MCP 实例而不触碰生产数据——这正是 `apps/macos-native/scripts/verify-mcp-e2e.py` 的做法。老库 `ClipForge/clipforge.sqlite` 的只读迁移只由 Swift 宿主的 `init_and_import` 触发，MCP 进程内没有这条调用路径。
 
-ClipForge 对 Agent 暴露的是一个本地 stdio MCP Server。Agent 不需要直接读数据库、localStorage 或系统剪贴板 API，只需要把 ClipForge 注册成 MCP server，然后通过 `clipf.*` 工具完成读取、写入、复制、分析和导入导出。
-
-接入原则：
-
-- 先调用 `tools/list` 获取工具和 schema，不要硬猜参数。
-- 调用工具统一走 `tools/call`，工具名只使用 `clipf.*`。
-- 每次调用都传 `client`、`sourceLabel`、`requestId`，方便日志追溯。
-- 成功时解析 `content[0].text` 中的 JSON envelope，再读取 `result`。
-- 失败时读取 `error.data.hint` 和 `error.data.expected`，按提示修正参数后重试。
-- Agent 指令里的 `use clipf.copy id=...` 只是面向人的简写；底层仍应转换成标准 MCP `tools/call` JSON-RPC。
-
-## MCP Client 配置示例
-
-正式安装后的配置：
+## MCP Client 配置
 
 ```json
 {
   "mcpServers": {
     "clipforge": {
-      "command": "/Applications/ClipForge.app/Contents/MacOS/clipforge",
-      "args": ["--mcp"]
+      "command": "/absolute/path/to/crates/clipforge-core/target/release/clipforge-mcp",
+      "args": ["--config", "/Users/you/Library/Application Support/ClipForgeNative/app-config.json"]
     }
   }
 }
 ```
 
-开发环境配置：
+用绝对路径，避免 Agent 工作目录变化导致找不到二进制。
 
-```json
-{
-  "mcpServers": {
-    "clipforge-dev": {
-      "command": "/Users/embaobao/workspace/idea/clipforge/src-tauri/target/debug/clipforge",
-      "args": ["--mcp"]
-    }
-  }
-}
-```
+## 调用约定
 
-注意：MCP Client 配置里尽量使用绝对路径，避免 Agent 工作目录变化导致找不到二进制。
+- 先 `tools/list` 取 schema，不要硬猜参数名；全部 `inputSchema` 为 `object` 且 `additionalProperties: true`。
+- `tools/call` 的 `params.arguments` 必须是 JSON 对象。
+- **成功**：`result.isError` 缺省/false，`content[0].text` 是 JSON 字符串，解析后顶层带 `ok: true`。
+- **失败**：`result.isError: true`，`content[0].text` 解析后为 `{ "ok": false, "error": "<中文或英文原因>" }`。
+- 协议级错误走 JSON-RPC `error`：`-32601` 未知方法、`-32602` 缺工具名 / `arguments` 非对象、`-32700` JSON 解析失败。
+- **业务上「拒绝但非异常」也返回 `ok: true`**，用字段表达：如 `clipf.delete` 命中收藏返回 `{ ok: true, deleted: false, reason: "收藏条目受保护" }`，Agent 应读 `deleted` 而不是只看 `ok`。
 
 ## 推荐给 Agent 的系统描述
 
-可以把下面这段放进 Agent 的工具说明或系统提示中：
-
 ```text
 You have access to the ClipForge MCP server named "clipforge".
-Use it for clipboard history, current clipboard resources, and local clipboard write-back.
+Use it for clipboard history and local configuration management.
 
 Rules:
-- Discover tools with tools/list before first use.
-- Use only clipf.* tools.
+- Discover tools with tools/list before first use; there are exactly 31.
+- Clipboard data lives under clipf.*; configuration under clipforge.*.
 - Prefer clipf.list limit=9 to inspect recent items.
 - Use clipf.get id=<clip_id> before operating on a specific item when content matters.
-- Use clipf.copy id=<clip_id> to write an existing ClipForge item back to the system clipboard.
-- Use clipf.capture content=<text> to save new content into ClipForge history.
-- Use clipf.analyze content=<text> to classify content without saving it.
-- Include client, sourceLabel, and requestId in every call.
-- On success, parse content[0].text as JSON and read result.
-- On failure, read error.data.hint and retry with corrected arguments.
+- Use clipf.copy id=<clip_id> to read text/html/rtf/filePaths for write-back (increments copyCount).
+- Use clipf.capture content=<text> to save new content (dedupes by content hash).
+- On success parse content[0].text as JSON and read the fields you need, not just ok.
+- On isError read content[0].text.error and correct the arguments.
+- clipf.delete returns ok:true with deleted:false for favorites — respect it.
 ```
 
-## 最小验证流程
-
-注册 MCP 后，让 Agent 依次做下面几步：
-
-```text
-1. tools/list，确认存在 clipf.list、clipf.get、clipf.copy。
-2. use clipf.list limit=9
-3. 从返回的 result.items[0].id 取一个 id。
-4. use clipf.get id=<上一步 id>
-5. use clipf.copy id=<上一步 id>
-6. 如果失败，读取 error.data.hint 并按提示重试。
-```
-
-标准 JSON-RPC 版本：
+## 最小验证
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"tools/list"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"clipf.list","arguments":{"limit":9}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"clipf.get","arguments":{"id":"<上一步 id>"}}}
 ```
 
-```json
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"clipf.list","arguments":{"limit":9,"client":"my-agent","sourceLabel":"My Agent","requestId":"req_list_001"}}}
+一键端到端自检（隔离 HOME，31 工具全闭环，生产库 sha256 对账）：
+
+```bash
+python3 apps/macos-native/scripts/verify-mcp-e2e.py
 ```
 
-```json
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"clipf.copy","arguments":{"id":"clip_xxx","client":"my-agent","sourceLabel":"My Agent","requestId":"req_copy_001"}}}
-```
+## 31 个工具速查
 
-## Agent 指令示例
+### 剪贴板 `clipf.*`（8）
 
-这些是面向 Agent 的自然指令示例，底层仍会转换为标准 MCP `tools/call`：
+| 工具 | 入参 | 说明 |
+| --- | --- | --- |
+| `clipf.list` | `limit?` `offset?` `favoriteOnly?` `tag?` | 最近条目 → `{ok,total,clips[]}` |
+| `clipf.search` | **`query`** `tag?` `priorityFavorite?` `limit?` `offset?` | FTS5 检索，当前分组优先 |
+| `clipf.get` | **`id`** | 完整条目 → `{ok,clip}`；已删 / 不存在报 `clip not found` |
+| `clipf.capture` | **`content`** `kind?` `title?` `appName?` `tags?` `url?` `note?` `html?` `rtf?` `filePaths?` `imageFile?` | 按内容哈希去重 → `{ok,clip,inserted}` |
+| `clipf.update` | **`id`** `content?` `favorite?` `tags?` `note?` | 更新正文 / 收藏 / 标签 / 备注 |
+| `clipf.delete` | **`id`** | 软删至回收站；收藏受保护 `deleted:false` |
+| `clipf.copy` | **`id`** | 读取回贴内容并 `copyCount+1` → `{ok,clip,content,html,rtf,filePaths,copyCount}` |
+| `clipf.merge` | **`ids[]`** `separator?`（默认 `\n`） | 合并拼接为新条目 |
 
-```text
-use clipf.list limit=9
-use clipf.get id=clip_xxx
-use clipf.copy id=clip_xxx
-use clipf.search text="github" limit=20
-use clipf.analyze content="https://github.com/embaobao/clipforge"
-```
+### 配置 `clipforge.config.*`（2）
 
-## 标准 JSON-RPC 示例
+| 工具 | 入参 | 说明 |
+| --- | --- | --- |
+| `clipforge.config.get` | — | `{ok,config,presets[]}` |
+| `clipforge.config.patch` | **`patch`**（object） | 仅接受顶层 patchable 字段；`version` / `revision` / `warning` 被忽略；每次落盘 `revision` 单调 +1 |
 
-```json
-{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"clipf.copy","arguments":{"id":"clip_xxx","client":"agent","sourceLabel":"Agent","requestId":"req_001"}}}
-```
+### 网关 `clipforge.gateways.*`（3）
 
-## 工具列表
+| 工具 | 入参 | 说明 |
+| --- | --- | --- |
+| `clipforge.gateways.list` | — | `{ok,gateways[]}`，不含密钥 |
+| `clipforge.gateways.upsert` | **`gateway`**：`id` `name` `model` `url` `isDefault` `requiresKey` | 未知字段（如 `apiKey`）被 serde 丢弃，绝不落盘 |
+| `clipforge.gateways.set_default` | **`id`** | 须为已存在网关，否则 `gateway not found` |
 
-- `clipf.capture`：写入历史。没有传 `content` 时读取当前系统剪贴板。
-- `clipf.get`：按 `id` 获取单项。
-- `clipf.list`：读取最近列表，支持 `bucket`、`limit`、`cursor`。
-- `clipf.search`：搜索历史，支持 `text`、`bucket`、`limit`。
-- `clipf.analyze`：只分析内容，不写入历史。
-- `clipf.copy`：按 `id` 复制条目，或按 `text` 写入系统剪贴板。
-- `clipf.update`：修改收藏、置顶、备注和 bucket。
-- `clipf.delete`：软删除到垃圾箱。
-- `clipf.export`：导出 JSON。
-- `clipf.import`：导入 JSON。
+### 插件 / 技能 `clipforge.plugins.*` · `clipforge.skills.*`（5）
 
-## 成功返回结构
+| 工具 | 入参 | 说明 |
+| --- | --- | --- |
+| `clipforge.plugins.list` | — | 已安装 Skill 插件记录 |
+| `clipforge.plugins.toggle` | **`id`** `enabled?` | 省略 `enabled` 时取反 |
+| `clipforge.plugins.doctor` | — | 5 大能力域体检：启用态、权限提示、`configuredGateways`、`mcpToolTotal` |
+| `clipforge.skills.scan` | `extraRoots?[]` | 扫描 `~/.agents/skills` `~/.claude/skills` `~/.codex/skills` `~/.gemini/config/skills`（深度 ≤2） |
+| `clipforge.skills.install_as_templates` | `skillIds?[]` `extraRoots?[]` | 安装为 `skill:<slug>` 预设 + 插件记录；`skillIds` 为空时安装全部 |
 
-工具成功时，`content[0].text` 是 JSON 字符串，解析后结构固定：
+### 模板 / 分组 `clipforge.presets.*` · `clipforge.groups.*`（6）
 
-```json
-{
-  "ok": true,
-  "traceId": "mcp_1783677564286",
-  "tool": "clipf.copy",
-  "source": {
-    "surface": "mcp",
-    "client": "agent",
-    "sourceLabel": "Agent",
-    "requestId": "req_001"
-  },
-  "businessChain": "mcp -> clipforge-service -> local-store",
-  "permissionDecision": {
-    "decision": "allow",
-    "reason": "local MCP stdio call with explicit tool arguments"
-  },
-  "redactedFields": [],
-  "nextActions": ["clipf.list limit=9"],
-  "result": {}
-}
-```
+| 工具 | 入参 | 说明 |
+| --- | --- | --- |
+| `clipforge.presets.list` | — | 内置 9 个 + 自定义合并后的列表 |
+| `clipforge.presets.upsert` | **`preset`**：`id` `label` `description` `kind` `systemPrompt` `supportsCustomInstruction` | 三项非空校验 |
+| `clipforge.presets.delete` | **`presetId`** | 自定义直接删；内置则加入 `disabledPresetIds` |
+| `clipforge.groups.list` | — | 内容分组 |
+| `clipforge.groups.upsert` | **`group`**：`id` `name` `rule` | `id` / `name` 非空 |
+| `clipforge.groups.delete` | **`id`** | 不存在报 `group not found` |
 
-## 失败返回结构
+### 协议 / 日志 / 其它 `clipforge.*`（7）
 
-工具失败时返回 JSON-RPC error，并在 `error.data` 中提供排障字段：
+| 工具 | 入参 | 说明 |
+| --- | --- | --- |
+| `clipforge.onboard.apply` | `defaultChannel?` `oneClickTemplate?` `autoCopyResult?` `redactBeforeSend?` `groups?[]` `gateways?[]` `plugins?[]` | 单次原子写入并置 `onboarded=true` |
+| `clipforge.optimize.preview` | **`content`** `presetId?`（默认 `structured`）`customInstruction?` `maxChars?` | 组装 `system` / `userPrompt`，含 `truncated` |
+| `clipforge.output.validate` | **`output`** `original?` `expectRedacted?` | 空 / 报错载荷 / 密钥回泄 → `block`；占位符丢失 / 截断 → `warn` |
+| `clipforge.logs.recent` | `limit?`（≤1000）`plugin?` `logDir?` | 倒序审计日志 + p50/p95 统计 |
+| `clipforge.llm.local_gateways` | — | 内置 Ollama `:11434` / LM Studio `:1234` / Magpie `:3425` |
+| `clipforge.translate.prepare` | **`text`** `policy?` `targetLang?` `model?` `translateCodeComments?` `cacheTtlDays?` `dbPath?` `useCache?` | 策略判定 → 遮罩 → `<source_text>` 包裹 → 缓存键；跳过时 `skip:true` + `skipReason` |
+| `clipforge.translate.cache_lookup` | `key?` 或 `text`+`model`+`targetLang` `ttlDays?` `dbPath?` | `{ok,key,hit,result}` |
 
-```json
-{
-  "code": -32602,
-  "message": "clipf.get requires id",
-  "data": {
-    "ok": false,
-    "traceId": "mcp_1783677564000",
-    "method": "tools/call",
-    "tool": "clipf.get",
-    "businessChain": "mcp -> clipforge-service",
-    "hint": "Provide a valid ClipForge item id, for example {\"id\":\"clip_xxx\"}.",
-    "expected": "Use tools/list to inspect schemas, then call tools/call with { name: \"clipf.*\", arguments: { ... } }."
-  }
-}
-```
+完整契约与 C ABI（47 符号）见 [`docs/CONTRACT_SPEC.md`](CONTRACT_SPEC.md)。
 
-## 来源与日志追溯
+## 已知契约偏差（待 Rust 修复）
 
-建议 Agent 在每次调用中传：
+`verify-mcp-e2e.py` 当前 **74 / 75** 通过。唯一失败项：
 
-```json
-{
-  "client": "your-agent-name",
-  "sourceLabel": "Your Agent",
-  "requestId": "req_001"
-}
-```
+- **`clipf.search` 缺 `query` 未被拒绝**：`inputSchema.required` 声明了 `query`，但 `mcp_clip_tools::clipf_search` 用 `opt_str(args, "query").unwrap_or_default()`，空查询静默退化为列出全部。Agent 依赖 schema 校验时会被误导。修复方向：在 `clipf_search` 入口对 `query` 调用 `str_arg`，或把 schema 的 `required` 去掉并改描述。
 
-ClipForge 会在应用日志中记录 `tool`、`sourceLabel`、`requestId`，并在返回值中带 `traceId`。后续增量更新、详情扩展、草稿维护都应沿用这组字段。
-
-## 规划中：插件工具面(powerpack.* / plugin.*，未实施)
+## 规划中：插件工具面（`powerpack.*` / `plugin.*`，未实施）
 
 以下命名空间随 [agent-plugin-runtime](../openspec/changes/agent-plugin-runtime/proposal.md) 提案落地，当前**尚不存在于 `tools/list`**，Agent 不应调用：
 
-- `powerpack.*`：宿主固有工具——插件脚手架/校验/打包/安装/卸载/列举/日志/配置/自检（scaffold、validate、pack、install、uninstall、list、logs、config.get、config.set、doctor）。`install` 与 `config.set` 需用户逐次确认。
-- `plugin.<包名>.<工具名>`：已安装插件注册的动态工具，`tools/list` 聚合时带 `source: "plugin:<id>"` 来源标记；坏插件可单独禁用，不影响宿主契约。
+- `powerpack.*`：宿主固有工具——插件脚手架/校验/打包/安装/卸载/列举/日志/配置/自检。`install` 与 `config.set` 需用户逐次确认。
+- `plugin.<包名>.<工具名>`：已安装插件注册的动态工具，`tools/list` 聚合时带 `source: "plugin:<id>"` 来源标记。
 
-错误面：插件桥错误用 `PLUGIN_<域>_<原因>` 稳定前缀，`data` 带插件 id / JSON Pointer / JS 栈。完整契约见提案 [docs/API_REFERENCE.md](../openspec/changes/agent-plugin-runtime/docs/API_REFERENCE.md)。
+错误面：插件桥错误用 `PLUGIN_<域>_<原因>` 稳定前缀。完整契约见提案 [docs/API_REFERENCE.md](../openspec/changes/agent-plugin-runtime/docs/API_REFERENCE.md)。

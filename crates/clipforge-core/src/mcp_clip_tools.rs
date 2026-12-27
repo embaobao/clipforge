@@ -92,7 +92,7 @@ fn clipf_list(db: &Path, args: &Value) -> Result<Value, String> {
 
 fn clipf_search(db: &Path, args: &Value) -> Result<Value, String> {
     let options = ListOptions {
-        query: opt_str(args, "query").unwrap_or_default(),
+        query: str_arg(args, "query")?.to_string(),
         tag: opt_str(args, "tag"),
         priority_favorite: opt_bool(args, "priorityFavorite", false),
         limit: opt_i64(args, "limit", 50),

@@ -1,198 +1,114 @@
-# ClipForge Release Contract
+# ClipForge Native v2 发布契约
 
-ClipForge 第一阶段发布使用 GitHub Releases。
+> 适用范围：`feat/macos-native-v2` 分支上的原生 macOS 应用（`apps/macos-native` → `/Applications/ClipForge.app`，`dev.clipforge.native`，`CFBundleShortVersionString=2.0`）。
+> 旧版 Tauri 壳的 `TAURI_UPDATER_PUBLIC_KEY` / `TAURI_SIGNING_PRIVATE_KEY` / `latest.json` 更新清单流程**已随壳退役**，不再适用。
 
-## 发布方式
+## 当前状态（2026-12-27）
 
-### 方式一：GitHub Actions 自动发布（推荐）
+| 项 | 现状 |
+| --- | --- |
+| 版本号 | `2.0`（`CFBundleShortVersionString`）/ `1`（`CFBundleVersion`），见 `apps/macos-native/Resources/Info.plist` |
+| Bundle ID | `dev.clipforge.native` |
+| 最低系统 | macOS 14.0（`LSMinimumSystemVersion`） |
+| 体积 | `/Applications/ClipForge.app` **17 MB**（arm64，主二进制 14.7 MB） |
+| 签名 | 钥匙串自签证书 **`"ClipForge Dev"`**，hardened runtime（`flags=0x10000(runtime)`），designated requirement 钉死为 `identifier "dev.clipforge.native"` |
+| 公证 | **未做**（自签无法公证） |
+| 自动更新 | **无**（Sparkle 2 未接入）；仅有手动「检查更新」 |
+| 分发 | 本机 `bundle-app.sh --install`；对外分发需走下方正式清单 |
 
-推送到符合 `v*` 格式的 tag 会自动触发发布工作流，构建 macOS arm64 和 x64 两个版本，签名后发布到 GitHub Releases。
-
-#### 1. 准备：配置 GitHub Secrets
-
-在仓库 Settings → Secrets and variables → Actions 中添加以下 Secrets：
-
-| Secret 名称 | 说明 | 生成方式 |
-|------------|------|---------|
-| `TAURI_UPDATER_PUBLIC_KEY` | 更新器公钥 | 见下方"生成签名密钥" |
-| `TAURI_SIGNING_PRIVATE_KEY` | 更新器私钥（base64 编码或直接粘贴） | 见下方"生成签名密钥" |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | 私钥密码（如果设置了的话） | 生成时设置的密码 |
-
-#### 2. 生成签名密钥
-
-在本地生成 Tauri 更新签名密钥对（密钥不要提交到仓库）：
+## 本机稳定自签流程（日常开发 / 自用）
 
 ```bash
-# 生成密钥对（会询问是否设置密码，建议设置）
-pnpm tauri signer generate -w ~/.tauri/clipforge.key
+cd crates/clipforge-core && cargo build --release
+cd apps/macos-native
+swift build -c release && swift test
+bash scripts/bundle-app.sh --install      # 原子替换 /Applications/ClipForge.app
+codesign --verify --deep --strict /Applications/ClipForge.app
+codesign -dvvv /Applications/ClipForge.app 2>&1 | grep -E 'Authority|flags'
+codesign -d -r- /Applications/ClipForge.app 2>&1 | grep designated
 ```
 
-生成后得到两个文件：
-- `~/.tauri/clipforge.key` — 私钥（保密！）
-- `~/.tauri/clipforge.key.pub` — 公钥
+`bundle-app.sh` 的硬约束：
 
-提取公钥内容：
-```bash
-cat ~/.tauri/clipforge.key.pub
-```
+- 钥匙串里找不到 `"ClipForge Dev"` 时**直接报错退出**，绝不静默降级为 ad-hoc——ad-hoc 的随机 CDHash 会让 macOS TCC（辅助功能 / 提醒事项 / 屏幕录制）每次重编都要求重新授权。
+- `--install` 把旧 `/Applications/ClipForge.app`、`dist/ClipForgeNative.app`、残留的 `/Applications/ClipForgeNative.app` 全部移入 `~/.Trash/`，保证本机只有一个 App，避免同 bundle id 双实例争抢全局热键与 TCC。
+- 绝不写入 `crates/`、`src-tauri/`、`~/Library/Application Support/ClipForge`。
+- 可选 DMG：`bash scripts/build-release-dmg.sh`（复用同一签名；仅校验语法，未在本轮执行）。
 
-提取私钥内容（用于 GitHub Secrets）：
-```bash
-cat ~/.tauri/clipforge.key
-```
+### 自签构建的已知限制（已在 App 内兜底）
 
-#### 3. 触发发布
+- **Accessibility 授权**：自签 App 无法被 `AXIsProcessTrustedWithOptions` 的 `kAXTrustedCheckOptionPrompt` 自动弹窗，`73f11c8` 已改为显式拉起系统设置深链。
+- **开机自启**：`SMAppService.mainApp` 对自签包注册可能静默失败，`73f11c8` 增加了 `~/Library/LaunchAgents` 兜底。
 
-打 tag 并推送：
+## 正式发版清单（Developer ID / Notarize / Sparkle）
 
-```bash
-# 确认版本号已在 package.json 中更新
-git tag v0.1.0
-git push origin v0.1.0
-```
+发对外分发的 2.0 正式版前，逐项完成：
 
-或在 GitHub Actions 页面手动触发 `Release` 工作流，选择发布渠道（stable / prerelease）。
-
-#### 4. 发布产物
-
-工作流完成后，GitHub Release 页面会包含以下文件：
-
-- `ClipForge_<version>_aarch64.dmg` — Apple Silicon 安装包
-- `ClipForge_<version>_aarch64.dmg.sig` — 更新签名
-- `ClipForge_<version>_x64.dmg` — Intel 安装包
-- `ClipForge_<version>_x64.dmg.sig` — 更新签名
-- `latest.json` — Tauri 更新清单（updater 会自动下载这个）
-- `checksums.txt` — SHA-256 校验和
-- `CLIPFORGE_MUST_READ.html` — 安装必读
-
-### 方式二：本地构建发布
-
-适用于测试或本地验证。
+### 1. Apple Developer Program 签名
 
 ```bash
-# 1. 设置环境变量
-export CLIPFORGE_RELEASE_REQUIRE_SIGNATURES=1
-export CLIPFORGE_UPDATER_PUBLIC_KEY="$(cat ~/.tauri/clipforge.key.pub)"
-export TAURI_SIGNING_PRIVATE_KEY_PATH="$HOME/.tauri/clipforge.key"
-export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="你的密码"
-
-# 2. 构建（会自动签名 + 生成 latest.json）
-./scripts/build-mac-release.sh
-
-# 3. 产物在 release/ 目录下
-ls -la release/
+# 需要Developer ID Application 证书 + 对应 Team ID
+export CLIPFORGE_SIGN_IDENTITY="Developer ID Application: <Your Name> (<TEAMID>)"
+bash apps/macos-native/scripts/bundle-app.sh
 ```
 
-## Artifacts
+`bundle-app.sh` 已通过 `CLIPFORGE_SIGN_IDENTITY` 覆盖签名身份，designated requirement 当前钉死为 `identifier "dev.clipforge.native"`——切换到 Developer ID 后建议改为同时包含 team：
 
-发布产物命名规则：
+```
+designated => identifier "dev.clipforge.native" and anchor apple generic and certificate leaf[subject.OU] = "<TEAMID>"
+```
 
-- `ClipForge_<version>_aarch64.dmg`
-- `ClipForge_<version>_x64.dmg`
-- 可选更新签名：`<artifact>.sig`
-- `latest.json`
-- `checksums.txt`
-- `CLIPFORGE_MUST_READ.html`
-
-`scripts/build-mac-release.sh` 创建本地 macOS DMG，然后运行
-`scripts/generate-release-metadata.mjs`。
-
-## Manifest
-
-`release/latest.json` 遵循 Tauri updater manifest 格式：
-
-- `version`
-- `notes`
-- `pub_date`
-- `platforms[darwin-aarch64 | darwin-x86_64].url`
-- `platforms[...].signature`
-- `clipforge.channel`
-- `clipforge.minAppVersion`
-- `clipforge.critical`
-- `clipforge.permissionsChanged`
-
-默认发布 URL：
-
-`https://github.com/<GITHUB_REPOSITORY>/releases/download/v<version>/<artifact>`
-
-可用 `CLIPFORGE_RELEASE_BASE_URL` 覆盖（用于测试发布）。
-
-## Checksums
-
-`release/checksums.txt` 包含 SHA-256 行：
-
-`<sha256>  <artifact>`
-
-## 发布前检查
-
-发布前运行这些检查：
+### 2. 公证（Notarize）
 
 ```bash
-pnpm check:i18n
-pnpm build
-cd src-tauri && cargo check
+xcrun notarytool submit ClipForge-2.0.dmg --keychain-profile "AC_PROFILE" --wait
+xcrun stapler staple ClipForge-2.0.dmg
+spctl --assess --type execute --verbose=4 /Applications/ClipForge.app   # 期望: accepted  source=Notarized Developer ID
 ```
 
-## 发布渠道
+前置：App 内不得含未签名的嵌套可执行文件；`com.apple.security.cs.*` entitlements 按需（当前无 sandbox）。
 
-- `stable`：普通公开发布。
-- `prerelease`：GitHub 预发布；设置 `CLIPFORGE_RELEASE_CHANNEL=prerelease`。
+### 3. Sparkle 2 自动更新
 
-不要在一个 GitHub Release 中混合 stable 和 prerelease 产物。
+当前 `UpdateChecker.swift` 只做**检查**：请求 `https://api.github.com/repos/embaobao/clipforge/releases/latest`，读 `tag_name` 与 `CFBundleShortVersionString` 做语义比较，有新版本时打开 `html_url`，**绝不自动下载或覆盖**。接入 Sparkle 需：
 
-## 内部测试标记
+1. 在 `Package.swift` 加 Sparkle 依赖并启用 EdDSA 签名密钥（`https://sparkle-project.org/file/...`）。
+2. 用 `https://sparkle-project.org` 的 `generate_keys` 产出一对密钥，公钥写入 `Info.plist` 的 `SUPublicEDKey`，私钥只放 CI secret。
+3. 用 `sign_update` 对 DMG 签名，产出 `.dmg + .dmg.sig` 并写 `appcast.xml`。
+4. 端点可用 `UserDefaults("cf.update.endpoint")` 覆盖，建议把它指到 `appcast.xml`。
 
-第一个内部测试构建由 git tag `v0.1.0-internal.1` 追踪。应用包版本保持为 `0.1.0`
-（macOS 兼容性原因）；内部标记存在于 git/release 元数据中，而不是
-`CFBundleShortVersionString`。
+### 4. GitHub Release 产物
 
-设置窗口已显示当前包版本、包 ID、目标平台和更新端点。更新检查
-当前支持从 `CLIPFORGE_UPDATE_MANIFEST` 指定的本地 manifest 路径，并
-持久化最后一次检查状态。未签名的本地构建无法执行静默安装；安装
-仍然需要签名/公证的发布产物。
+| 文件 | 说明 |
+| --- | --- |
+| `ClipForge-2.0.dmg` | Apple Silicon 安装包（当前仅 arm64；Intel 需 `swift build -c release --arch x86_64` 另出） |
+| `ClipForge-2.0.dmg.sig` | Sparkle 更新签名（接入后） |
+| `SHA256SUMS.txt` | `shasum -a 256 ClipForge-2.0.dmg` |
+| `ClipForge-2.0-notarized.zip` | 可选：公证后 `ditto -c -k --keepParent` 产物 |
 
-## 签名
+Release tag 必须是 `vX.Y.Z` 形式且 `X.Y.Z` 严格大于已安装版本，`UpdateChecker.compareVersions` 才会提示更新（`2.0 == 2.0.0`，`v2.0.1 > 2.0.0`，`-beta` / `+build` 后缀被剥离）。
 
-更新签名使用 Tauri v2 签名密钥。仓库不存储私钥或更新公钥。
-发布构建通过临时 Tauri 配置覆盖注入公钥，并在生成
-`latest.json` 之前对最终发布产物签名。
-
-在仓库外部生成密钥：
+### 5. 发版前门禁
 
 ```bash
-pnpm tauri signer generate -w ~/.tauri/clipforge.key
+# 1. 全部门禁绿
+cd crates/clipforge-core && cargo test                     # 57 tests
+cd apps/macos-native && swift build && swift test && swift build -c release   # 0 warnings
+python3 apps/macos-native/scripts/verify-mcp-e2e.py        # 31 tools；当前 74/75，见 MCP_QUICK_START「已知契约偏差」
+
+# 2. 版本号：Info.plist 的 CFBundleShortVersionString / CFBundleVersion 递增
+# 3. 签名 + 公证 + staple 结果贴进 Release notes
+# 4. 用一台未装过 ClipForge 的机器做首启走查（Onboarding 三项权限、⌃V、⌥1–⌥4、⌘O、⌘⇧F）
 ```
 
-仅在发布环境中构建已签名的发布更新产物：
+### 6. 更新检查端到端验证
 
-```bash
-export CLIPFORGE_RELEASE_REQUIRE_SIGNATURES=1
-export CLIPFORGE_UPDATER_PUBLIC_KEY="$(cat ~/.tauri/clipforge.key.pub)"
-export TAURI_SIGNING_PRIVATE_KEY_PATH="$HOME/.tauri/clipforge.key"
-export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
-./scripts/build-mac-release.sh
-```
+发布完成后：
 
-`scripts/build-mac-release.sh` 在严格模式下如果缺少公钥或
-签名密钥会快速失败。它用 `pnpm tauri signer sign` 对每个
-`release/ClipForge_<version>_<arch>.dmg` 签名，写入 `<artifact>.sig`，然后
-`scripts/generate-release-metadata.mjs` 将签名复制到
-`release/latest.json`。
+1. 在旧版本 App 中打开 设置 → 关于 → 检查更新。
+2. 应提示新版本并给出「前往下载」（打开 `html_url`）。
+3. 网络不通 / 404 / 超时时分别显示「网络不可用」「未找到 Release（HTTP 404）」「检查超时」，不崩溃、不弹窗轰炸。
 
-本地烟雾构建可以省略这些变量；它们会生成未签名的产物并打印警告。
-不要发布未签名的产物。
+## 历史参考（已退役）
 
-## 更新检查端到端验证
-
-发布完成后，验证更新检查是否正常工作：
-
-1. 在旧版本应用中，打开设置 → 关于
-2. 点击"检查更新"
-3. 应该能检测到新版本并显示下载按钮
-4. 点击下载，验证签名和下载进度
-5. 下载完成后点击安装，验证应用重启并更新到新版本
-
-如果更新失败，检查：
-- `latest.json` 是否可访问（直接在浏览器中打开 URL 验证）
-- 签名是否正确（公钥和构建时注入的公钥一致）
-- 平台标识是否匹配（darwin-aarch64 / darwin-x86_64）
+旧 Tauri 壳的发版契约（`v0.1.0-internal.1`、`TAURI_SIGNING_PRIVATE_KEY`、`release/latest.json`、`scripts/build-mac-release.sh`）仅作历史参考保留在 git 历史，不再维护。

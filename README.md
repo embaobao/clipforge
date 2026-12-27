@@ -5,143 +5,197 @@
 <h1 align="center">ClipForge</h1>
 
 <p align="center">
-  A fast local clipboard workbench for macOS, Windows, and Linux.
+  A fast, local-first clipboard history and quick-paste tool for macOS.
   <br />
-  Built with Tauri v2, React, TypeScript, and SQLite.
+  Pure Rust core + native SwiftUI/AppKit shell. No Tauri, no WebView.
 </p>
 
 <p align="center">
-  <a href="https://github.com/embaobao/clipforge/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/embaobao/clipforge/ci.yml?branch=main&label=CI"></a>
+  <img alt="Version" src="https://img.shields.io/badge/version-2.0-111111">
+  <img alt="Platform" src="https://img.shields.io/badge/macOS-14%2B-111111">
+  <img alt="Rust" src="https://img.shields.io/badge/core-Rust-DEA584">
+  <img alt="Swift" src="https://img.shields.io/badge/shell-SwiftUI%2FAppKit-F05138">
+  <img alt="Bundle" src="https://img.shields.io/badge/bundle-dev.clipforge.native-24C8DB">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-black"></a>
-  <img alt="Tauri" src="https://img.shields.io/badge/Tauri-v2-24C8DB">
-  <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB">
-  <img alt="Status" src="https://img.shields.io/badge/status-alpha-111111">
 </p>
 
 ---
 
-ClipForge is a cross-platform clipboard tool focused on the high-frequency path: open quickly, find what you copied, paste it back, and get out of the way. It starts from the practical Clipy-style workflow and extends it with local persistence, fast search, virtualized history, configurable rules, and standard service contracts for future sync and MCP integrations.
+> **ClipForge v2 is a full rewrite.** The shipping app is a pure Rust core
+> ([`crates/clipforge-core`](crates/clipforge-core)) wrapped by a native
+> macOS SwiftUI/AppKit shell ([`apps/macos-native`](apps/macos-native)) and
+> installed as `/Applications/ClipForge.app` (`dev.clipforge.native`).
+> The previous Tauri v2 + React + TypeScript shell (`src/`, `src-tauri/`) is
+> **retired** and kept in this repository only as a read-only historical
+> reference. It is no longer built, shipped, or maintained.
 
-ClipForge is not an AI dashboard. AI and agent access should enter through explicit tools such as `clipboard.search` or `clipboard.capture`, while the product remains a fast local clipboard utility.
+## Why the rewrite
+
+The Tauri shell carried a WebView, a React bundle, `tokio`, and `reqwest`.
+The v2 core is a single static library with zero platform coupling, linked
+directly into a native process. Measured on the same machine:
+
+| | Tauri v1 shell | Native v2 |
+| --- | --- | --- |
+| Resident memory | 166.5 MB (after M0 optimization) | ~54 MB physical footprint |
+| Install size | DMG, tens of MB | **17 MB** `.app` |
+| Startup surface | WebView + IPC + SQLite | One process, static `libclipforge_core.a` |
+| AI / MCP surface | Two tool registries (L2 + L3) | **One** single-source MCP registry |
 
 ## Highlights
 
-- **Fast quick panel**: global shortcut, status bar entry, compact window, and direct click-to-copy.
-- **Local-first storage**: SQLite-backed durable history with timestamps, copy counts, favorites, and soft delete.
-- **High-density history**: virtualized list and cursor pagination for large clipboard datasets.
-- **Search and tags**: instant search, type-based tags, and saved search rules.
-- **Bulk operations**: multi-select, quick delete, and aggregate copy.
-- **Markdown and resources**: content analysis, Markdown preview, link/resource detection, and open actions.
-- **Configurable runtime**: settings mapped to a JSON5 file in the user's system directory.
-- **Future-proof contracts**: typed interfaces for import/export, realtime sync, and MCP tools.
+- **Fast quick panel**: `⌃V` global hotkey (custom-recordable), follows the
+  mouse, compact high-density list with `1–9` badges, infinite scroll with a
+  stable anchor.
+- **Spotlight floating action bar**: `⌥1–⌥4` one-tap actions on the selected
+  item — summarize, rewrite as an Agent prompt, content-aware smart actions.
+- **Local-first storage**: SQLite + FTS5 in `clips.db`; soft delete to trash,
+  favorites are protected from every cleanup path; daily `VACUUM INTO`
+  backups (7 kept).
+- **Rich clipboard fidelity**: text, HTML/RTF, images (PNG/TIFF), and file
+  URLs round-trip correctly; `Vision` OCR is built in and offline.
+- **Privacy by default**: `ConcealedType` and credential-manager bundle IDs are
+  never captured; a 2 s fingerprint window blocks self-capture on write-back.
+- **Local AI gateways**: Ollama / LM Studio / Magpie probed automatically;
+  remote keys live only in the macOS Keychain (`dev.clipforge.native.gateway-keys`),
+  config stores a `keychainAccount` reference — never a plaintext key.
+- **Single-source MCP**: the same `tool_specs()` registry backs the stdio
+  server, the FFI, and the in-app doctor. **31 tools**, no second copy.
 
-## Screens
-
-ClipForge is designed around two windows:
-
-- **Quick panel**: compact, high-density, optimized for copy and paste.
-- **Settings panel**: separate management surface for shortcuts, storage, cleanup, tags, and paths.
-
-This split keeps the quick panel lightweight and avoids slow settings forms affecting launch speed.
-
-## Install from Source
-
-Prerequisites:
-
-- Node.js 22+
-- pnpm 11+
-- Rust stable
-- Tauri platform prerequisites for your OS
-
-```bash
-pnpm install
-pnpm tauri dev
-```
-
-Frontend-only development:
-
-```bash
-pnpm dev
-```
-
-Production build:
-
-```bash
-pnpm build
-pnpm tauri build
-```
-
-## Verification
-
-```bash
-pnpm build
-cd src-tauri && cargo check
-cd src-tauri && cargo fmt --check
-```
-
-## Keyboard Shortcut
-
-On macOS the default quick-panel shortcut is:
+## Quick start
 
 ```text
-Control + V
+⌃V        Toggle the quick panel (default; switch to ⌥Space, double-tap ⌥, or record your own)
+↵         Paste the selected item back
+⌥1 / ⌥2   Floating bar: summarize / rewrite as Agent prompt
+⌥3 / ⌥4   Floating bar: smart actions (follow the item's content type)
+⌘O        Open link / file with the system default app (menu to pick another)
+⌘⇧F       Favorite / unfavorite
+⌘/        Full shortcut cheat sheet
 ```
 
-macOS Accessibility permission is used when available to position the panel near the focused input. If permission is missing or the focused input cannot be detected, ClipForge falls back to a right-side panel on the current screen.
+First launch walks you through Accessibility (for paste-back), Reminders, and
+Screen Recording via a drag-to-Finder onboarding window.
 
-## Local Data
-
-ClipForge keeps clipboard data local by default.
-
-Typical paths are shown inside the settings panel:
-
-- JSON5 user settings file
-- SQLite clipboard database
-- Local log file
-
-Deletion is soft by default. Hard cleanup is controlled by retention settings.
-
-## Service Contracts
-
-The external API surface is defined in [`src/services/contracts.ts`](src/services/contracts.ts). A minimal round trip is available in [`src/services/example.ts`](src/services/example.ts).
-
-Current MCP tool namespace:
+## Repository layout
 
 ```text
-clipf.capture
-clipf.get
-clipf.list
-clipf.search
-clipf.analyze
-clipf.copy
-clipf.update
-clipf.delete
-clipf.export
-clipf.import
+crates/clipforge-core/        Pure Rust core: storage, config, presets, guard,
+                              translate pipeline, audit log, plugin hub,
+                              MCP registry + stdio server, extern "C" ABI
+apps/macos-native/
+  Sources/ClipForgeNative/    SwiftUI/AppKit shell (Models / Services / Views / Windows)
+  Sources/CClipForgeCore/     C header bridging the static library
+  Resources/                  Info.plist, AppIcon.icns, menu-bar templates
+  scripts/bundle-app.sh       Build + stable-sign (+ --install to /Applications)
+  scripts/verify-mcp-e2e.py   Isolated end-to-end MCP self-check (31 tools)
+src/, src-tauri/              RETIRED Tauri v2 shell — read-only history
+docs/                         Contracts, MCP quick start, release, roadmap
 ```
 
-Read more in [`docs/SERVICE_CONTRACTS.md`](docs/SERVICE_CONTRACTS.md).
-MCP setup examples are in [`docs/MCP_QUICK_START.md`](docs/MCP_QUICK_START.md).
+## Build from source
+
+Prerequisites: macOS 14+, Xcode command-line tools (Swift 6+), stable Rust.
+The core must be built **before** the shell — `Package.swift` links
+`crates/clipforge-core/target/release/libclipforge_core.a`.
+
+```bash
+cd crates/clipforge-core && cargo build --release
+cd apps/macos-native && swift build -c release && swift test
+```
+
+### Bundle and install
+
+```bash
+bash apps/macos-native/scripts/bundle-app.sh            # → apps/macos-native/dist/ClipForgeNative.app
+bash apps/macos-native/scripts/bundle-app.sh --install  # → /Applications/ClipForge.app (atomic replace)
+```
+
+`bundle-app.sh` **requires** the self-signed certificate `"ClipForge Dev"`
+in your keychain and refuses to fall back to ad-hoc signing. The designated
+requirement is pinned to `identifier "dev.clipforge.native"`, so the CDHash
+stays stable across rebuilds and macOS TCC grants (Accessibility, Reminders,
+Screen Recording) survive every update instead of being re-prompted. Override
+the identity with `CLIPFORGE_SIGN_IDENTITY` if you rename the certificate.
+
+## MCP for Agents
+
+`clipforge-mcp` is a standalone stdio JSON-RPC 2.0 server built from the same
+crate. It exposes the **31 single-source tools** listed in
+[`docs/CONTRACT_SPEC.md`](docs/CONTRACT_SPEC.md) §3 — eight `clipf.*` clipboard
+tools plus `clipforge.*` config, gateway, plugin, preset, group, skill,
+translate, log, and output-validation tools.
+
+```json
+{
+  "mcpServers": {
+    "clipforge": {
+      "command": "/absolute/path/to/crates/clipforge-core/target/release/clipforge-mcp"
+    }
+  }
+}
+```
+
+Path isolation is env-driven and is what the e2e script relies on:
+`CLIPFORGE_NATIVE_CONFIG`, `CLIPFORGE_NATIVE_DB`, `CLIPFORGE_NATIVE_LOG_DIR`,
+`CLIPFORGE_NATIVE_TRANSLATE_DB`. Unset, they default under
+`~/Library/Application Support/ClipForgeNative/`.
+
+Full onboarding, response envelopes, and the Agent system prompt are in
+[`docs/MCP_QUICK_START.md`](docs/MCP_QUICK_START.md).
+
+## Data safety and isolation
+
+| Path | Role |
+| --- | --- |
+| `~/Library/Application Support/ClipForge/clipforge.sqlite` | **Legacy DB, strictly read-only.** Opened with `SQLITE_OPEN_READ_ONLY` + `PRAGMA query_only=ON`; one-time import, never written. |
+| `~/Library/Application Support/ClipForgeNative/` | v2 home: `clips.db`, `app-config.json`, `translate_cache.db`, `logs/events.jsonl`, `backups/`, `media/` |
+| macOS Keychain `dev.clipforge.native.gateway-keys` | All API keys. Config only holds `keychainAccount` references. |
+
+`bundle-app.sh` never writes to `crates/`, `src-tauri/`, or the legacy
+directory. The e2e script runs `clipforge-mcp` with `HOME` pointed at a
+temporary directory and verifies by sha256 that the production databases are
+byte-identical before and after; the temp directory is moved to `~/.Trash/`,
+not deleted.
+
+## Verification gates
+
+```bash
+# Rust core (57 tests, 31-tool MCP count asserted in lockstep)
+cd crates/clipforge-core && cargo test
+
+# Native shell (0 warnings required)
+cd apps/macos-native && swift build && swift test && swift build -c release
+
+# End-to-end MCP: 31 tools, isolated HOME, production DBs proven untouched
+python3 apps/macos-native/scripts/verify-mcp-e2e.py
+
+# Signed bundle
+bash apps/macos-native/scripts/bundle-app.sh
+codesign --verify --deep --strict apps/macos-native/dist/ClipForgeNative.app
+```
+
+Project rules: ≤ 500 lines per file, Chinese doc comments on every public
+symbol, zero Swift warnings. See [`AGENTS.md`](AGENTS.md) and
+[`apps/macos-native/AGENTS.md`](apps/macos-native/AGENTS.md).
 
 ## Documentation
 
-- [`docs/INTRODUCTION.md`](docs/INTRODUCTION.md) - product overview and principles
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) - runtime architecture
-- [`docs/SERVICE_CONTRACTS.md`](docs/SERVICE_CONTRACTS.md) - import/export/sync/MCP contracts
-- [`docs/MCP_QUICK_START.md`](docs/MCP_QUICK_START.md) - MCP stdio and Agent integration
-- [`docs/FEATURE_CATALOG.md`](docs/FEATURE_CATALOG.md) - release manual source catalog
-- [`CONTRIBUTING.md`](CONTRIBUTING.md) - development workflow
-- [`SECURITY.md`](SECURITY.md) - clipboard privacy and reporting
-- [`CHANGELOG.md`](CHANGELOG.md) - release notes
+- [`docs/CONTRACT_SPEC.md`](docs/CONTRACT_SPEC.md) — C ABI (47 symbols), 31 MCP tools, plugin domains
+- [`docs/MCP_QUICK_START.md`](docs/MCP_QUICK_START.md) — MCP stdio onboarding and tool reference
+- [`docs/RELEASE.md`](docs/RELEASE.md) — signing, notarization, release checklist
+- [`docs/PROPOSAL_ROADMAP.md`](docs/PROPOSAL_ROADMAP.md) — full proposal lineage and milestones
+- [`docs/NATIVE_V2_DESIGN.md`](docs/NATIVE_V2_DESIGN.md) · [`docs/NATIVE_V2_EXECUTION_SPEC.md`](docs/NATIVE_V2_EXECUTION_SPEC.md)
+- [`CHANGELOG.md`](CHANGELOG.md) · [`SECURITY.md`](SECURITY.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md)
 
 ## Roadmap
 
-- Stabilize quick panel layout, animation, and keyboard flow.
-- Complete cross-platform clipboard formats beyond plain text.
-- Improve Markdown and code previews.
-- Add import/export UI.
-- Expose MCP server using the service contracts.
-- Add signed release builds.
+- Apple Developer ID signing + notarization + Sparkle 2 auto-update
+  (currently: stable self-signed `"ClipForge Dev"`, manual GitHub Releases
+  update check)
+- Windows shell on top of the same `clipforge-core` (zero platform coupling today)
+- Agent "last mile": generate quick prompts from clipboard, external Agent
+  session hand-off via `OpenTargets`
 
 ## License
 
