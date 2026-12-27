@@ -15,9 +15,9 @@ private enum PaletteLayout {
     }
 }
 
-/// 轻下钻模板选择面板（单一入口：主面板悬浮条「更多」或搜索框 `/` 前缀触发，不新增全局热键）：
+/// 轻下钻模板紧凑列表（键盘入口：悬浮搜索胶囊键入 `/` 前缀，不新增全局热键；鼠标用户走 Tag 动作条的原生「更多 ▾」菜单）：
 /// 按内容类型推荐排序 + 按名称 / 副标题 / 分组实时过滤；`↑↓` 选择、`↵` 立即按协议执行、`Esc` 收起；
-/// 底部一行「管理快捷提示词…」下钻到编排器。
+/// 底部一行「管理快捷提示词…」下钻到编排器。进退场由宿主 `PromptPaletteOverlay` 以 easeSnappy 驱动。
 /// 不依赖 `AppModel`：结果经回调回传宿主；遮罩 / 锚点 / 窗口由宿主决定，键盘由本面板自带的本地监听接管（见 `installKeyMonitor`）。
 struct PromptDrilldownPaletteView: View {
     let templates: [PromptTemplateSpec]

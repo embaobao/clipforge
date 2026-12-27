@@ -238,6 +238,7 @@ final class AppModel: ObservableObject {
         reminders.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
 
         // 启动即读取统一配置单源、启动目录热同步并异步探测本机 Agent CLI。
+        restorePersistedGroups()
         installOnboard()
         installPlatformServices()
         installClipsSync()

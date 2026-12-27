@@ -7,7 +7,7 @@ enum CompanionKeyRoute {
     case continueRouting
 }
 
-/// Companion（详情窗）专有键盘路由：三态切换、预览态焦点环与单键直达、优化态模板 / 版本栈、Esc 逐级退回。
+/// Companion（详情窗）专有键盘路由：Tab 循环三态、预览态焦点环与单键直达、优化态模板 / 版本栈、Esc 逐级退回。
 /// 纯语义见 `KeyboardSemantics.resolveCompanionKey`（单测覆盖）；从 `PanelKeyboard.swift` 拆出，避免其膨胀。
 extension PanelManager {
     /// Companion keyDown 专有路由：仅当事件窗口就是 Companion 且详情已打开时接管。
@@ -20,6 +20,12 @@ extension PanelManager {
         let control = mods.contains(.control)
         let keyCode = event.keyCode
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        // Tab / ⇧Tab：详情窗为 key 且不在文本输入态（多行编辑器 / 派发输入框）时循环三态「预览 → 编辑 → 优化」，
+        // 就地消费、不再落回主面板路由去偷切背后的分组；文本输入态内 Tab 保持原生行为（缩进 / 焦点环）。
+        if keyCode == 48 && !command && !option && !control, focus == .none {
+            model.cycleCompanionMode(shift ? -1 : 1)
+            return .consumed
+        }
         let action = KeyboardSemantics.resolveCompanionKey(
             keyCode: keyCode, key: key, command: command, shift: shift, option: option, control: control,
             mode: model.companionMode, isTextInput: focus != .none

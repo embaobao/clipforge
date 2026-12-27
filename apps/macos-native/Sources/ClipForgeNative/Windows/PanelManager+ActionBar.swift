@@ -1,8 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// 悬浮动作条接线（提案 floating-prompt-action-bar）：独立玻璃条紧贴 MainPanel 正上方 12pt，跟随显隐 / 移动 / 尺寸 / 主题；
-/// 搜索输入上移到胶囊（唤起后直接打字即筛选），⌥1–⌥4 与圆钮共用 `AppModel.triggerSpotlightSlot` 一套路由。
+/// 悬浮搜索胶囊接线（提案 floating-prompt-action-bar → ux-polish-action-tags-and-menus U1）：独立玻璃胶囊紧贴 MainPanel 正上方 12pt，
+/// 跟随显隐 / 移动 / 尺寸 / 主题；搜索输入在胶囊里（唤起后直接打字即筛选）。⌥1–⌥4 与「更多 ▾」已迁入主面板 Tag 动作条，
+/// 这里只托管纯搜索胶囊与回车回贴。
 /// 承载窗口已比可见内容四周外扩 `FloatingBarStyle.outset`，这里不再叠加任何偏移。
 extension PanelManager {
     /// 创建并预热动作条（幂等）并挂上宿主视图；在 `start()` 的 `setupPanels()` 之后调用一次。
@@ -10,13 +11,7 @@ extension PanelManager {
         guard actionBar == nil else { return }
         let controller = FloatingActionBarController()
         controller.updateContent(
-            ActionBarRootView(
-                onTriggerSlot: { [weak self] slot in self?.model.triggerSpotlightSlot(slot) },
-                // 路由已把动作条窗口视同主面板，⌥ 快捷键无需让位，焦点回调无需处理。
-                onFocusChanged: { _ in },
-                onSubmit: { [weak self] in self?.pasteCurrentClipAndHide() },
-                onOpenPromptPalette: { [weak self] in self?.openPromptPalette() }
-            )
+            ActionBarRootView(onSubmit: { [weak self] in self?.pasteCurrentClipAndHide() })
             .environmentObject(model)
         )
         actionBar = controller
@@ -26,14 +21,6 @@ extension PanelManager {
         ) { [weak self] _ in
             self?.pasteBackOrPrompt(copiedToast: "已按快捷提示词写入剪贴板")
         })
-    }
-
-    /// 悬浮条「更多快捷提示词」入口：等价于在胶囊键入 `/`——主面板顶部覆盖下钻面板（见 `PromptPaletteOverlay`），不新增全局热键；
-    /// 同时把 key 交给主面板，让面板自带的搜索框直接接管 ↑↓ / ↵ / Esc。
-    func openPromptPalette() {
-        guard mainPanel?.isVisible == true else { return }
-        model.query = "/"
-        mainPanel?.makeKeyAndOrderFront(nil)
     }
 
     /// 即时收起主面板与动作条（不等淡出）并作废进行中的收起动画：失活、失焦、打开辅助窗口共用。
@@ -87,23 +74,33 @@ private func isTypeableSearchKey(_ text: String) -> Bool {
     text.count == 1 && text.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value != 0x7F && $0.value < 0xF700 }
 }
 
-/// 动作条宿主：把 `AppModel` 的搜索词、槽位与运行态接到 `FloatingActionBarView`（自身不持有状态，随模型刷新）。
+/// 悬浮胶囊宿主：把 `AppModel` 的搜索词与动态顶层应用扩展入口接到 `FloatingActionBarView`。
 private struct ActionBarRootView: View {
     @EnvironmentObject private var model: AppModel
-    let onTriggerSlot: (SpotlightActionSlot) -> Void
-    let onFocusChanged: (Bool) -> Void
     let onSubmit: () -> Void
-    let onOpenPromptPalette: () -> Void
 
     var body: some View {
         FloatingActionBarView(
             query: $model.query,
-            slots: model.spotlightSlots,
-            runningActionID: model.spotlightRunningActionID,
-            onOpenPromptPalette: onOpenPromptPalette,
-            onTriggerSlot: onTriggerSlot,
-            onFocusChanged: onFocusChanged,
-            onSubmit: onSubmit
+            extensions: FloatingExtensionSlot.defaults,
+            onSubmit: onSubmit,
+            onOpenExtension: openExtension
         )
+    }
+
+    private func openExtension(_ slot: FloatingExtensionSlot) {
+        switch slot.id {
+        case "prompts":
+            PromptEditorLaunch.request(selecting: nil)
+            NotificationCenter.default.post(name: .cfOpenSettingsAgents, object: nil)
+        case "rules":
+            model.prefsTab = .groups
+            NotificationCenter.default.post(name: .cfOpenSettings, object: nil)
+        case "gateway":
+            model.prefsTab = .gateway
+            NotificationCenter.default.post(name: .cfOpenSettings, object: nil)
+        default:
+            NotificationCenter.default.post(name: .cfOpenSettings, object: nil)
+        }
     }
 }

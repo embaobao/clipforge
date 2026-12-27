@@ -2,12 +2,15 @@ import SwiftUI
 import Foundation
 import AppKit
 
-/// 主面板（468×560）：分组筛选条（含设置 / 速查入口）+ 感知条 + 54pt 双行列表（LazyVStack，真实模式滚动懒加载）+ 极简底栏。
-/// 搜索输入与 ⌥1–⌥4 动作钮已上移到紧贴面板上方的悬浮动作条（见 FloatingActionBarView），列表独占全部垂直空间。
+/// 主面板（468×560）：分组筛选条（`全部` + 用户分组，收藏收敛为 ★ 星标筛选）+ 可读小 Tag 动作条（⌥1–⌥4 + 原生「更多 ▾」菜单）
+/// + 感知条 + 54pt 双行列表（LazyVStack，真实模式滚动懒加载）+ 极简底栏。
+/// 搜索输入在紧贴面板上方的悬浮搜索胶囊（见 FloatingActionBarView），列表独占剩余垂直空间。
 struct MainPanelView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var wheelPageTask: DispatchWorkItem?
+    /// 「更多 ▾」菜单选中、含运行时变量待填值的模板；由 `PromptPaletteOverlay` 弹填值 popover。
+    @State private var templateToFill: PromptTemplateSpec?
 
     var body: some View {
         let items = model.filteredClips
@@ -16,6 +19,7 @@ struct MainPanelView: View {
                 WindowDragHandle()
                     .frame(height: 12)
                 filterBar
+                actionBarTags
                 senseBar
                 clipList(items)
                 multiSelectBar
@@ -47,18 +51,17 @@ struct MainPanelView: View {
         }
         .animation(reduceMotion ? nil : DesignTokens.ease, value: model.showShortcutHelp)
         .animation(reduceMotion ? nil : DesignTokens.ease, value: model.showGroupPicker)
-        // 快捷提示词下钻：胶囊 `/` 前缀或悬浮条「更多」触发时覆盖在顶部；可见性由覆盖层自己按 `/` 前缀判定，不占布局。
-        .overlay { PromptPaletteOverlay().zIndex(32) }
+        // 快捷提示词：胶囊 `/` 前缀的紧凑列表 + 「更多 ▾」菜单的填值 popover；可见性由覆盖层自己按 `/` 前缀 / 待填值判定，不占布局。
+        .overlay { PromptPaletteOverlay(filling: $templateToFill).zIndex(32) }
         .onDisappear { wheelPageTask?.cancel() }
     }
 
-    // MARK: - 分组 / 筛选条（全部 · 收藏 + 用户自定义分组；#标签 走悬浮胶囊高级筛选）+ 设置 / 速查入口
+    // MARK: - 分组 / 筛选条（`全部` 系统内置 + 用户自定义分组 ≤ 4；收藏收敛为右侧 ★ 星标筛选）+ 速查 / 设置入口
 
     private var filterItems: [SegmentItem] {
         let active = model.groupFilter
         var items = [
-            SegmentItem(id: "all", title: "全部", count: model.nativeClipsMode ? nil : model.filterCount("all")),
-            SegmentItem(id: "fav", title: "收藏", count: model.nativeClipsMode ? nil : model.filterCount("fav"))
+            SegmentItem(id: "all", title: "全部", count: model.nativeClipsMode ? nil : model.filterCount("all"))
         ]
         items += model.visibleGroups.map { group in
             SegmentItem(
@@ -71,14 +74,17 @@ struct MainPanelView: View {
     }
 
     private var filterBar: some View {
-        HStack(spacing: 6) {
-            SlidingSegmentTrack(
+        let favOnly = model.groupFilter == "fav"
+        return HStack(spacing: 6) {
+            GroupFilterTrack(
                 items: filterItems,
                 selection: Binding(get: { model.groupFilter }, set: { model.setGroupFilter($0) }),
                 editingID: model.renamingGroupID,
                 bumpID: model.bumpGroupID,
                 onSelect: { model.setGroupFilter($0) },
-                onDoubleClick: { model.beginRenameGroup($0) },
+                onRename: { model.beginRenameGroup($0) },
+                onDelete: { model.dissolveGroup($0) },
+                onManage: openGroupSettings,
                 onDropClip: { clipID, filterID in model.assignClip(clipID: clipID, toFilter: filterID) },
                 onCommitEdit: { model.commitRenameGroup(name: $0) },
                 onCancelEdit: { model.cancelRenameGroup() }
@@ -96,9 +102,22 @@ struct MainPanelView: View {
                     onCancel: { model.isCreatingGroup = false }
                 )
             } else {
-                AddGroupCircleButton { model.isCreatingGroup = true }
+                IconChromeButton(systemName: "plus", help: "新建分组", size: 28) {
+                    withAnimation(reduceMotion ? nil : DesignTokens.easeSnappy) { model.isCreatingGroup = true }
+                }
             }
-            // 细分隔 + 呼吸间距：左侧「分组」区（分段条 + 新建）与右侧「系统」区（速查 / 设置）各归其位，更有秩序。
+            // 星标筛选：未激活极淡线框星；只看收藏时常驻柔和琥珀底 + 实心星，再点回到全部。
+            IconChromeButton(
+                systemName: favOnly ? "star.fill" : "star",
+                help: favOnly ? "取消只看收藏 · 回到全部" : "只看收藏 · ⌃2",
+                size: 28,
+                tint: favOnly ? CFColor.star : CFColor.ink3,
+                hoverTint: favOnly ? CFColor.star : CFColor.ink2,
+                fill: favOnly ? CFColor.amberSoft : nil
+            ) {
+                model.setGroupFilter(favOnly ? "all" : "fav")
+            }
+            // 细分隔 + 呼吸间距：左侧「分组」区（分组行 + 新建）与右侧「系统」区（速查 / 设置）各归其位，更有秩序。
             Rectangle()
                 .fill(CFColor.hairline)
                 .frame(width: 1, height: 14)
@@ -114,6 +133,31 @@ struct MainPanelView: View {
         }
         .padding(.horizontal, 14)
         .padding(.bottom, 8)
+    }
+
+    /// 右键「管理分组与规则…」：打开设置中心并定位到「分组与规则」页。
+    private func openGroupSettings() {
+        model.prefsTab = .groups
+        NotificationCenter.default.post(name: .cfOpenSettings, object: nil)
+    }
+
+    // MARK: - 可读小 Tag 动作条（搜索 / 筛选条正下方）
+
+    /// ⌥1–⌥4 槽位 Tag + 原生「更多 ▾」菜单；菜单分组只在菜单出现 / 鼠标靠近时按当前选中条目的内容类型计算。
+    private var actionBarTags: some View {
+        SpotlightTagBar(
+            slots: model.spotlightSlots,
+            runningActionID: model.spotlightRunningActionID,
+            loadSections: {
+                let kind = model.currentClip.map { model.smartKind(for: $0) } ?? .text
+                return SpotlightTagBar.menuSections(templates: model.promptTemplates, contentKind: kind)
+            },
+            onTriggerSlot: { model.triggerSpotlightSlot($0) },
+            onSelectTemplate: { PromptPaletteOverlay.run($0, in: model, filling: $templateToFill) },
+            onOpenManager: { PromptPaletteOverlay.openTemplateManager(in: model) }
+        )
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
     }
 
     // MARK: - 智能感知条
@@ -163,6 +207,8 @@ struct MainPanelView: View {
                                     onCopyImage: { model.copyClip(clip, form: .image) },
                                     onRevealInFinder: { model.revealClipInFinder(clip) },
                                     onSaveAsPrompt: { model.saveClipAsPromptTemplate(clip) },
+                                    onOpenDefault: { model.openSubject($0, with: nil) },
+                                    onOCR: { model.performSmartAction(.ocr, clip: clip) },
                                     isMultiSelected: model.selectedClipIDs.contains(clip.id),
                                     density: model.listDensity
                                 )
@@ -270,13 +316,23 @@ struct MainPanelView: View {
 
     private var emptyTitle: String {
         if !model.query.isEmpty { return "没有匹配的条目" }
-        return model.groupFilter == "all" ? "暂无剪贴记录" : "该分组暂无条目"
+        switch model.groupFilter {
+        case "all": return "暂无剪贴记录"
+        case "fav": return "还没有收藏的条目"
+        default: return "该分组暂无条目"
+        }
     }
 
     // MARK: - 极简底栏
 
+    /// 当前选中条目的可打开对象（与 ⌘O 同一判定：链接 / 附件 / 正文本地路径），有则底栏亮显「⌘O 打开」。
+    private var openSubject: OpenSubject? {
+        model.currentClip.flatMap { OpenTargets.subject(for: $0) }
+    }
+
     private var footer: some View {
-        HStack(spacing: 0) {
+        let subject = openSubject
+        return HStack(spacing: 0) {
             if model.nativeClipsMode {
                 // 无限窗口：未全部加载时显示「已加载 N / 总数」，否则只显示总数；追加中轻显「加载中…」。
                 Text(model.nativeClips.count < model.totalClips ? "已加载 \(model.nativeClips.count) / \(model.totalClips)" : "\(model.totalClips) 条")
@@ -301,10 +357,15 @@ struct MainPanelView: View {
             }
             Spacer(minLength: 6)
             HStack(spacing: 10) {
+                // 当前条目可打开（链接 / 文件）时亮显「⌘O 打开」：不必背快捷键，一眼知道这条能直接打开。
+                if subject != nil {
+                    FooterHint(keys: "⌘O", label: "打开", highlighted: true)
+                }
                 FooterHint(keys: "↵", label: "粘贴")
                 FooterHint(keys: "Space", label: "预览")
                 FooterHint(keys: "⌘/", label: "速查")
             }
+            .animation(reduceMotion ? nil : DesignTokens.easeFast, value: subject != nil)
         }
         .padding(.horizontal, 14)
         .frame(height: DesignTokens.footHeight)
@@ -314,28 +375,41 @@ struct MainPanelView: View {
 
 // MARK: - 子视图
 
+/// 筛选栏右侧的轻量工具图标钮：默认 ink2 → ink、well → wellStrong；可指定常态 / hover 图标色与常驻底色（星标激活态）。
 private struct IconChromeButton: View {
     let systemName: String
     let help: String
-    /// 边长：默认与原搜索槽等高（38），筛选栏内用 28 与新建分组按钮齐平。
+    /// 边长：默认与原搜索槽等高（38），筛选栏内用 28 与分组胶囊行齐平。
     var size: CGFloat = DesignTokens.searchHeight
+    /// 常态图标色 / hover 图标色：缺省 ink2 → ink；星标未激活用更淡的 ink3 → ink2，激活时常驻琥珀 star。
+    var tint: Color = CFColor.ink2
+    var hoverTint: Color = CFColor.ink
+    /// 常驻底色（星标激活态的柔和琥珀底）；缺省跟随 hover 取 well / wellStrong。
+    var fill: Color? = nil
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(hovering ? CFColor.ink : CFColor.ink2)
+                .foregroundStyle(hovering ? hoverTint : tint)
+                .contentTransition(.symbolEffect(.replace))
                 .frame(width: size, height: size)
                 .background {
-                    RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
-                        .fill(hovering ? CFColor.wellStrong : CFColor.well)
+                    let shape = RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
+                    ZStack {
+                        shape.fill(fill ?? (hovering ? CFColor.wellStrong : CFColor.well))
+                        if hovering, fill != nil { shape.fill(CFColor.hover) }
+                    }
                 }
         }
         .buttonStyle(PressScaleStyle(scale: 0.94))
         .onHover { hovering = $0 }
-        .animation(DesignTokens.easeFast, value: hovering)
+        .animation(reduceMotion ? nil : DesignTokens.easeSnappy, value: hovering)
+        // 图标色 / 常驻底色切换（星标激活 ⇄ 未激活）用无过冲弹簧过渡，同时驱动 SF Symbol replace 动画。
+        .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0), value: tint)
         .help(help)
     }
 }
@@ -343,11 +417,19 @@ private struct IconChromeButton: View {
 private struct FooterHint: View {
     let keys: String
     let label: String
+    /// 亮显（当前条目可直接执行的动作）：苹果蓝加粗，与常驻提示拉开层级。
+    var highlighted = false
 
     var body: some View {
         HStack(spacing: 3) {
             KeyCap(keys)
-            Text(label)
+            if highlighted {
+                Text(label)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(CFColor.blueInk)
+            } else {
+                Text(label)
+            }
         }
     }
 }
@@ -362,25 +444,6 @@ private struct ClipBottomSentinel: View {
             .frame(height: 1)
             .onAppear(perform: onVisible)
             .onDisappear(perform: onHidden)
-    }
-}
-
-private struct AddGroupCircleButton: View {
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "plus")
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(hovering ? CFColor.ink : CFColor.ink2)
-                .frame(width: 28, height: 28)
-                .background(Circle().fill(hovering ? CFColor.wellStrong : CFColor.well))
-        }
-        .buttonStyle(PressScaleStyle(scale: 0.92))
-        .onHover { hovering = $0 }
-        .animation(DesignTokens.easeFast, value: hovering)
-        .help("新建分组")
     }
 }
 
@@ -418,4 +481,3 @@ private struct SenseBarView: View {
         }
     }
 }
-

@@ -423,14 +423,20 @@ struct CompanionDispatchPane: View {
 
     @ViewBuilder
     private var liveFeedbackAndResult: some View {
-        if isRunning {
-            DispatchLiveProgressView()
-                .transition(.opacity.combined(with: .offset(y: 4)))
+        VStack(alignment: .leading, spacing: 8) {
+            if isRunning {
+                DispatchLiveProgressView()
+                    .transition(.opacity.combined(with: .offset(y: 6)))
+            }
+            if let result = model.dispatchResult {
+                DispatchResultCard(result: result)
+                    .transition(.opacity.combined(with: .offset(y: 6)))
+            }
         }
-        if let result = model.dispatchResult {
-            DispatchResultCard(result: result)
-                .transition(.opacity.combined(with: .offset(y: 6)))
-        }
+        // 等待 / 流式卡 ↔ 结果卡的切换走同一条弹簧曲线（原先无动画事务、硬切）；
+        // 呼吸指示由 DispatchLiveProgressView 承担（三点呼吸 + 光标，reduceMotion 静态）。
+        .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0), value: isRunning)
+        .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0), value: model.dispatchResult)
     }
 
     private func focusInput() {

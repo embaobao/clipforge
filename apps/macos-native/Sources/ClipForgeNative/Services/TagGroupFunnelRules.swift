@@ -323,23 +323,43 @@ enum FunnelRuleSpecRenderer {
     }
 }
 
+/// `.standard` 规则的进程内缓存：剪贴板每次采集都在后台队列 `load`，缓存免去重复的 `UserDefaults` JSON 反序列化。
+/// 锁保护读写；`save` / `resetToDefaults` 落盘后同步刷新，保证与磁盘值一致。自定义测试 suite 不经过缓存，直读直写。
+private final class FunnelRuleCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var rules: [FunnelRule]?
+
+    func load() -> [FunnelRule]? { lock.withLock { rules } }
+    func store(_ next: [FunnelRule]) { lock.withLock { rules = next } }
+}
+
 /// 漏斗规则存储：`UserDefaults` key `cf.funnelRules`，支持注入自定义 suite；增删改与导入导出为纯函数，落盘显式调用 `save`。
+/// 仅 `.standard` 走进程内缓存（`FunnelRuleCache`）；注入的自定义 suite 直读直写，保证单测完全隔离。
 enum TagGroupFunnelStore {
     static let key = "cf.funnelRules"
+    private static let standardCache = FunnelRuleCache()
 
-    /// 读取规则：无值 / 空数组 / 解析失败时返回内置规则。
+    /// 读取规则：无值 / 空数组 / 解析失败时返回内置规则。`.standard` 命中缓存零反序列化，首次解码后常驻。
     static func load(from defaults: UserDefaults = .standard) -> [FunnelRule] {
+        if defaults === UserDefaults.standard, let cached = standardCache.load() { return cached }
         let stored = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([FunnelRule].self, from: $0) }
-        return stored.flatMap { $0.isEmpty ? nil : $0 } ?? TagGroupFunnelEngine.builtInRules
+        let rules = stored.flatMap { $0.isEmpty ? nil : $0 } ?? TagGroupFunnelEngine.builtInRules
+        if defaults === UserDefaults.standard { standardCache.store(rules) }
+        return rules
     }
 
-    /// 落盘规则数组（与 `exportJSON` 同一 JSON 形态）。
+    /// 落盘规则数组（与 `exportJSON` 同一 JSON 形态）；`.standard` 同步刷新缓存。
     static func save(_ rules: [FunnelRule], to defaults: UserDefaults = .standard) {
-        if let data = try? JSONEncoder().encode(rules) { defaults.set(data, forKey: key) }
+        guard let data = try? JSONEncoder().encode(rules) else { return }
+        defaults.set(data, forKey: key)
+        if defaults === UserDefaults.standard { standardCache.store(rules) }
     }
 
-    /// 恢复内置规则：清空自定义存储，下次 `load` 回到 `builtInRules`。
-    static func resetToDefaults(in defaults: UserDefaults = .standard) { defaults.removeObject(forKey: key) }
+    /// 恢复内置规则：清空自定义存储，下次 `load` 回到 `builtInRules`；`.standard` 缓存同步刷新。
+    static func resetToDefaults(in defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: key)
+        if defaults === UserDefaults.standard { standardCache.store(TagGroupFunnelEngine.builtInRules) }
+    }
 
     /// 按 id 原位替换；不存在则追加到末尾。
     static func upsert(_ rule: FunnelRule, into rules: [FunnelRule]) -> [FunnelRule] {

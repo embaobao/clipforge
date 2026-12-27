@@ -1,13 +1,15 @@
 import SwiftUI
 
-/// 主面板快捷提示词下钻覆盖层：可见性由 `model.query` 的 `/` 前缀决定（悬浮胶囊键入 `/`，或点悬浮条「更多」——后者等价于
-/// 键入 `/`，不新增全局热键），面板收起时由 PanelManager 清掉 `/`。选中模板先清空 `/` 再按协议执行；含运行时变量的模板先弹
-/// `TemplateVarFillView` 填值。填值用 popover（独立窗口），不经过主面板键盘路由，↵ / Space / Tab 原生可用。
+/// 主面板快捷提示词覆盖层，只做两件事：
+/// 1. 填值 popover 宿主——`/` 紧凑列表与 Tag 动作条「更多 ▾」原生菜单选中含运行时变量的模板时，都经 `run(_:in:filling:)`
+///    写入宿主持有的 `filling`，由这里弹出 `TemplateVarFillView`（独立窗口，不走主面板键盘路由，↵ / Space / Tab 原生可用）；
+/// 2. `/` 下钻紧凑列表——可见性由 `model.query` 的 `/` 前缀决定（悬浮胶囊键入 `/`），面板收起时由 PanelManager 清掉 `/`。
+/// 进退场统一 easeSnappy，尊重 reduceMotion。
 struct PromptPaletteOverlay: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 待填写运行时变量的模板；非 nil 时以 popover 展示填值表单。
-    @State private var filling: PromptTemplateSpec?
+    @Binding var filling: PromptTemplateSpec?
 
     /// `/` 之后的过滤词；非 `/` 前缀时为 nil（不显示面板）。
     private var filter: String? { model.query.hasPrefix("/") ? String(model.query.dropFirst()) : nil }
@@ -17,7 +19,7 @@ struct PromptPaletteOverlay: View {
             Color.clear
                 .frame(width: 1, height: 1)
                 .popover(isPresented: fillingBinding, arrowEdge: .top) { fillPopover }
-                .padding(.top, 10)
+                .padding(.top, Self.anchorTop)
                 .frame(maxHeight: .infinity, alignment: .top)
             if let filter {
                 PromptDrilldownPaletteView(
@@ -25,21 +27,23 @@ struct PromptPaletteOverlay: View {
                     activeKind: model.activeClipboardContext.kind,
                     initialQuery: filter,
                     externalQuery: filter,
-                    onSelect: select,
-                    onOpenManager: {
+                    onSelect: { spec in
                         model.query = ""
-                        PromptEditorLaunch.request(selecting: nil)
-                        NotificationCenter.default.post(name: .cfOpenSettingsAgents, object: nil)
+                        Self.run(spec, in: model, filling: $filling)
                     },
+                    onOpenManager: { Self.openTemplateManager(in: model) },
                     onDismiss: { model.query = "" }
                 )
-                .padding(.top, 10)
+                .padding(.top, Self.anchorTop)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .animation(reduceMotion ? nil : DesignTokens.easeFast, value: filter != nil)
+        .animation(reduceMotion ? nil : DesignTokens.easeSnappy, value: filter != nil)
     }
+
+    /// 锚点：悬浮在筛选条 + Tag 动作条之下（12 拖拽区 + 38 筛选条 + 34 Tag 条），像从搜索区自然垂下，不盖住分组与动作。
+    private static let anchorTop: CGFloat = 84
 
     private var fillingBinding: Binding<Bool> {
         Binding(get: { filling != nil }, set: { if !$0 { filling = nil } })
@@ -61,13 +65,20 @@ struct PromptPaletteOverlay: View {
         }
     }
 
-    /// 选中模板：先清空 `/`（列表口径与当前条目始终未变），无运行时变量立即按协议执行，否则先填值。
-    private func select(_ spec: PromptTemplateSpec) {
-        model.query = ""
+    // MARK: - 共享入口（`/` 列表与「更多 ▾」菜单共用）
+
+    /// 执行一条模板：无运行时变量立即按协议执行；否则写入 `filling`，由本覆盖层弹出填值 popover，填完再执行。
+    static func run(_ spec: PromptTemplateSpec, in model: AppModel, filling: Binding<PromptTemplateSpec?>) {
         if PromptTemplateEngine.runtimeVariables(in: spec).isEmpty {
             model.executePromptTemplate(spec)
         } else {
-            filling = spec
+            filling.wrappedValue = spec
         }
+    }
+
+    /// 打开设置页「AI 助手与模板」并展开快捷提示词编排器。
+    static func openTemplateManager(in model: AppModel) {
+        PromptEditorLaunch.request(selecting: nil)
+        NotificationCenter.default.post(name: .cfOpenSettingsAgents, object: nil)
     }
 }

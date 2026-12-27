@@ -27,30 +27,38 @@ struct CompanionView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            // 吐司单面板路由：仅当 Companion 为 key 窗口时在此渲染，否则由主面板渲染（二者互斥，绝不重复）
-            if model.toastOnCompanion {
-                UndoToastBanner()
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, DesignTokens.footHeight + 10)
+            // 吐司单面板路由：仅当 Companion 为 key 窗口时在此渲染，否则由主面板渲染（二者互斥，绝不重复）。
+            // 动画只挂在吐司容器自身：外层大范围 `.animation(value:)` 会把同一事务里的条目 / 模式切换一并带进动画，造成抖动。
+            ZStack {
+                if model.toastOnCompanion {
+                    UndoToastBanner()
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, DesignTokens.footHeight + 10)
+                }
             }
-        }
-        .animation(reduceMotion ? nil : DesignTokens.ease, value: model.toastOnCompanion)
-        .overlay {
-            if model.showGroupPicker && model.overlayHostOnCompanion {
-                GroupPickerOverlay()
-                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
-                    .zIndex(30)
-            }
+            .animation(reduceMotion ? nil : DesignTokens.ease, value: model.toastOnCompanion)
         }
         .overlay {
-            if model.showShortcutHelp && model.overlayHostOnCompanion {
-                ShortcutHelpOverlay()
-                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
-                    .zIndex(31)
+            // 覆盖层动画同样只作用于自身容器，不再外溢到整个面板。
+            ZStack {
+                if model.showGroupPicker && model.overlayHostOnCompanion {
+                    GroupPickerOverlay()
+                        .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                        .zIndex(30)
+                }
             }
+            .animation(reduceMotion ? nil : DesignTokens.ease, value: model.showGroupPicker)
         }
-        .animation(reduceMotion ? nil : DesignTokens.ease, value: model.showShortcutHelp)
-        .animation(reduceMotion ? nil : DesignTokens.ease, value: model.showGroupPicker)
+        .overlay {
+            ZStack {
+                if model.showShortcutHelp && model.overlayHostOnCompanion {
+                    ShortcutHelpOverlay()
+                        .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                        .zIndex(31)
+                }
+            }
+            .animation(reduceMotion ? nil : DesignTokens.ease, value: model.showShortcutHelp)
+        }
     }
 
     // MARK: - 极简顶栏
@@ -59,7 +67,7 @@ struct CompanionView: View {
         HStack(spacing: 8) {
             if let clip = model.displayedCompanionClip {
                 ClipTypeGlyph(kind: clip.kindBadge)
-                ForEach(Array(clip.tags.prefix(2)), id: \.self) { tag in
+                ForEach(clip.tags.prefix(2), id: \.self) { tag in
                     Text("#\(tag)")
                         .font(.cfSans(10.5, .medium))
                         .foregroundStyle(CFColor.ink2)
@@ -104,7 +112,8 @@ struct CompanionView: View {
             ForEach(Array(CompanionMode.allCases.enumerated()), id: \.element) { index, mode in
                 let active = model.companionMode == mode
                 Button {
-                    withAnimation(reduceMotion ? nil : DesignTokens.ease) {
+                    // 三态切换只驱动内容淡入淡出与 tab 高亮：`easeSnappy` 更干脆，尊重「减弱动态效果」。
+                    withAnimation(reduceMotion ? nil : DesignTokens.easeSnappy) {
                         model.companionMode = mode
                     }
                     if mode == .dispatch {
@@ -139,7 +148,7 @@ struct CompanionView: View {
                         hoveredTab = nil
                     }
                 }
-                .animation(DesignTokens.easeFast, value: hoveredTab)
+                .animation(reduceMotion ? nil : DesignTokens.easeFast, value: hoveredTab)
             }
             Spacer(minLength: 0)
         }
@@ -167,7 +176,7 @@ struct CompanionView: View {
     /// 底栏左侧按三态给出最关键的 1 行键位提示（完整速查见 ⌘/）。
     private var footerHint: String {
         switch model.companionMode {
-        case .preview: return "1/2/3 切换 · ↑↓ 选择 · ↵ 执行"
+        case .preview: return "1/2/3 切换 · ↑↓ 选择 · ↵ 执行 · F 收藏"
         case .edit: return "⌘S 保存 · Esc 回预览"
         case .dispatch: return "⌥1–4 模板 · ⌃←→ 版本 · ⌘↵ 回贴"
         }

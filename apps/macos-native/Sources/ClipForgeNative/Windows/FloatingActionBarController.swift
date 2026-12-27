@@ -2,11 +2,10 @@ import AppKit
 import SwiftUI
 
 /// 悬浮动作条窗口控制器：自包含一块独立无边框透明 `FloatingPanel`，只负责内容托管、贴边定位与显隐动效。
-/// 窗口本身不带系统阴影（避免与主面板阴影互相压叠、按钮间隙被整块阴影填满），
-/// 投影由 `FloatingActionBarView` 在胶囊与每颗圆钮上各自绘制。
+/// 窗口本身不带系统阴影（避免与主面板阴影互相压叠），投影由 `FloatingActionBarView` 在胶囊上自行绘制。
 /// 不持有 `AppModel`；槽位、动作与可见性全部由宿主通过 `updateContent` / `sync` / `hide` 驱动。
 final class FloatingActionBarController {
-    /// 独立透明面板：无框、非激活、清背景；比可见内容四周外扩 `FloatingBarStyle.outset` 以承载各自的柔和投影。
+    /// 独立透明面板：无框、非激活、清背景；比可见内容四周外扩 `FloatingBarStyle.outset` 以承载胶囊的柔和投影。
     let panel = FloatingPanel(
         contentRect: NSRect(
             x: 0, y: 0,
@@ -123,7 +122,7 @@ final class FloatingActionBarController {
         })
     }
 
-    /// 透明内容图层：清背景、无边框、不裁切（投影由 SwiftUI 在各个玻璃物上自行绘制，窗口无系统阴影）。
+    /// 透明内容图层：清背景、无边框、不裁切（投影由 SwiftUI 在胶囊上自行绘制，窗口无系统阴影）。
     private func configureContentViewLayer() {
         guard let contentView = panel.contentView else { return }
         contentView.wantsLayer = true

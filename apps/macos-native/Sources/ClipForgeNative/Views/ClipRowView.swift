@@ -3,6 +3,7 @@ import AppKit
 
 /// 剪贴板单行：克制数字角标 + 图标位（真实应用图标 / 图片缩略图 / 真实文件图标）+ 标题 / 极简元数据（类型 SF Symbol + 时间）。
 /// 单击零延迟立即选中并展开详情预览；双击（`RowTapTracker` 0.28s 时间窗手动判定，不叠用 `.onTapGesture(count: 2)`）直接回贴该条。
+/// 右键「移入分组…」子菜单直接列出用户分组，1 次点击即归组。
 struct ClipRowView: View {
     let clip: ClipItem
     let isActive: Bool
@@ -27,6 +28,10 @@ struct ClipRowView: View {
     var onRevealInFinder: (() -> Void)? = nil
     /// 右键「存为快捷提示词」回调（由 MainPanelView 注入：预填草稿并打开设置页编排器）。
     var onSaveAsPrompt: (() -> Void)? = nil
+    /// hover「打开」小圆钮回调：链接 → 默认浏览器、文件 / 文件夹 → 默认应用（与 ⌘O 同语义，宿主负责失败提示）。
+    var onOpenDefault: ((OpenSubject) -> Void)? = nil
+    /// hover「OCR」小圆钮回调（图片条目）。
+    var onOCR: (() -> Void)? = nil
     /// 是否位于多选集合（浅蓝高亮 + 细描边）。
     var isMultiSelected: Bool = false
     /// 列表密度：舒适 54pt / 紧凑 42pt，实时生效。
@@ -59,14 +64,17 @@ struct ClipRowView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
+            // hover 小圆钮按条目类型与数量自然伸展；标题在左侧弹性区内自行截断，绝不被挤歪。
             trailingAccessory
-                .frame(width: 46, alignment: .trailing)
         }
         .padding(.horizontal, 12)
         .frame(height: density.rowHeight)
         .background {
-            RoundedRectangle(cornerRadius: DesignTokens.rRow, style: .continuous)
-                .fill(rowBackground)
+            // 空闲行（未选中 / 未 hover / 未多选）不铺透明圆角底：省掉一层无意义的形状绘制。
+            if let fill = rowBackground {
+                RoundedRectangle(cornerRadius: DesignTokens.rRow, style: .continuous)
+                    .fill(fill)
+            }
         }
         .overlay {
             if isMultiSelected {
@@ -82,6 +90,7 @@ struct ClipRowView: View {
         .contextMenu {
             Button("预览") { onPreview() }
             Button(clip.isFavorite ? "取消收藏" : "收藏") { onToggleFavorite() }
+            RowGroupSubmenu(clip: clip)
             Button(copyTitle) { onCopy() }
             if clip.imageFile != nil, !clip.filePaths.isEmpty {
                 Button("复制图片") { onCopyImage?() }
@@ -110,12 +119,12 @@ struct ClipRowView: View {
         // 选中 / 多选高亮直切不挂动画：键盘连按 ↑/↓ 时每按一次只改两行背景，零并发动效事务、零滞后（如 Alfred/Spotlight）。
     }
 
-    /// 行背景优先级：多选浅蓝 > 当前行 > hover > 透明。
-    private var rowBackground: Color {
+    /// 行背景优先级：多选浅蓝 > 当前行 > hover > 无（空闲行返回 nil，不建图层）。
+    private var rowBackground: Color? {
         if isMultiSelected { return CFColor.blueSoft }
         if isActive { return CFColor.wellStrong }
         if isHovered { return CFColor.hover }
-        return Color.clear
+        return nil
     }
 
     /// 当前页前 9 行显示 14pt 极轻等宽数字角标，空位保持对齐稳定。
@@ -206,7 +215,17 @@ struct ClipRowView: View {
     private var trailingAccessory: some View {
         if isHovered {
             HStack(spacing: 2) {
-                RowActionButton(systemName: "eye", help: "预览") { onPreview() }
+                // 类型感知直达钮：有链接 → 浏览器打开；有文件 / 本地路径 → 默认应用打开；图片 → OCR。一眼知道这条能做什么。
+                if let url = linkURL {
+                    RowActionButton(systemName: "safari", help: "浏览器打开 ⌘O") { openDefault(.url(url)) }
+                }
+                if let path = localPath {
+                    RowActionButton(systemName: "folder", help: "默认应用 / Finder 打开 ⌘O") { openDefault(.path(path)) }
+                }
+                if clip.imageFile != nil {
+                    RowActionButton(systemName: "text.viewfinder", help: "OCR 识别 · 详情 O") { onOCR?() }
+                }
+                RowActionButton(systemName: "eye", help: "详情预览 Space") { onPreview() }
                 RowActionButton(
                     systemName: clip.isFavorite ? "star.fill" : "star",
                     tint: clip.isFavorite ? CFColor.star : CFColor.ink2,
@@ -214,9 +233,31 @@ struct ClipRowView: View {
                 ) { onToggleFavorite() }
             }
         } else if clip.isFavorite {
+            // 非 hover 态只留一枚柔和低饱和小星表明收藏态，不与标题争视线。
             Image(systemName: "star.fill")
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(CFColor.star)
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(CFColor.star.opacity(0.85))
+                .frame(width: 22, height: 22)
+        }
+    }
+
+    /// 链接条目的可打开 URL：元数据 URL 或正文首个 http(s) 链接（与右键「打开」同一判定）。
+    private var linkURL: URL? {
+        guard let link = clip.url ?? AppModel.firstURL(in: clip.content) else { return nil }
+        return URL(string: link)
+    }
+
+    /// 文件条目的可打开路径：附件路径（文件 → 图片）或正文中的本地路径（形态判定；不存在时由打开流程明确提示）。
+    private var localPath: String? {
+        clip.filePaths.first ?? clip.imageFile ?? ClipAttachments.localPath(in: clip.content, mustExist: false)
+    }
+
+    /// 打开小圆钮：宿主注入 `onOpenDefault`（可提示失败原因）；未注入时直接走系统默认打开，失败以系统提示音反馈。
+    private func openDefault(_ subject: OpenSubject) {
+        if let onOpenDefault {
+            onOpenDefault(subject)
+        } else if OpenTargets.openDefault(subject) != nil {
+            NSSound.beep()
         }
     }
 }
@@ -256,13 +297,44 @@ struct ClipTypeGlyph: View {
     }
 }
 
-/// 行内 hover 图标按钮（预览 / 收藏）。
+/// 右键「移入分组…」子菜单：直接列出用户分组，1 次点击即归组（当前分组带勾，已归组条目可一键移出）。
+/// 只在菜单弹出时才创建并订阅模型（与 `OpenWithMenuItems` 同款），列表行本身零额外订阅、零重绘。
+private struct RowGroupSubmenu: View {
+    let clip: ClipItem
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        let groups = model.groups
+        if !groups.isEmpty {
+            Menu("移入分组…") {
+                ForEach(groups) { group in
+                    Button {
+                        model.assignGroup(clipID: clip.id, groupID: group.id)
+                    } label: {
+                        if clip.groupID == group.id {
+                            Label(group.name, systemImage: "checkmark")
+                        } else {
+                            Text(group.name)
+                        }
+                    }
+                }
+                if clip.groupID != nil {
+                    Divider()
+                    Button("移出分组") { model.assignGroup(clipID: clip.id, groupID: nil) }
+                }
+            }
+        }
+    }
+}
+
+/// 行内 hover 图标按钮（打开 / OCR / 预览 / 收藏）。
 private struct RowActionButton: View {
     let systemName: String
     var tint: Color = CFColor.ink2
     let help: String
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
@@ -274,7 +346,7 @@ private struct RowActionButton: View {
         }
         .buttonStyle(NoChromeButtonStyle())
         .onHover { hovering = $0 }
-        .animation(DesignTokens.easeFast, value: hovering)
+        .animation(reduceMotion ? nil : DesignTokens.easeFast, value: hovering)
         .help(help)
     }
 }

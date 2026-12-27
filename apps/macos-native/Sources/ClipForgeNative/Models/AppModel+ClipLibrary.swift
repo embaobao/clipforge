@@ -22,7 +22,8 @@ extension AppModel {
     /// 筛选条常驻用户分组：全部 + 收藏 + 最多 4 个用户分组（总数 ≤ 6，快捷键循环轻松）。
     /// 历史默认分组「todo」已下线（用户要求单独维护）：仅从顶部 Tab 隐藏，不删除分组与任何剪贴板条目。
     var visibleGroups: [ClipGroup] {
-        let shown = groups.filter { $0.id != "todo" }
+        // 常见路径（无残留 todo 且 ≤ 4 个分组）直接复用原数组，零分配。
+        let shown = groups.contains { $0.id == "todo" } ? groups.filter { $0.id != "todo" } : groups
         let limit = 4
         guard shown.count > limit else { return shown }
         let base = Array(shown.prefix(limit))
@@ -38,15 +39,20 @@ extension AppModel {
         ["all", "fav"] + visibleGroups.map(\.id)
     }
 
-    /// 所有已知标签（自定义标签 + 当前列表出现的标签，大小写去重，过滤与内置筛选重复的名称）。
+    /// 所有已知标签（自定义标签 + 当前列表出现的标签，大小写去重，过滤与内置筛选重复的名称）；单次遍历、无中间数组。
     var tagOptions: [String] {
         var seen = Set<String>()
         var result: [String] = []
-        for tag in customTags + clips.flatMap(\.tags) {
-            let clean = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 去空白、滤掉与内置筛选重名、大小写去重后保序追加。
+        func collect(_ raw: String) {
+            let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             let key = clean.lowercased()
-            guard !clean.isEmpty, !Self.builtinTagAliases.contains(key), seen.insert(key).inserted else { continue }
+            guard !clean.isEmpty, !Self.builtinTagAliases.contains(key), seen.insert(key).inserted else { return }
             result.append(clean)
+        }
+        for tag in customTags { collect(tag) }
+        for clip in clips {
+            for tag in clip.tags { collect(tag) }
         }
         return result
     }
@@ -67,7 +73,7 @@ extension AppModel {
         switch id {
         case "all": return true
         case "fav": return clip.isFavorite
-        case "code": return ["CODE", "JSON"].contains(clip.kindBadge)
+        case "code": return clip.kindBadge == "CODE" || clip.kindBadge == "JSON"
         case "link": return clip.kindBadge == "LINK" || clip.url != nil || clip.content.hasPrefix("http")
         case "text": return clip.kindBadge == "TEXT"
         default:
@@ -84,7 +90,7 @@ extension AppModel {
         if cachedFilterCountsRevision != revision {
             let all = clips
             var counts: [String: Int] = [:]
-            counts.reserveCapacity(8 + tagOptions.count + groups.count)
+            counts.reserveCapacity(8 + customTags.count + groups.count)
             for clip in all {
                 counts["all", default: 0] += 1
                 if clip.isFavorite { counts["fav", default: 0] += 1 }

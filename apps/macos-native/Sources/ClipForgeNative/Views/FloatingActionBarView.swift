@@ -1,86 +1,90 @@
 import Foundation
 import SwiftUI
 
-/// 悬浮动作条几何常量（pt）：胶囊搜索栏高 = 圆形按钮直径 = 46，与 MainPanel 贴边间距 12。
+/// 悬浮动作条几何常量（pt）：胶囊搜索栏高 46 = 应用扩展圆钮直径 46，与 MainPanel 贴边间距 12。
 enum FloatingBarStyle {
     static let height: CGFloat = 46
     static let circleSize: CGFloat = 46
+    static let spacing: CGFloat = 8
     /// 可见内容与主面板顶边的间距：清晰的呼吸间距，不与主面板投影压叠。
     static let gap: CGFloat = 12
-    /// 胶囊搜索栏与按钮组、按钮彼此之间的水平间距。
-    static let spacing: CGFloat = 8
-    /// 透明外扩边距：承载窗口比可见内容四周各大 10pt，给胶囊与每颗圆钮各自的柔和投影（radius 8 / y 3）与 hover 缩放留足绘制空间，绝不裁切。
+    /// 透明外扩边距：承载窗口比可见内容四周各大 10pt，给胶囊与圆钮的柔和投影（radius 8 / y 3）留足绘制空间，绝不裁切。
     static let outset: CGFloat = 10
-    /// 「更多快捷提示词」小圆钮直径：比 46pt 动作钮低一档，不抢主打位；胶囊自适应让出这段宽度，整条可见宽度仍与主面板 1:1 齐平。
-    static let moreSize: CGFloat = 32
 }
 
-/// macOS 聚焦搜索（Spotlight）风格的悬浮动作条：左侧 46pt 液态毛玻璃搜索胶囊，右侧 4 颗 46×46 圆形玻璃动作钮 +
-/// 1 枚 32pt「更多快捷提示词」小圆钮（单一轻下钻入口，不新增全局热键）。
-/// 不依赖 `AppModel`：仅通过 `query` 绑定与三个回调与宿主通信，数据与动作由宿主接线。
+/// 悬浮条右侧「顶层应用扩展」圆形入口描述：有几个显示几个，不占位；触发搜索时丝滑收起。
+struct FloatingExtensionSlot: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let systemImage: String
+    var isAccent: Bool = false
+
+    /// 当前内置的 3 个顶层扩展入口（后续插件启用后可动态追加）。
+    static let defaults: [FloatingExtensionSlot] = [
+        FloatingExtensionSlot(id: "prompts", title: "提示词管理", systemImage: "text.badge.star", isAccent: true),
+        FloatingExtensionSlot(id: "rules", title: "分组与规则", systemImage: "line.3.horizontal.decrease.circle"),
+        FloatingExtensionSlot(id: "gateway", title: "AI 网关与插件", systemImage: "cpu")
+    ]
+}
+
+/// macOS 聚焦搜索（Spotlight）风格的悬浮搜索胶囊 + 动态顶层应用扩展圆钮：
+/// - 搜索为空时右侧按实际数量展开扩展圆钮（有几个显示几个），点击直达提示词管理 / 分组规则 / 网关等顶层面板；
+/// - 触发搜索（`query` 非空）时右侧圆钮丝滑收起，搜索胶囊平滑拉满整宽（468pt）；
+/// - 针对单条剪贴板的快捷操作（⌥1–⌥4 与「更多 ▾」原生菜单）落在主面板搜索下方的可读小 Tag 条（`SpotlightTagBar`）。
 struct FloatingActionBarView: View {
     /// 搜索 / 补充指令文本，由宿主持有。
     @Binding var query: String
-    /// 固定 4 颗槽位（`resolveSlots` 的结果）。
-    let slots: [SpotlightActionSlot]
-    /// 正在执行的动作标识；等于某槽位 `actionID` 时该钮保持苹果蓝运行态。
-    let runningActionID: String?
-    /// 点击圆形按钮时回调对应槽位（宿主按 `actionID` 路由到 `performSmartAction`，`agentPrompt` 走 ⌥2 直达生成）。
-    let onTriggerSlot: (SpotlightActionSlot) -> Void
-    /// 胶囊输入框获得 / 失去键盘焦点时回调；宿主据此让位 ⌥ 快捷键路由。
-    let onFocusChanged: (Bool) -> Void
+    /// 顶层应用扩展槽位（有几个显示几个；空数组时不渲染右侧圆钮）。
+    let extensions: [FloatingExtensionSlot]
     /// 胶囊输入框回车提交时回调。
     let onSubmit: () -> Void
-    /// 点击「更多快捷提示词」小圆钮（宿主打开 `/` 下钻面板）；nil 时不显示该按钮。
-    var onOpenPromptPalette: (() -> Void)? = nil
+    /// 点击顶层应用扩展圆钮回调。
+    let onOpenExtension: (FloatingExtensionSlot) -> Void
 
     @FocusState private var isFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// 初始化动作条；`runningActionID` 默认为空（无运行中动作）。
+    /// 搜索非空时收起扩展圆钮，让搜索胶囊独占整宽。
+    private var showsExtensions: Bool {
+        !extensions.isEmpty && query.isEmpty
+    }
+
     init(
         query: Binding<String>,
-        slots: [SpotlightActionSlot],
-        runningActionID: String? = nil,
-        onOpenPromptPalette: (() -> Void)? = nil,
-        onTriggerSlot: @escaping (SpotlightActionSlot) -> Void,
-        onFocusChanged: @escaping (Bool) -> Void,
-        onSubmit: @escaping () -> Void
+        extensions: [FloatingExtensionSlot] = FloatingExtensionSlot.defaults,
+        onSubmit: @escaping () -> Void,
+        onOpenExtension: @escaping (FloatingExtensionSlot) -> Void = { _ in }
     ) {
         _query = query
-        self.slots = slots
-        self.runningActionID = runningActionID
-        self.onOpenPromptPalette = onOpenPromptPalette
-        self.onTriggerSlot = onTriggerSlot
-        self.onFocusChanged = onFocusChanged
+        self.extensions = extensions
         self.onSubmit = onSubmit
+        self.onOpenExtension = onOpenExtension
     }
 
     var body: some View {
-        HStack(spacing: FloatingBarStyle.spacing) {
+        HStack(spacing: showsExtensions ? FloatingBarStyle.spacing : 0) {
             searchCapsule
-            HStack(spacing: FloatingBarStyle.spacing) {
-                ForEach(slots) { slot in
-                    SpotlightCircleButton(
-                        slot: slot,
-                        isRunning: runningActionID == slot.actionID,
-                        action: { onTriggerSlot(slot) }
-                    )
+            if showsExtensions {
+                HStack(spacing: FloatingBarStyle.spacing) {
+                    ForEach(extensions) { slot in
+                        ExtensionCircleButton(slot: slot) { onOpenExtension(slot) }
+                    }
                 }
-                if let onOpenPromptPalette {
-                    MoreTemplatesButton(action: onOpenPromptPalette)
-                }
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .opacity.combined(with: .scale(scale: 0.82, anchor: .trailing))
+                )
             }
         }
+        .animation(reduceMotion ? nil : DesignTokens.spring, value: showsExtensions)
         .padding(FloatingBarStyle.outset)
-        .onChange(of: isFocused) { _, focused in onFocusChanged(focused) }
         .onReceive(NotificationCenter.default.publisher(for: .cfFocusSearchRequest)) { _ in
             // 宿主请求聚焦（唤起 / ⌘F / 点击列表行）：沿用主面板搜索框的「先失焦再聚焦」两拍，保证键入即筛选。
             isFocused = false
             DispatchQueue.main.async { isFocused = true }
         }
     }
-
-    // MARK: - 搜索胶囊
 
     /// 46pt 液态毛玻璃胶囊：放大镜 + 输入框（回车即 `onSubmit`）+ 右侧 ⌃V 键帽提示；连续圆角 + 顶边渐隐高光，无黑框。
     private var searchCapsule: some View {
@@ -129,25 +133,41 @@ struct FloatingActionBarView: View {
     }
 }
 
-/// 「更多快捷提示词」轻入口：32×32 小玻璃圆钮（与 46pt 圆钮同一套玻璃材质，低一档不抢主打位），`⋯` 图标，hover 轻提亮。
-private struct MoreTemplatesButton: View {
+/// 顶层应用扩展圆形玻璃按钮：明确 hover 缩放 + tooltip 展示模块名（不塞剪贴板盲操作）。
+private struct ExtensionCircleButton: View {
+    let slot: FloatingExtensionSlot
     let action: () -> Void
     @State private var isHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(isHovered ? CFColor.ink : CFColor.ink2)
-                .frame(width: FloatingBarStyle.moreSize, height: FloatingBarStyle.moreSize)
+            Image(systemName: slot.systemImage)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(slot.isAccent ? CFColor.onAccent : CFColor.ink)
+                .frame(width: FloatingBarStyle.circleSize, height: FloatingBarStyle.circleSize)
                 .background {
-                    ZStack {
-                        VisualEffectView(material: .sidebar, blendingMode: .behindWindow, intensity: 42, cornerRadius: FloatingBarStyle.moreSize / 2)
-                        Circle().fill(CFColor.glassTint(blur: 42))
+                    if slot.isAccent {
+                        Circle().fill(CFColor.blue)
+                    } else {
+                        ZStack {
+                            VisualEffectView(
+                                material: .sidebar,
+                                blendingMode: .behindWindow,
+                                intensity: 42,
+                                cornerRadius: FloatingBarStyle.circleSize / 2
+                            )
+                            Circle().fill(CFColor.glassTint(blur: 42))
+                        }
                     }
                 }
                 .clipShape(Circle())
+                .background {
+                    Circle()
+                        .fill(CFColor.shadowFloating)
+                        .blur(radius: 8)
+                        .offset(y: 3)
+                }
                 .overlay {
                     Circle().strokeBorder(
                         LinearGradient(colors: [CFColor.topHighlight, Color.clear], startPoint: .top, endPoint: .bottom),
@@ -155,83 +175,13 @@ private struct MoreTemplatesButton: View {
                     )
                     .allowsHitTesting(false)
                 }
+                .scaleEffect(isHovered && !reduceMotion ? 1.06 : 1)
+                .animation(reduceMotion ? nil : DesignTokens.easeFast, value: isHovered)
                 .contentShape(Circle())
         }
         .buttonStyle(PressScaleStyle(scale: 0.94))
         .onHover { isHovered = $0 }
-        .scaleEffect(isHovered && !reduceMotion ? 1.06 : 1)
-        .animation(reduceMotion ? nil : DesignTokens.easeFast, value: isHovered)
-        .help("更多快捷提示词 · /")
-        .accessibilityLabel("更多快捷提示词")
-    }
-}
-
-/// 单颗 46×46 圆形玻璃动作钮：常态浅毛玻璃 + 细高光描边；主打位或运行态填充苹果蓝 + 白色 SF Symbol；hover 1.06 缩放。
-private struct SpotlightCircleButton: View {
-    let slot: SpotlightActionSlot
-    let isRunning: Bool
-    let action: () -> Void
-
-    @State private var isHovered = false
-    @State private var breathing = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var isLit: Bool { slot.isPrimary || isRunning }
-
-    var body: some View {
-        Button(action: action) { label }
-            .buttonStyle(PressScaleStyle(scale: 0.94))
-            .onHover { isHovered = $0 }
-            .help("\(slot.title) · \(slot.shortcut)")
-            .accessibilityLabel("\(slot.title)，快捷键 \(slot.shortcut)")
-            .onChange(of: isRunning) { _, running in breathing = running }
-    }
-
-    private var label: some View {
-        ZStack {
-            Image(systemName: slot.systemImage)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(isLit ? CFColor.onAccent : CFColor.ink)
-            // 运行态细环：苹果蓝呼吸（reduceMotion 时静态显示）。
-            Circle().strokeBorder(CFColor.blue.opacity(0.6), lineWidth: 2)
-                .padding(2)
-                .opacity(isRunning ? (reduceMotion || !breathing ? 0.85 : 0.25) : 0)
-                .animation(reduceMotion || !isRunning ? nil : .easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: breathing)
-                .allowsHitTesting(false)
-        }
-        .frame(width: FloatingBarStyle.circleSize, height: FloatingBarStyle.circleSize)
-        .background {
-            if isLit {
-                Circle().fill(CFColor.blue)
-            } else {
-                ZStack {
-                    VisualEffectView(
-                        material: .sidebar,
-                        blendingMode: .behindWindow,
-                        intensity: 42,
-                        cornerRadius: FloatingBarStyle.circleSize / 2
-                    )
-                    Circle().fill(CFColor.glassTint(blur: 42))
-                }
-            }
-        }
-        .clipShape(Circle())
-        // 每颗圆钮各自投射轻盈投影：5 个玻璃物彼此透气、独立悬浮。
-        .background {
-            Circle()
-                .fill(CFColor.shadowFloating)
-                .blur(radius: 8)
-                .offset(y: 3)
-        }
-        .overlay {
-            Circle().strokeBorder(
-                LinearGradient(colors: [CFColor.topHighlight, Color.clear], startPoint: .top, endPoint: .bottom),
-                lineWidth: 0.5
-            )
-            .allowsHitTesting(false)
-        }
-        .scaleEffect(isHovered && !reduceMotion ? 1.06 : 1)
-        .animation(reduceMotion ? nil : DesignTokens.easeFast, value: isHovered)
-        .contentShape(Circle())
+        .help(slot.title)
+        .accessibilityLabel(slot.title)
     }
 }

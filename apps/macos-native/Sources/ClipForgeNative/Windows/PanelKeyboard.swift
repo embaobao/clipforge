@@ -411,7 +411,14 @@ extension PanelManager {
             case .passThrough:
                 return event
             case .togglePreview:
+                let wasOpen = model.companionOpen
                 model.togglePreviewWithSpace()
+                if wasOpen {
+                    restoreMainFocusAfterClosingCompanion(from: window)
+                } else {
+                    // 展开即把键盘焦点交给详情窗：Space 再按收起、Tab / O / Esc 等详情键位立即生效，不必再点一下详情页。
+                    companionPanel?.makeKey()
+                }
                 return nil
             }
         }
