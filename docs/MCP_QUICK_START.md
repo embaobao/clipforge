@@ -148,11 +148,9 @@ python3 apps/macos-native/scripts/verify-mcp-e2e.py
 
 完整契约与 C ABI（47 符号）见 [`docs/CONTRACT_SPEC.md`](CONTRACT_SPEC.md)。
 
-## 已知契约偏差（待 Rust 修复）
+## 端到端自检状态
 
-`verify-mcp-e2e.py` 当前 **74 / 75** 通过。唯一失败项：
-
-- **`clipf.search` 缺 `query` 未被拒绝**：`inputSchema.required` 声明了 `query`，但 `mcp_clip_tools::clipf_search` 用 `opt_str(args, "query").unwrap_or_default()`，空查询静默退化为列出全部。Agent 依赖 schema 校验时会被误导。修复方向：在 `clipf_search` 入口对 `query` 调用 `str_arg`，或把 schema 的 `required` 去掉并改描述。
+`verify-mcp-e2e.py` 实测 **75 / 75** 全部通过（`clipf.search` 缺 `query` 已在 `8578a6d` 改为必填校验 `str_arg`，与 schema 严格一致）。
 
 ## 规划中：插件工具面（`powerpack.*` / `plugin.*`，未实施）
 

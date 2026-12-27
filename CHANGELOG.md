@@ -17,14 +17,17 @@ Complete rewrite. The shipping app is now a pure Rust core wrapped by a native S
 ### Bundle
 
 - `dev.clipforge.native`, `CFBundleShortVersionString=2.0`, `LSMinimumSystemVersion=14.0`, `LSUIElement` (menu-bar agent, no Dock icon).
-- `/Applications/ClipForge.app` is **17 MB**; resident physical footprint ~54 MB (vs. 166.5 MB for the optimized Tauri shell).
+- `/Applications/ClipForge.app` is **19 MB**; resident physical footprint ~56 MB on fresh launch (vs. 166.5 MB for the optimized Tauri shell).
 - `bundle-app.sh --install` (`074e06f`): requires the self-signed `"ClipForge Dev"` certificate, pins the designated requirement to `identifier "dev.clipforge.native"`, hardened runtime enabled. Stable CDHash means TCC grants survive every rebuild. Refuses to fall back to ad-hoc signing. Old `/Applications/ClipForge.app` and duplicate bundles are moved to `~/.Trash/` so only one instance holds the global hotkey.
 
 ### Clipboard
 
 - Default `⌃V` global hotkey, switchable to `⌥Space` / double-tap right `⌥`, or a recorded custom combo with live conflict detection (`9fae16d`).
 - Infinite-scroll `ClipFeedState` with stable anchor; five list-jank bottlenecks fixed (`75b2e34`).
-- Spotlight floating action bar: `⌥1` summarize, `⌥2` rewrite as Agent prompt (no-refill direct generation), `⌥3` / `⌥4` content-aware smart actions (`074e06f`, `fb0dc42`).
+- Spotlight search capsule + dynamic app-extension circles (show only enabled extensions; collapse smoothly while searching) + readable `⌥1–⌥4` Tag action bar & native SwiftUI `Menu`「更多 ▾」below search (`074e06f`, `93ea5dc`).
+- Intuitive drill-down & row actions: `Space` moves focus into Companion and `Tab`/`⇧Tab` cycles preview/edit/optimize; row hover surfaces type-aware `safari` (`⌘O`), `folder` (`⌘O`), OCR, preview, and favorite buttons (`93ea5dc`).
+- `全部` stays non-deletable, favorites collapse to a calm `★` filter icon, and user groups persist across restarts with right-click rename/delete and undo (`39813fa`, `93ea5dc`).
+- Apple HIG two-column shortcut help card; `DispatchPreviewHeader` defaults collapsed to a single `查看输入 ▸` toggle so `DispatchResultCard` foregrounds clean protocol-tagged output (`93ea5dc`).
 - `⌘O` open link / file with the system default app plus an "Open with" picker (`OpenTargets`, `a2aeff4`); `⌘⇧F` favorite.
 - Full fidelity round-trip for text, HTML/RTF, images (PNG/TIFF with 240 px thumbnails), and file URLs (`cb4ff22`). `⇧↵` pastes plain text / path only.
 - Single-click row selection with zero-delay (`RowTapTracker`, 0.28 s manual double-click) replacing stacked tap gestures that cost ~300 ms.
@@ -55,12 +58,13 @@ Complete rewrite. The shipping app is now a pure Rust core wrapped by a native S
 
 ### Tooling
 
-- `apps/macos-native/scripts/verify-mcp-e2e.py`: isolated end-to-end MCP self-check — temp `HOME`, all four `CLIPFORGE_NATIVE_*` env vars redirected, 31-tool closed loop, sha256 proof that production DBs are untouched, temp dir moved to `~/.Trash/`. Current result **74 / 75**.
+- `apps/macos-native/scripts/verify-mcp-e2e.py`: isolated end-to-end MCP self-check — temp `HOME`, all four `CLIPFORGE_NATIVE_*` env vars redirected, 31-tool closed loop, sha256 proof that production DBs are untouched, temp dir moved to `~/.Trash/`. Result **75 / 75 PASS** after `clipf.search` required-`query` fix (`8578a6d`).
 - `apps/macos-native/scripts/build-release-dmg.sh`: optional DMG build on top of the stable signing.
 
 ### Verification snapshot
 
-- `cargo test` 57 / 57 · `swift test` 111 / 111 at `a2aeff4` · 0 Swift warnings · `nm` confirms 47 C ABI symbols · `tools/list` confirms 31 tools.
+- `cargo test` **61 / 61** · `swift test` **176 / 176** · `verify-mcp-e2e.py` **75 / 75** · 0 Swift warnings · `nm` confirms 47 C ABI symbols · `tools/list` confirms 31 tools.
+- Verified live SSE streaming against local Magpie Sub gateway `sub2api-sensorsdata-13/glm-5.3-flash` (`http://127.0.0.1:3425/v1`): skipped 318 `reasoning_content` chunks, emitted 28 clean `content` chunks.
 - `codesign --verify --deep --strict` passes on `/Applications/ClipForge.app`.
 
 ### Known issues

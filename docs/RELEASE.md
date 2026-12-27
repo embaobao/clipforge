@@ -10,7 +10,7 @@
 | 版本号 | `2.0`（`CFBundleShortVersionString`）/ `1`（`CFBundleVersion`），见 `apps/macos-native/Resources/Info.plist` |
 | Bundle ID | `dev.clipforge.native` |
 | 最低系统 | macOS 14.0（`LSMinimumSystemVersion`） |
-| 体积 | `/Applications/ClipForge.app` **17 MB**（arm64，主二进制 14.7 MB） |
+| 体积 | `/Applications/ClipForge.app` **19 MB**（arm64） |
 | 签名 | 钥匙串自签证书 **`"ClipForge Dev"`**，hardened runtime（`flags=0x10000(runtime)`），designated requirement 钉死为 `identifier "dev.clipforge.native"` |
 | 公证 | **未做**（自签无法公证） |
 | 自动更新 | **无**（Sparkle 2 未接入）；仅有手动「检查更新」 |
@@ -92,9 +92,9 @@ Release tag 必须是 `vX.Y.Z` 形式且 `X.Y.Z` 严格大于已安装版本，`
 
 ```bash
 # 1. 全部门禁绿
-cd crates/clipforge-core && cargo test                     # 57 tests
-cd apps/macos-native && swift build && swift test && swift build -c release   # 0 warnings
-python3 apps/macos-native/scripts/verify-mcp-e2e.py        # 31 tools；当前 74/75，见 MCP_QUICK_START「已知契约偏差」
+cd crates/clipforge-core && cargo test                     # 61 tests
+cd apps/macos-native && swift build && swift test && swift build -c release   # 176 tests, 0 warnings
+python3 apps/macos-native/scripts/verify-mcp-e2e.py        # 31 tools；实测 75/75 PASS
 
 # 2. 版本号：Info.plist 的 CFBundleShortVersionString / CFBundleVersion 递增
 # 3. 签名 + 公证 + staple 结果贴进 Release notes

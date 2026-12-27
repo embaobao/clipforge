@@ -37,8 +37,8 @@ directly into a native process. Measured on the same machine:
 
 | | Tauri v1 shell | Native v2 |
 | --- | --- | --- |
-| Resident memory | 166.5 MB (after M0 optimization) | ~54 MB physical footprint |
-| Install size | DMG, tens of MB | **17 MB** `.app` |
+| Resident memory | 166.5 MB (after M0 optimization) | ~56 MB physical footprint (fresh launch) |
+| Install size | DMG, tens of MB | **19 MB** `.app` |
 | Startup surface | WebView + IPC + SQLite | One process, static `libclipforge_core.a` |
 | AI / MCP surface | Two tool registries (L2 + L3) | **One** single-source MCP registry |
 
@@ -47,8 +47,7 @@ directly into a native process. Measured on the same machine:
 - **Fast quick panel**: `⌃V` global hotkey (custom-recordable), follows the
   mouse, compact high-density list with `1–9` badges, infinite scroll with a
   stable anchor.
-- **Spotlight floating action bar**: `⌥1–⌥4` one-tap actions on the selected
-  item — summarize, rewrite as an Agent prompt, content-aware smart actions.
+- **Spotlight capsule + dynamic app-extension circles**: top search bar collapses right-side extension circles while searching; readable `⌥1–⌥4` Tag pills + native `Menu`「更多 ▾」sit right beneath search (`93ea5dc`).
 - **Local-first storage**: SQLite + FTS5 in `clips.db`; soft delete to trash,
   favorites are protected from every cleanup path; daily `VACUUM INTO`
   backups (7 kept).
@@ -67,7 +66,7 @@ directly into a native process. Measured on the same machine:
 ```text
 ⌃V        Toggle the quick panel (default; switch to ⌥Space, double-tap ⌥, or record your own)
 ↵         Paste the selected item back
-⌥1 / ⌥2   Floating bar: summarize / rewrite as Agent prompt
+⌥1 / ⌥2   Action Tag bar: summarize / rewrite as Agent prompt
 ⌥3 / ⌥4   Floating bar: smart actions (follow the item's content type)
 ⌘O        Open link / file with the system default app (menu to pick another)
 ⌘⇧F       Favorite / unfavorite
@@ -161,7 +160,7 @@ not deleted.
 ## Verification gates
 
 ```bash
-# Rust core (57 tests, 31-tool MCP count asserted in lockstep)
+# Rust core (61 tests, 31-tool MCP count asserted in lockstep)
 cd crates/clipforge-core && cargo test
 
 # Native shell (0 warnings required)

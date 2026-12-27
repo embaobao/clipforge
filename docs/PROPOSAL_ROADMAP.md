@@ -1,13 +1,19 @@
 # OpenSpec 提案路线图与交接计划
 
-更新时间:2026-12-27（**Native v2.0 正式版里程碑**：文档大扫除 + MCP 闭环实测 + 发版前准备；分支 `feat/macos-native-v2` @ `75b2e34`，契约 [docs/CONTRACT_SPEC.md](CONTRACT_SPEC.md)，发版清单 [docs/RELEASE.md](RELEASE.md)，接入指南 [docs/MCP_QUICK_START.md](MCP_QUICK_START.md)）;2026-12-25（**原生 macOS v2 交付闭环**：提案 [macos-native-v2-parity](../openspec/changes/macos-native-v2-parity/proposal.md)）;2026-10-01(波次化重构,单一事实源移交 [product-iteration-master-plan](../openspec/changes/product-iteration-master-plan/proposal.md);本文件转为文档视图 + 历史决策记录);2026-11-05 归档整理 + active 实数对账;2026-12-02 登记下个大版本整合提案;2026-12-09 完成 M0 性能优化与 Batch A 急需修复上线、补齐大版本交互动效规范与 Windows 兼容性专项;2026-12-22 排查收藏误删并恢复 43 条收藏、修复 macOS 27.3 后台线程 AX 崩溃并重新部署上线;2026-12-24 立项提权 [detail-workspace-and-prompt-core](../openspec/changes/detail-workspace-and-prompt-core/proposal.md)。
+更新时间:2026-12-27（**Native v2.0 正式版体验收口**：分支 `feat/macos-native-v2` @ `93ea5dc`，契约 [docs/CONTRACT_SPEC.md](CONTRACT_SPEC.md)，发版清单 [docs/RELEASE.md](RELEASE.md)，接入指南 [docs/MCP_QUICK_START.md](MCP_QUICK_START.md)）;2026-12-25（**原生 macOS v2 交付闭环**：提案 [macos-native-v2-parity](../openspec/changes/macos-native-v2-parity/proposal.md)）;2026-10-01(波次化重构,单一事实源移交 [product-iteration-master-plan](../openspec/changes/product-iteration-master-plan/proposal.md);本文件转为文档视图 + 历史决策记录);2026-11-05 归档整理 + active 实数对账;2026-12-02 登记下个大版本整合提案;2026-12-09 完成 M0 性能优化与 Batch A 急需修复上线、补齐大版本交互动效规范与 Windows 兼容性专项;2026-12-22 排查收藏误删并恢复 43 条收藏、修复 macOS 27.3 后台线程 AX 崩溃并重新部署上线;2026-12-24 立项提权 [detail-workspace-and-prompt-core](../openspec/changes/detail-workspace-and-prompt-core/proposal.md)。
 
-**2026-12-27 Native v2.0 正式版里程碑（发版前准备完成）**：
-- **产品定位收口**：`README.md` 彻底改写为「纯 Rust 核心 `crates/clipforge-core` + 原生 SwiftUI/AppKit 壳 `apps/macos-native` → `/Applications/ClipForge.app`（`dev.clipforge.native`，**17 MB**，常驻 ~**54 MB** Physical footprint）」；旧版 Tauri 壳（`src/`、`src-tauri/`）明确退役为只读历史参考，不再构建、不再分发。
-- **MCP 闭环实测脚本** `apps/macos-native/scripts/verify-mcp-e2e.py`（新增，434 行，零依赖）：临时 `HOME` + 4 个 `CLIPFORGE_NATIVE_*` 环境变量全部重定向，经标准 stdio JSON-RPC 实测 **31 个工具全覆盖的 Agent 管理闭环**（握手 → 配置 → 网关 → 插件 → 模板分组 → 剪贴板 CRUD → 协议/日志/翻译），结束前对生产 `clips.db` / `app-config.json` / 老 `clipforge.sqlite` 做 **sha256 前后对账**，临时目录移入 `~/.Trash/`。**实测 74 / 75 通过**，唯一失败项为真实 Rust 缺陷（见下）。
-- **发版准备**：`docs/RELEASE.md` 重写为 Native v2 契约（稳定自签 `"ClipForge Dev"` + 钉死 designated requirement 的日常流程；Developer ID / Notarize / Sparkle 2 / GitHub Release 产物的正式清单）；新增 `apps/macos-native/scripts/build-release-dmg.sh`（复用同一签名，`bash -n` 通过）；`CHANGELOG.md` 新增 `2.0 — Native macOS` 完整里程碑。
-- **需修复的 Rust MCP 缺陷（本轮不改 `.rs`，留给核心 Worker）**：`clipf.search` 的 `inputSchema.required` 声明 `query`，但 `mcp_clip_tools::clipf_search` 用 `opt_str(args,"query").unwrap_or_default()`，空查询静默退化为列出全部。修复方向：入口改用 `str_arg` 校验，或去掉 schema 的 `required` 并改描述；改后 `verify-mcp-e2e.py` 应 **75 / 75**。
-- **已知门禁漂移（非本轮引入）**：`pnpm docs:map:check` 在本分支失败——`docs/AGENT_MAP.md` 自 `crates/`、`apps/` 加入后未重新生成（`源码文件清单 漂移`）；待 Swift Worker 收口后执行 `pnpm docs:map`。`Views/SettingsFunnelRulesSection.swift` 525 行超 500 行门禁，归属并发 `tag-group-funnel-rules` Worker。
+**2026-12-27 Native v2.0 正式版里程碑（`39813fa` → `8578a6d` → `93ea5dc`）**：
+- **产品定位收口**：`README.md` 彻底改写为「纯 Rust 核心 `crates/clipforge-core` + 原生 SwiftUI/AppKit 壳 `apps/macos-native` → `/Applications/ClipForge.app`（`dev.clipforge.native`，**19 MB**，刚启动 ~**56.2 MB** Physical footprint）」；旧版 Tauri 壳（`src/`、`src-tauri/`）明确退役为只读历史参考，不再构建、不再分发。
+- **体验重构与本机 Sub 网关打通（`93ea5dc`）**：
+  - 顶部悬浮条右侧圆钮转为 **动态顶层应用扩展槽位**（**有几个显示几个**，默认：提示词管理 / 分组与规则 / AI 网关与插件；**触发搜索时丝滑收起拉满整宽**）；
+  - 搜索下方改为 `28pt` **可读小胶囊 Tag 动作条**（`⌥1 总结` · `⌥2 优化提示词` · `⌥3/4` 智能短词）+ **系统原生 SwiftUI `Menu`「更多 ▾」**；
+  - 顶部只留不可删 **`全部`** + 可增删改用户分组（启动自动回灌持久化 + 右键重命名/删除 + 解散不删条目可撤销），**`收藏` 收敛为克制星标筛选按钮 `★`**；
+  - 直觉焦点下钻：`Space` 展开详情即切焦点，详情窗内 **`Tab / ⇧Tab`** 循环「预览 · 编辑 · 优化」；行 hover 按真实类型亮显 `safari` `⌘O` / `folder` `⌘O` / `OCR` / 预览 / 收藏，底栏选中可打开项自动亮显 `⌘O 打开`；
+  - Apple HIG 双列立体键帽速查卡片；`DispatchPreviewHeader` 默认折叠为一行 `查看输入 ▸`；`DispatchResultCard` 直出干净结果 + 协议落点徽章 + 模型短名；
+  - 通过 `clipforge-mcp` 接入本机 Sub 网关 **`sub-glm-53-flash`**（`http://127.0.0.1:3425/v1` / `sub2api-sensorsdata-13/glm-5.3-flash`），实测 SSE 流式跳过 318 条 `reasoning_content`、干净返回 28 条 `content`。
+- **MCP 闭环实测与修复（`8578a6d`）**：`apps/macos-native/scripts/verify-mcp-e2e.py`（434 行，零依赖）经临时 `HOME` + 环境变量隔离实测全部 **31 个工具**并完成生产库 sha256 对账；修复 `mcp_clip_tools::clipf_search` 必填 `query` 校验后，**实测 `75 / 75` 全绿**、`cargo test` **`61 / 61`**、`swift test` **`176 / 176`**（0 Swift warnings，全仓 Swift 文件 **≤ 500 行**）。
+- **发版准备**：`docs/RELEASE.md` 重写为 Native v2 契约；新增 `apps/macos-native/scripts/build-release-dmg.sh`（复用 `"ClipForge Dev"` 固定签名，`bash -n` 通过）；`CHANGELOG.md` 已同步 `2.0 — Native macOS`。
+- **已知门禁漂移（非本轮引入）**：`pnpm docs:map:check` 在本分支失败——`docs/AGENT_MAP.md` 自 `crates/`、`apps/` 加入后未重新生成（待按需执行 `pnpm docs:map`）。
 
 **2026-12-25 → 12-27 Native v2 提案脉络（`openspec list` 实数，全部在 `feat/macos-native-v2`）**：
 
@@ -15,13 +21,14 @@
 | --- | --- | --- |
 | [macos-native-v2-parity](../openspec/changes/macos-native-v2-parity/tasks.md) | 30/32 | `33c07bb` Rust 核心 + 原生壳；`b81609b` `⌃V` 热键 / AppIcon / 分页；`87c30df` 完整对齐 + `TranslateGateway` + `.app` bundle；`9fae16d` 自定义热键 / 多选拼接 / 更新检查；`fb6dad3` 网关模型选择器。剩 2 项：Developer ID 公证 + Sparkle、Windows 壳 |
 | [detail-workspace-and-prompt-core](../openspec/changes/detail-workspace-and-prompt-core/proposal.md) | 20/24 | `094b968` Wave 2 详情窗 + Rust `prompt_optimizer` 内核；阶段 3「抽离 `crates/clipforge-core`」已由 v2 落地 |
-| [stable-signing-and-agent-last-mile](../openspec/changes/stable-signing-and-agent-last-mile/tasks.md) | 4/8 | `074e06f` 永久 `"ClipForge Dev"` 签名 + `--install` 单 App 收敛；`73f11c8` 自签包的 AX 自动注册与 LaunchAgent 自启兜底。剩 M2–M5「剪贴板 → Agent 最后一米」 |
-| [floating-prompt-action-bar](../openspec/changes/floating-prompt-action-bar/tasks.md) | ✓ Complete | `074e06f` Spotlight 悬浮动作条 `⌥1–⌥4`；`013eb82` 修复重叠与 ArrowUp 跳条 |
+| [stable-signing-and-agent-last-mile](../openspec/changes/stable-signing-and-agent-last-mile/tasks.md) | 4/8（引擎已就绪） | `074e06f` 永久 `"ClipForge Dev"` 签名 + `--install` 单 App 收敛；`73f11c8` 自签包 AX 自动注册与 LaunchAgent 自启兜底；`39813fa` M3 `AgentSessionLaunchers` + M4/M5 `ClipInsightsEngine` 引擎与单测已完成（待按需接 UI） |
+| [floating-prompt-action-bar](../openspec/changes/floating-prompt-action-bar/tasks.md) | ✓ Complete | `074e06f` Spotlight 悬浮动作条；`013eb82` 修复重叠与 ArrowUp 跳条；`93ea5dc` 演进为「动态扩展圆钮 + 搜索下方 Tag 条」 |
 | [native-v2-quick-flow](../openspec/changes/native-v2-quick-flow/tasks.md) | 11/13 | `a2aeff4` 单击预览 / 可靠 `↵` 回贴 / 安全 HTML 渲染 / `OpenTargets` `⌘O`；`cb4ff22` 文件图片全链路 + 零延迟行点击。剩：正式签名 + Sparkle、Windows |
-| [prompt-shortcut-protocol](../openspec/changes/prompt-shortcut-protocol/tasks.md) | 6/13 | `73fd155` `PromptProtocol` 引擎 + 测试（P1）；`013eb82` P2 视图 |
-| [per-app-rules](../openspec/changes/per-app-rules/tasks.md) | ✓ Complete | `013eb82` 接线每应用规则 |
-| [content-formatter-and-vars](../openspec/changes/content-formatter-and-vars/tasks.md) | ✓ Complete | `013eb82` 接线内容格式化器与 `{{var}}` 胶囊 |
-| [tag-group-funnel-rules](../openspec/changes/tag-group-funnel-rules/tasks.md) | 1/5 | `75b2e34` `TagGroupFunnelRules` 引擎 + `Cmd+Shift+F` keyCode 兜底；`SettingsFunnelRulesSection.swift` 进行中（未跟踪） |
+| [prompt-shortcut-protocol](../openspec/changes/prompt-shortcut-protocol/tasks.md) | ✓ Complete | `73fd155` P1 引擎；`013eb82` P2 视图；`39813fa` P3 全量接线与 `delivery` 协议分流 |
+| [per-app-rules](../openspec/changes/per-app-rules/tasks.md) | ✓ Complete | `013eb82` 接线每应用规则（含 Carbon 热键透传） |
+| [content-formatter-and-vars](../openspec/changes/content-formatter-and-vars/tasks.md) | ✓ Complete | `013eb82` 接线离线内容格式化器与 `{{var}}` 胶囊填充 |
+| [tag-group-funnel-rules](../openspec/changes/tag-group-funnel-rules/tasks.md) | ✓ Complete | `75b2e34` 核心引擎（37 条通用规则）；`39813fa` 持久化闭环、0ms 采集自动多标签、设置页 4 分段与 AI 协议自然语言规范/JSON 预览（`SettingsFunnelRulesSection.swift` 450 行） |
+| [ux-polish-action-tags-and-menus](../openspec/changes/ux-polish-action-tags-and-menus/tasks.md) | ✓ Complete | `93ea5dc` 动态扩展圆钮、可读 Tag 条、原生 `Menu`「更多 ▾」、Apple HIG 速查卡片、干净 AI 输出卡、`Space → Tab` 下钻、行内快捷按钮、本机 `sub-glm-5.3-flash` 实测 |
 
 **2026-12-27 性能收口**（`75b2e34`）：`ClipFeedState` 无限滚动 + 锚定，修复 5 处列表卡顿瓶颈。常驻 Physical footprint 实测：刚启动 ~**54 MB** 为设计目标；长驻（11 小时、多面板历史）实测 89 MB（峰值 96 MB）。
 
