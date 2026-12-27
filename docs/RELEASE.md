@@ -13,7 +13,7 @@
 | 体积 | `/Applications/ClipForge.app` **19 MB**（arm64） |
 | 签名 | 钥匙串自签证书 **`"ClipForge Dev"`**，hardened runtime（`flags=0x10000(runtime)`），designated requirement 钉死为 `identifier "dev.clipforge.native"` |
 | 公证 | **未做**（自签无法公证） |
-| 自动更新 | **无**（Sparkle 2 未接入）；仅有手动「检查更新」 |
+| 自动更新 | **阶段 1 低成本闭环已落地**（静态 `update-manifest.json` 优先 + API 兜底 → 流式下载 `.zip` → CryptoKit SHA-256 强制校验 → `ditto` 解压 → Bundle ID / 版本 / `codesign` 校验 → 废纸篓备份原子替换回滚重启）；Sparkle 2 EdDSA 作为阶段 2 对外公证升级路线 |
 | 分发 | 本机 `bundle-app.sh --install`；对外分发需走下方正式清单 |
 
 ## 本机稳定自签流程（日常开发 / 自用）
@@ -68,22 +68,28 @@ spctl --assess --type execute --verbose=4 /Applications/ClipForge.app   # 期望
 
 前置：App 内不得含未签名的嵌套可执行文件；`com.apple.security.cs.*` entitlements 按需（当前无 sandbox）。
 
-### 3. Sparkle 2 自动更新
+### 3. 自动更新（阶段 1 低成本闭环 + 阶段 2 Sparkle 2 升级缝）
 
-当前 `UpdateChecker.swift` 只做**检查**：请求 `https://api.github.com/repos/embaobao/clipforge/releases/latest`，读 `tag_name` 与 `CFBundleShortVersionString` 做语义比较，有新版本时打开 `html_url`，**绝不自动下载或覆盖**。接入 Sparkle 需：
-
-1. 在 `Package.swift` 加 Sparkle 依赖并启用 EdDSA 签名密钥（`https://sparkle-project.org/file/...`）。
-2. 用 `https://sparkle-project.org` 的 `generate_keys` 产出一对密钥，公钥写入 `Info.plist` 的 `SUPublicEDKey`，私钥只放 CI secret。
-3. 用 `sign_update` 对 DMG 签名，产出 `.dmg + .dmg.sig` 并写 `appcast.xml`。
-4. 端点可用 `UserDefaults("cf.update.endpoint")` 覆盖，建议把它指到 `appcast.xml`。
+- **阶段 1（已落地，零第三方依赖、$0 成本）**：
+  - 优先读取 `https://github.com/embaobao/clipforge/releases/latest/download/update-manifest.json`（规避 GitHub REST API 匿名 60 req/hr 限流），失败回退 `https://api.github.com/repos/embaobao/clipforge/releases/latest`。
+  - 支持 `UserDefaults("cf.update.endpoint")` 覆盖端点（便于指向本地 `http://127.0.0.1:<port>/update-manifest.json` 闭环测试）。
+  - 打包更新资产：`bash apps/macos-native/scripts/package-update-zip.sh`（产出 `ClipForge-<ver>-arm64.zip`、`SHA256SUMS.txt`、`update-manifest.json`）。
+  - 本地 $0 闭环验证：`python3 apps/macos-native/scripts/verify-auto-update-local.py`（实测 **6/6 PASS**，含篡改包拒收、缺失校验拒收、模拟原子替换与回滚、真机 `/Applications/ClipForge.app` 递归哈希未动）。
+  - CI 草稿工作流：`.github/workflows/release-native.yml`（监听 `native-v*` / `v2.*`，不覆盖旧 Tauri `release.yml`；未配置签名 secret 时显式报错，绝不降级为 ad-hoc）。
+- **阶段 2（对外分发升级为 Sparkle 2）**：
+  1. 在 `Package.swift` 加 Sparkle 依赖并启用 EdDSA 签名密钥（`https://sparkle-project.org`）。
+  2. 用 `generate_keys` 产出一对密钥，公钥写入 `Info.plist` 的 `SUPublicEDKey`，私钥只放 CI secret。
+  3. 用 `generate_appcast` 对公证后 `.dmg`/`.zip` 签名并产出 `appcast.xml`，复用同一 `releases/latest/download/...` 资产地址。
 
 ### 4. GitHub Release 产物
 
 | 文件 | 说明 |
 | --- | --- |
+| `ClipForge-2.0-arm64.zip` | 自动更新包（`ditto -c -k --sequesterRsrc --keepParent`，实测 ~7.1 MB） |
+| `update-manifest.json` | 静态更新清单（含 `version`/`build`/`notes`/`releaseURL`/`assets[].sha256`） |
 | `ClipForge-2.0.dmg` | Apple Silicon 安装包（当前仅 arm64；Intel 需 `swift build -c release --arch x86_64` 另出） |
-| `ClipForge-2.0.dmg.sig` | Sparkle 更新签名（接入后） |
-| `SHA256SUMS.txt` | `shasum -a 256 ClipForge-2.0.dmg` |
+| `ClipForge-2.0.dmg.sig` | Sparkle 更新签名（阶段 2 接入后） |
+| `SHA256SUMS.txt` | `shasum -a 256` 校验和（覆盖 `.zip` 与 `.dmg`） |
 | `ClipForge-2.0-notarized.zip` | 可选：公证后 `ditto -c -k --keepParent` 产物 |
 
 Release tag 必须是 `vX.Y.Z` 形式且 `X.Y.Z` 严格大于已安装版本，`UpdateChecker.compareVersions` 才会提示更新（`2.0 == 2.0.0`，`v2.0.1 > 2.0.0`，`-beta` / `+build` 后缀被剥离）。

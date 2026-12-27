@@ -1,0 +1,195 @@
+# ClipForge Native v2 自动打包发布工作流（草稿）：为 GitHub Releases 自动更新产出四件套。
+#   ClipForge-<ver>-arm64.zip · ClipForge-<ver>.dmg · SHA256SUMS.txt · update-manifest.json
+# 触发：推送 native-v* / v2.* tag，或手动 workflow_dispatch（可指定 version / prerelease）。
+# 设计见 openspec/changes/github-auto-update/proposal.md；旧版 Tauri 壳仍走 release.yml，本文件不改动它。
+#
+# 签名证书配置（正式发版前必须完成；缺失时「导入签名证书」步骤直接失败，绝不降级为 ad-hoc）：
+#   1. 钥匙串访问 → 证书助理 → 从证书颁发机构请求证书（保存 CSR）→ Apple Developer 后台申请
+#      "Developer ID Application" 证书 → 下载并双击导入 → 导出为 .p12（含私钥，设置导出密码）。
+#   2. base64 -i DeveloperIDApplication.p12 | pbcopy，然后在仓库 Settings → Secrets and variables → Actions 新建：
+#        MACOS_CERT_P12_BASE64   p12 文件的 base64 内容
+#        MACOS_CERT_PASSWORD     导出 p12 时设置的密码
+#      本机自签 "ClipForge Dev" 证书同样可导出 .p12 走此流程（仅自用内测，无法公证）。
+#   3. 可选公证：仓库 Variables 设 CLIPFORGE_NOTARIZE=1，并提供 Secrets
+#        CLIPFORGE_NOTARY_APPLE_ID / CLIPFORGE_NOTARY_TEAM_ID / CLIPFORGE_NOTARY_APP_PASSWORD（App 专用密码）；
+#      未设置时跳过公证与 staple。
+#   4. 发版前先递增 apps/macos-native/Resources/Info.plist 的 CFBundleShortVersionString：tag / 输入的版本
+#      必须与之一致，否则本工作流直接失败（客户端会校验包内版本与清单版本一致）。
+name: Release (Native v2)
+
+on:
+  push:
+    tags:
+      - "native-v*"
+      - "v2.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "发布版本号（如 2.0.1）；留空则取 tag（去掉 native-v / v 前缀）或 Info.plist"
+        required: false
+        type: string
+      prerelease:
+        description: "是否标记为预发布"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  # 临时钥匙串随 job 销毁；notarytool 的 keychain profile 名与 docs/RELEASE.md 保持一致。
+  KEYCHAIN_PATH: ${{ runner.temp }}/release-native.keychain-db
+  NOTARY_PROFILE: AC_PROFILE
+
+jobs:
+  release-native:
+    name: Build & publish (macOS arm64)
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Rust core
+        working-directory: crates/clipforge-core
+        run: cargo build --release
+
+      - name: Run Swift tests
+        working-directory: apps/macos-native
+        run: swift test
+
+      - name: Resolve version and release tag
+        id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' apps/macos-native/Resources/Info.plist)"
+          if [[ -n "$INPUT_VERSION" ]]; then
+            VERSION="$INPUT_VERSION"
+            TAG="v$VERSION"
+          elif [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            TAG="$GITHUB_REF_NAME"
+            VERSION="${TAG#native-v}"
+            VERSION="${VERSION#v}"
+          else
+            VERSION="$PLIST_VERSION"
+            TAG="v$VERSION"
+          fi
+          if [[ "$VERSION" != "$PLIST_VERSION" ]]; then
+            echo "::error::版本 $VERSION 与 Info.plist 的 CFBundleShortVersionString=$PLIST_VERSION 不一致，请先更新 apps/macos-native/Resources/Info.plist"
+            exit 1
+          fi
+          {
+            echo "version=$VERSION"
+            echo "tag=$TAG"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Import signing certificate into temporary keychain
+        id: cert
+        env:
+          P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [[ -z "$P12_BASE64" || -z "$P12_PASSWORD" ]]; then
+            echo "::error::缺少 Secrets MACOS_CERT_P12_BASE64 / MACOS_CERT_PASSWORD（见本文件顶部的签名证书配置说明）。正式发布需要 Developer ID Application 证书；为避免 ad-hoc 签名导致 TCC 授权失效，已中止发布。"
+            exit 1
+          fi
+          KEYCHAIN_PW="$(uuidgen)"
+          P12_FILE="$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN_PATH"
+          printf '%s' "$P12_BASE64" | base64 --decode > "$P12_FILE"
+          security import "$P12_FILE" -k "$KEYCHAIN_PATH" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$P12_FILE"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PW" "$KEYCHAIN_PATH"
+          # bundle-app.sh 用默认搜索列表查证书，所以临时钥匙串必须进入搜索列表。
+          security list-keychains -d user -s "$KEYCHAIN_PATH"
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | sed -n 's/^ *[0-9]*) [0-9A-F]* "\(.*\)"$/\1/p' | head -1)"
+          if [[ -z "$IDENTITY" ]]; then
+            echo "::error::p12 中没有可用的代码签名证书"
+            exit 1
+          fi
+          echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
+          echo "签名身份：$IDENTITY"
+
+      - name: Store notarytool credentials (optional)
+        if: vars.CLIPFORGE_NOTARIZE == '1'
+        env:
+          APPLE_ID: ${{ secrets.CLIPFORGE_NOTARY_APPLE_ID }}
+          TEAM_ID: ${{ secrets.CLIPFORGE_NOTARY_TEAM_ID }}
+          APP_PASSWORD: ${{ secrets.CLIPFORGE_NOTARY_APP_PASSWORD }}
+        run: |
+          if [[ -z "$APPLE_ID" || -z "$TEAM_ID" || -z "$APP_PASSWORD" ]]; then
+            echo "::error::CLIPFORGE_NOTARIZE=1 需要 Secrets CLIPFORGE_NOTARY_APPLE_ID / CLIPFORGE_NOTARY_TEAM_ID / CLIPFORGE_NOTARY_APP_PASSWORD"
+            exit 1
+          fi
+          xcrun notarytool store-credentials "$NOTARY_PROFILE" --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APP_PASSWORD" --keychain "$KEYCHAIN_PATH"
+
+      - name: Bundle and sign app
+        env:
+          CLIPFORGE_SIGN_IDENTITY: ${{ steps.cert.outputs.identity }}
+        run: bash apps/macos-native/scripts/bundle-app.sh
+
+      - name: Generate release notes
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          if [[ -f CHANGELOG.md ]] && grep -q "^## \[$VERSION\]" CHANGELOG.md; then
+            awk "/^## \[$VERSION\]/{flag=1;next}/^## \[/{flag=0}flag" CHANGELOG.md > release-notes.md
+          else
+            echo "ClipForge v$VERSION" > release-notes.md
+          fi
+
+      - name: Package update zip, SHA256SUMS and manifest
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          bash apps/macos-native/scripts/package-update-zip.sh \
+            --app apps/macos-native/dist/ClipForgeNative.app \
+            --version "$VERSION" \
+            --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG" \
+            --release-url "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" \
+            --notes "$(cat release-notes.md)"
+
+      - name: Build DMG (notarize + staple when CLIPFORGE_NOTARIZE=1)
+        env:
+          CLIPFORGE_SIGN_IDENTITY: ${{ steps.cert.outputs.identity }}
+          CLIPFORGE_NOTARIZE: ${{ vars.CLIPFORGE_NOTARIZE }}
+          CLIPFORGE_NOTARY_KEYCHAIN_PROFILE: ${{ env.NOTARY_PROFILE }}
+        run: |
+          # build-release-dmg.sh 会把旧产物移入 ~/.Trash，CI 镜像可能没有该目录。
+          mkdir -p "$HOME/.Trash"
+          bash apps/macos-native/scripts/build-release-dmg.sh
+
+      - name: Merge SHA256SUMS.txt (zip + dmg, after notarization)
+        working-directory: apps/macos-native/release
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          shasum -a 256 "ClipForge-$VERSION-arm64.zip" "ClipForge-$VERSION.dmg" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: ClipForge ${{ steps.ver.outputs.tag }}
+          body_path: release-notes.md
+          prerelease: ${{ inputs.prerelease == true }}
+          fail_on_unmatched_files: true
+          files: |
+            apps/macos-native/release/ClipForge-${{ steps.ver.outputs.version }}-arm64.zip
+            apps/macos-native/release/ClipForge-${{ steps.ver.outputs.version }}.dmg
+            apps/macos-native/release/SHA256SUMS.txt
+            apps/macos-native/release/update-manifest.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Remove temporary keychain
+        if: always()
+        run: security delete-keychain "$KEYCHAIN_PATH" || true
