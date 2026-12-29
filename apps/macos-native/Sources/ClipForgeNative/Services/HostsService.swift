@@ -33,6 +33,15 @@ struct HostsOptions: Equatable, Sendable {
     }
 }
 
+/// 分组摘要：与 Rust `HostGroupSummary`（camelCase）对齐，供 UI 折叠分组与整组开关使用。
+struct HostsGroupSummary: Codable, Equatable, Identifiable, Sendable {
+    var name: String
+    var profileCount: Int
+    var enabledCount: Int
+    var allEnabled: Bool
+    var id: String { name }
+}
+
 /// 写操作（upsert / toggle / delete）响应：`applied` 仅当请求 `apply: true` 时由 Rust 返回布尔值；
 /// `delete` 成功时 `deleted` 恒为 `true`。
 struct HostsMutationResponse: Codable, Equatable, Sendable {
@@ -42,6 +51,10 @@ struct HostsMutationResponse: Codable, Equatable, Sendable {
     var profile: HostProfile?
     var profiles: [HostProfile]?
     var warnings: [String]?
+    /// 按组 toggle 时返回的分组名与受影响方案 id 列表（Rust 分组扩展字段，可缺省）。
+    var group: String?
+    var affectedIds: [String]?
+    var groups: [HostsGroupSummary]?
 }
 
 /// `preview` 响应：不写盘，仅返回合并文本、托管区块、增删行数与告警。
@@ -102,9 +115,11 @@ enum HostsService {
         return status
     }
 
-    /// 列出方案、系统 hosts 原文、托管区块、状态与告警（同步 Agent MCP 最新修改）。
-    static func list(options: HostsOptions = HostsOptions()) throws -> HostsListResponse {
-        try invoke(["action": "list"], options: options, as: HostsListResponse.self)
+    /// 列出方案、分组摘要、系统 hosts 原文、托管区块、状态与告警；`group` 非空时仅返回该组方案。
+    static func list(group: String? = nil, options: HostsOptions = HostsOptions()) throws -> HostsListResponse {
+        var payload: [String: Any] = ["action": "list"]
+        if let group { payload["group"] = group }
+        return try invoke(payload, options: options, as: HostsListResponse.self)
     }
 
     /// 新增或更新方案；`apply` 为真时立即热应用并在成功后刷新 DNS。
@@ -128,6 +143,18 @@ enum HostsService {
         let payload: [String: Any] = [
             "action": "toggle", "id": id, "enabled": enabled, "apply": apply
         ]
+        let response: HostsMutationResponse = try invoke(payload, options: options, as: HostsMutationResponse.self)
+        if apply, response.applied == true { _ = HostsAuthService.flushDNSCache() }
+        return response
+    }
+
+    /// 整组开关方案：`enabled` 为 nil 时由 Rust 按「全开则全关、否则全开」翻转；默认热应用并刷新 DNS。
+    @discardableResult
+    static func toggleGroup(
+        name: String, enabled: Bool? = nil, apply: Bool = true, options: HostsOptions = HostsOptions()
+    ) throws -> HostsMutationResponse {
+        var payload: [String: Any] = ["action": "toggle", "group": name, "apply": apply]
+        if let enabled { payload["enabled"] = enabled }
         let response: HostsMutationResponse = try invoke(payload, options: options, as: HostsMutationResponse.self)
         if apply, response.applied == true { _ = HostsAuthService.flushDNSCache() }
         return response
@@ -187,6 +214,14 @@ enum HostsService {
         )
     }
 
+    /// 默认方案库 `hosts.json` 路径（与 Rust `default_hosts_store_path` 对齐），供窗口监听 Agent 外部修改。
+    static var defaultStorePath: String {
+        if let override = ProcessInfo.processInfo.environment["CLIPFORGE_NATIVE_HOSTS_STORE"], !override.isEmpty {
+            return override
+        }
+        return NSHomeDirectory() + "/Library/Application Support/ClipForgeNative/hosts.json"
+    }
+
     // MARK: 私有编解码
 
     private static func profilePayload(_ profile: HostProfile) -> [String: Any] {
@@ -197,7 +232,9 @@ enum HostsService {
             "kind": profile.kind,
             "content": profile.content,
             "updatedAt": profile.updatedAt,
-            "updatedBy": profile.updatedBy
+            "updatedBy": profile.updatedBy,
+            // 始终携带 group（空串表示清空回「默认」组），显式编辑时才能把人机分组对齐。
+            "group": profile.group ?? ""
         ]
         if let remoteUrl = profile.remoteUrl { payload["remoteUrl"] = remoteUrl }
         return payload

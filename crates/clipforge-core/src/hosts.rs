@@ -1,16 +1,15 @@
 //! Hosts 管理内核：SwitchHosts 式方案持久化、托管区块安全合并、写入前强校验、自动备份回滚、原子写与审计。
 //! 默认存储在 `~/Library/Application Support/ClipForgeNative/hosts.json`；绝不触碰真实 `/etc/hosts`。
 
-use std::collections::BTreeMap;
 use std::fs;
-use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use crate::audit_log::{append_event, default_log_dir, AuditEntry};
 use crate::diff::{compute_line_diff, DiffLineKind};
+use crate::hosts_groups::{deserialize_group, normalize_group, profile_in_group, summarize_groups, toggle_group_value};
+pub use crate::hosts_groups::{effective_group_name, validate_hosts_content, validate_profiles, HostGroupSummary, DEFAULT_GROUP_NAME};
 
 /// 托管区块起始标记（逐字节固定）。
 pub const HOSTS_START_MARKER: &str = "# --- ClipForge Hosts START ---";
@@ -60,6 +59,8 @@ impl HostPaths {
 pub struct HostProfile {
     pub id: String, pub title: String, pub enabled: bool, pub kind: String, pub content: String,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub remote_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_group")]
+    pub group: Option<String>,
     pub updated_at: String, pub updated_by: String,
 }
 /// 校验结果：错误列表、非阻断告警与有效条目数。
@@ -86,73 +87,9 @@ fn civil(secs: i64) -> (i64, i64, i64, i64, i64, i64) {
     (year, month, day, rem / 3600, (rem % 3600) / 60, rem % 60)
 }
 fn iso8601_from_secs(secs: i64) -> String { let (y, m, d, h, mi, s) = civil(secs); format!("{y:04}-{m:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z") }
-fn now_iso8601() -> String { iso8601_from_secs(now_secs()) }
+pub(crate) fn now_iso8601() -> String { iso8601_from_secs(now_secs()) }
 fn compact_ts(secs: i64) -> String { let (y, m, d, h, mi, s) = civil(secs); format!("{y:04}{m:02}{d:02}-{h:02}{mi:02}{s:02}") }
-fn content_lines(content: &str) -> impl Iterator<Item = (usize, &str)> {
-    content.split(|c| c == '\n' || c == '\r').enumerate().map(|(i, line)| (i + 1, line))
-}
-fn is_hostname(token: &str) -> bool {
-    !token.is_empty() && token.len() <= 253
-        && token.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'))
-}
-fn parsed_domains(content: &str) -> Vec<String> {
-    let mut domains = Vec::new();
-    for (_, line) in content_lines(content) {
-        let code = line.split('#').next().unwrap_or("").trim();
-        if code.is_empty() { continue; }
-        let mut tokens = code.split_whitespace();
-        let Some(ip) = tokens.next() else { continue };
-        if IpAddr::from_str(ip).is_ok() { domains.extend(tokens.filter(|t| is_hostname(t)).map(|t| t.to_ascii_lowercase())); }
-    }
-    domains
-}
-
-/// 校验单段 Hosts 内容：拒绝 NUL/非法控制字符/非法 IP/非法域名，覆盖保留域名产出告警。
-pub fn validate_hosts_content(content: &str) -> HostsValidation {
-    let mut out = HostsValidation::default();
-    let mut line_no = 1usize;
-    for ch in content.chars() {
-        if ch == '\n' { line_no += 1; continue; }
-        if ch == '\0' { out.errors.push(format!("第 {line_no} 行包含非法 NUL 字符")); }
-        else if ch.is_control() && !matches!(ch, '\r' | '\t') { out.errors.push(format!("第 {line_no} 行包含非法控制字符 U+{:04X}", ch as u32)); }
-    }
-    for (idx, raw) in content_lines(content) {
-        let code = raw.split('#').next().unwrap_or("").trim();
-        if code.is_empty() { continue; }
-        let mut tokens = code.split_whitespace(); let ip_token = tokens.next().unwrap_or("");
-        if IpAddr::from_str(ip_token).is_err() { out.errors.push(format!("第 {idx} 行 IP 非法: {ip_token}")); continue; }
-        let domains: Vec<&str> = tokens.collect();
-        if domains.is_empty() { out.errors.push(format!("第 {idx} 行缺少域名")); continue; }
-        let mut line_ok = true;
-        for domain in &domains {
-            if !is_hostname(domain) { out.errors.push(format!("第 {idx} 行域名非法: {domain}")); line_ok = false; continue; }
-            let lower = domain.to_ascii_lowercase();
-            if lower == "localhost" || lower == "broadcasthost" { out.warnings.push(format!("第 {idx} 行覆盖系统保留域名 {domain}")); }
-        }
-        if line_ok { out.entry_count += 1; }
-    }
-    out
-}
-
-/// 校验一组方案：内容错误带方案标题前缀，跨方案重复域名产出非阻断告警。
-pub fn validate_profiles(profiles: &[HostProfile]) -> HostsValidation {
-    let mut out = HostsValidation::default();
-    let mut seen: BTreeMap<String, (String, String)> = BTreeMap::new();
-    for profile in profiles {
-        let single = validate_hosts_content(&profile.content);
-        out.errors.extend(single.errors.into_iter().map(|e| format!("方案「{}」: {e}", profile.title)));
-        out.warnings.extend(single.warnings.into_iter().map(|w| format!("方案「{}」: {w}", profile.title)));
-        out.entry_count += single.entry_count;
-        for domain in parsed_domains(&profile.content) {
-            match seen.get(&domain) {
-                Some((title, id)) if id != &profile.id =>
-                    out.warnings.push(format!("域名 {domain} 在方案「{title}」与「{}」中重复", profile.title)),
-                Some(_) => {}, None => { seen.insert(domain, (profile.title.clone(), profile.id.clone())); }
-            }
-        }
-    }
-    out
-}
+// 分组归一化、摘要与内容校验辅助见 `hosts_groups.rs`，此处重导出保持公共 API 稳定。
 
 /// 定位托管区块标记行；发现孤立/重复/顺序错误标记一律报错（fail-closed）。
 pub fn locate_managed_block(base: &str) -> Result<Option<(usize, usize, usize, usize)>, String> {
@@ -317,7 +254,7 @@ fn audit(paths: &HostPaths, actor: &str, action: &str, detail: String) {
     });
 }
 
-fn apply_internal(paths: &HostPaths, profiles: &[HostProfile], actor: &str, preview_only: bool) -> Result<Value, String> {
+pub(crate) fn apply_internal(paths: &HostPaths, profiles: &[HostProfile], actor: &str, preview_only: bool) -> Result<Value, String> {
     let enabled = enabled_profiles(profiles); let validation = validate_profiles(&enabled);
     if !validation.valid() { return Err(format!("Hosts 校验失败: {}", validation.errors.join("; "))); }
     let base = read_target(&paths.target_path)?; let composed = compose_etc_hosts(&base, &enabled)?;
@@ -347,11 +284,15 @@ fn status_value(paths: &HostPaths) -> Result<Value, String> {
         "profileCount": profiles.len(), "enabledCount": enabled.len(), "backupCount": backups.len(),
         "lastAppliedAt": last_applied, "activeEntriesCount": validate_profiles(&enabled).entry_count }))
 }
-fn list_value(paths: &HostPaths) -> Result<Value, String> {
+fn list_value(paths: &HostPaths, req: &Value) -> Result<Value, String> {
     let profiles = load_profiles(&paths.store_path)?; let validation = validate_profiles(&profiles);
     if !validation.valid() { return Err(format!("Hosts 校验失败: {}", validation.errors.join("; "))); }
     let base = read_target(&paths.target_path)?; let (prefix, suffix, _) = split_outside(&base)?;
-    Ok(json!({ "ok": true, "profiles": profiles, "systemHosts": format!("{prefix}{suffix}"),
+    let groups = summarize_groups(&profiles);
+    let filter = str_field(req, "group").map(|g| g.trim().to_string()).filter(|g| !g.is_empty());
+    let visible: Vec<&HostProfile> = profiles.iter()
+        .filter(|p| filter.as_deref().map_or(true, |g| profile_in_group(p, g))).collect();
+    Ok(json!({ "ok": true, "profiles": visible, "groups": groups, "systemHosts": format!("{prefix}{suffix}"),
         "managedBlock": managed_block(&profiles), "status": status_value(paths)?, "warnings": validation.warnings }))
 }
 fn preview_value(paths: &HostPaths) -> Result<Value, String> {
@@ -394,28 +335,42 @@ fn upsert_value(paths: &HostPaths, req: &Value, actor: &str) -> Result<Value, St
     if !validation.valid() { return Err(format!("Hosts 内容校验失败: {}", validation.errors.join("; "))); }
     let remote_url = get("remoteUrl").or_else(|| str_field(raw, "remote_url"));
     let enabled = bool_field(raw, "enabled").or_else(|| bool_field(req, "enabled")).unwrap_or(true);
+    let group_override = match raw.get("group").or_else(|| req.get("group")) {
+        Some(Value::String(text)) => Some(normalize_group(Some(text.clone()))),
+        Some(Value::Null) => Some(None),
+        Some(_) => return Err("invalid profile group: expected string or null".to_string()),
+        None => None,
+    };
     let mut profiles = load_profiles(&paths.store_path)?;
-    let profile = HostProfile { id: id.clone(), title, enabled, kind, content, remote_url,
+    let group = group_override.unwrap_or_else(|| profiles.iter().find(|item| item.id == id).and_then(|item| item.group.clone()));
+    let profile = HostProfile { id: id.clone(), title, enabled, kind, content, remote_url, group,
         updated_at: now_iso8601(), updated_by: actor.to_string() };
     match profiles.iter().position(|item| item.id == id) {
         Some(pos) => profiles[pos] = profile.clone(), None => profiles.push(profile.clone()),
     }
     save_profiles(&paths.store_path, &profiles)?;
     let warnings = validate_profiles(&profiles).warnings;
-    let mut out = json!({ "ok": true, "profile": profile, "profiles": profiles, "warnings": warnings });
+    let mut out = json!({ "ok": true, "profile": profile, "profiles": profiles,
+        "groups": summarize_groups(&profiles), "warnings": warnings });
     maybe_apply(&mut out, paths, &profiles, req, actor)?;
     Ok(out)
 }
 fn toggle_value(paths: &HostPaths, req: &Value, actor: &str) -> Result<Value, String> {
-    let id = req_str(req, "id")?; let mut profiles = load_profiles(&paths.store_path)?;
-    let pos = profiles.iter().position(|item| item.id == id).ok_or_else(|| format!("profile not found: {id}"))?;
-    profiles[pos].enabled = bool_field(req, "enabled").unwrap_or(!profiles[pos].enabled);
-    profiles[pos].updated_at = now_iso8601();
-    profiles[pos].updated_by = actor.to_string();
-    let profile = profiles[pos].clone(); save_profiles(&paths.store_path, &profiles)?;
-    let mut out = json!({ "ok": true, "profile": profile, "profiles": profiles });
-    maybe_apply(&mut out, paths, &profiles, req, actor)?;
-    Ok(out)
+    if let Some(id) = str_field(req, "id").filter(|t| !t.trim().is_empty()) {
+        let mut profiles = load_profiles(&paths.store_path)?;
+        let pos = profiles.iter().position(|item| item.id == id).ok_or_else(|| format!("profile not found: {id}"))?;
+        profiles[pos].enabled = bool_field(req, "enabled").unwrap_or(!profiles[pos].enabled);
+        profiles[pos].updated_at = now_iso8601();
+        profiles[pos].updated_by = actor.to_string();
+        let profile = profiles[pos].clone(); save_profiles(&paths.store_path, &profiles)?;
+        let mut out = json!({ "ok": true, "profile": profile, "profiles": profiles,
+            "groups": summarize_groups(&profiles) });
+        maybe_apply(&mut out, paths, &profiles, req, actor)?;
+        return Ok(out);
+    }
+    let group = str_field(req, "group").map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+        .ok_or_else(|| "missing string field `id` or `group`".to_string())?;
+    toggle_group_value(paths, &group, req, actor)
 }
 fn delete_value(paths: &HostPaths, req: &Value, actor: &str) -> Result<Value, String> {
     let id = req_str(req, "id")?; let mut profiles = load_profiles(&paths.store_path)?;
@@ -464,7 +419,7 @@ pub fn dispatch(req: &Value, default_actor: &str) -> Result<Value, String> {
     let actor = resolve_actor(req, default_actor);
     match action {
         "status" => status_value(&paths),
-        "list" => list_value(&paths),
+        "list" => list_value(&paths, req),
         "upsert" => upsert_value(&paths, req, &actor),
         "toggle" => toggle_value(&paths, req, &actor),
         "delete" => delete_value(&paths, req, &actor),

@@ -9,8 +9,8 @@ use clipforge_core::audit_log::recent_events;
 use clipforge_core::ffi::clipforge_core_string_free;
 use clipforge_core::ffi_hosts::clipforge_core_hosts_dispatch;
 use clipforge_core::hosts::{
-    compose_etc_hosts, dispatch, managed_block, validate_hosts_content, validate_profiles, HostProfile,
-    HOSTS_END_MARKER, HOSTS_START_MARKER, MAX_HOSTS_BACKUPS,
+    compose_etc_hosts, dispatch, effective_group_name, managed_block, validate_hosts_content,
+    validate_profiles, HostProfile, HOSTS_END_MARKER, HOSTS_START_MARKER, MAX_HOSTS_BACKUPS,
 };
 use clipforge_core::mcp_registry::{handle_mcp_request, tool_specs};
 use clipforge_core::plugin_hub::{default_capability_plugins, plugin_doctor};
@@ -26,7 +26,7 @@ fn temp_dir(name: &str) -> PathBuf {
 fn profile(id: &str, title: &str, enabled: bool, content: &str) -> HostProfile {
     HostProfile {
         id: id.into(), title: title.into(), enabled, kind: "local".into(), content: content.into(),
-        remote_url: None, updated_at: "2026-01-01T00:00:00Z".into(), updated_by: "human".into(),
+        remote_url: None, group: None, updated_at: "2026-01-01T00:00:00Z".into(), updated_by: "human".into(),
     }
 }
 fn paths(dir: &Path, target: &str) -> Value {
@@ -180,6 +180,150 @@ fn hosts_dispatch_full_lifecycle_isolated() {
     let invalid = dispatch(&with_paths(&p, json!({"action": "validate", "content": "bad\n"})), "human").unwrap();
     assert_eq!(invalid["valid"], false);
     assert!(dispatch(&with_paths(&p, json!({"action": "rollback", "id": "../escape"})), "human").is_err());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn hosts_group_backward_compat_and_helpers() {
+    let legacy: HostProfile = serde_json::from_value(json!({
+        "id": "old", "title": "Old", "enabled": true, "kind": "local",
+        "content": "127.0.0.1 old.local\n", "updatedAt": "2026-01-01T00:00:00Z", "updatedBy": "human"
+    })).unwrap();
+    assert_eq!(legacy.group, None);
+    assert_eq!(effective_group_name(&legacy), "默认");
+    assert!(serde_json::to_value(&legacy).unwrap().get("group").is_none(), "None 分组不落盘");
+    let mut value = serde_json::to_value(&legacy).unwrap();
+    value["group"] = json!("   ");
+    assert_eq!(serde_json::from_value::<HostProfile>(value.clone()).unwrap().group, None);
+    value["group"] = json!("  Dev  ");
+    assert_eq!(serde_json::from_value::<HostProfile>(value).unwrap().group.as_deref(), Some("Dev"));
+
+    let dir = temp_dir("compat");
+    let p = paths(&dir, "127.0.0.1 localhost\n");
+    let legacy_json = json!([{ "id": "old", "title": "Old", "enabled": true, "kind": "local",
+        "content": "127.0.0.1 old.local\n", "updatedAt": "2026-01-01T00:00:00Z", "updatedBy": "human" }]);
+    fs::write(dir.join("hosts.json"), legacy_json.to_string()).unwrap();
+    let listed = dispatch(&with_paths(&p, json!({"action": "list"})), "human").unwrap();
+    assert_eq!(listed["profiles"].as_array().unwrap().len(), 1);
+    assert!(listed["profiles"][0].get("group").is_none());
+    assert_eq!(listed["groups"][0], json!({"name": "默认", "profileCount": 1, "enabledCount": 1, "allEnabled": true}));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn hosts_group_summary_filter_upsert_and_toggle_isolated() {
+    let dir = temp_dir("groups");
+    let base = "127.0.0.1 localhost\n";
+    let p = paths(&dir, base);
+    let target = dir.join("etc-hosts");
+    let upsert = |id: &str, group: Option<&str>, enabled: bool, host: &str| {
+        let mut req = json!({"action": "upsert", "id": id, "title": id, "enabled": enabled,
+            "content": format!("127.0.0.1 {host}\n")});
+        if let Some(g) = group { req["group"] = json!(g); }
+        dispatch(&with_paths(&p, req), "human").unwrap()
+    };
+    assert_eq!(upsert("p1", Some(" Dev "), true, "a.dev.local")["profile"]["group"], "Dev");
+    upsert("p2", Some("Dev"), false, "b.dev.local");
+    upsert("p3", Some("Prod"), false, "c.prod.local");
+    upsert("p4", None, true, "d.local");
+    let listed = dispatch(&with_paths(&p, json!({"action": "list"})), "human").unwrap();
+    let names: Vec<&str> = listed["groups"].as_array().unwrap().iter().map(|g| g["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["默认", "Dev", "Prod"]);
+    assert_eq!(listed["groups"][0], json!({"name": "默认", "profileCount": 1, "enabledCount": 1, "allEnabled": true}));
+    assert_eq!(listed["groups"][1], json!({"name": "Dev", "profileCount": 2, "enabledCount": 1, "allEnabled": false}));
+    let dev = dispatch(&with_paths(&p, json!({"action": "list", "group": " Dev "})), "human").unwrap();
+    let ids: Vec<&str> = dev["profiles"].as_array().unwrap().iter().map(|x| x["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec!["p1", "p2"]);
+    assert_eq!(dev["groups"].as_array().unwrap().len(), 3, "groups 始终基于全量方案");
+    let default = dispatch(&with_paths(&p, json!({"action": "list", "group": "默认"})), "human").unwrap();
+    assert_eq!(default["profiles"].as_array().unwrap().len(), 1);
+    assert_eq!(default["profiles"][0]["id"], "p4");
+
+    let kept = dispatch(&with_paths(&p, json!({"action": "upsert",
+        "profile": {"id": "p1", "title": "P1b", "content": "127.0.0.1 p1b.local\n"}})), "human").unwrap();
+    assert_eq!(kept["profile"]["group"], "Dev", "缺省 group 键保留原分组");
+    let cleared = dispatch(&with_paths(&p, json!({"action": "upsert", "id": "p2", "title": "p2",
+        "enabled": false, "content": "127.0.0.1 b.dev.local\n", "group": ""})), "human").unwrap();
+    assert!(cleared["profile"].get("group").is_none(), "显式空串清空分组");
+    let nulled = dispatch(&with_paths(&p, json!({"action": "upsert", "id": "p3", "title": "p3",
+        "enabled": false, "content": "127.0.0.1 c.prod.local\n", "group": null})), "human").unwrap();
+    assert!(nulled["profile"].get("group").is_none(), "显式 null 清空分组");
+    upsert("p2", Some("Dev"), false, "b.dev.local");
+    upsert("p3", Some("Prod"), false, "c.prod.local");
+
+    let on = dispatch(&with_paths(&p, json!({"action": "toggle", "group": "Dev"})), "human").unwrap();
+    assert_eq!((on["ok"].as_bool(), on["group"].as_str(), on["enabled"].as_bool(), on["applied"].as_bool()),
+        (Some(true), Some("Dev"), Some(true), Some(false)));
+    assert_eq!(on["affectedIds"], json!(["p1", "p2"]));
+    assert_eq!(on["groups"][1]["allEnabled"], true);
+    assert!(on["profiles"].as_array().unwrap().iter()
+        .filter(|x| x["group"].as_str() == Some("Dev"))
+        .all(|x| x["enabled"] == true && x["updatedBy"] == "human"));
+    let off = dispatch(&with_paths(&p, json!({"action": "toggle", "group": "Dev"})), "human").unwrap();
+    assert_eq!((off["enabled"].as_bool(), off["groups"][1]["enabledCount"].as_u64(), off["groups"][1]["allEnabled"].as_bool()),
+        (Some(false), Some(0), Some(false)), "整组全开时省略 enabled 应全关");
+
+    let applied = dispatch(&with_paths(&p, json!({"action": "toggle", "group": "Dev", "enabled": true, "apply": true})), "human").unwrap();
+    assert_eq!((applied["enabled"].as_bool(), applied["applied"].as_bool(), applied["backupId"].is_string(), applied["warnings"].is_array()),
+        (Some(true), Some(true), true, true));
+    assert!(applied["addedLines"].as_u64().unwrap() > 0);
+    let written = fs::read_to_string(&target).unwrap();
+    assert!(written.contains("p1b.local") && written.contains("b.dev.local") && !written.contains("c.prod.local"));
+    let backup_count = |dir: &Path| fs::read_dir(dir.join("backups")).map(|rd| rd.flatten()
+        .filter(|e| e.path().extension().and_then(|x| x.to_str()) == Some("hosts")).count()).unwrap_or(0);
+    assert_eq!(backup_count(&dir), 1, "整组热应用只执行一次备份");
+    let removed = dispatch(&with_paths(&p, json!({"action": "toggle", "group": "Dev", "enabled": false, "apply": true})), "human").unwrap();
+    assert_eq!((removed["applied"].as_bool(), removed["enabled"].as_bool()), (Some(true), Some(false)));
+    assert_eq!(backup_count(&dir), 2);
+    assert!(!fs::read_to_string(&target).unwrap().contains("p1b.local"));
+    let default_off = dispatch(&with_paths(&p, json!({"action": "toggle", "group": "默认", "enabled": false})), "human").unwrap();
+    assert_eq!((default_off["affectedIds"].clone(), default_off["groups"][0]["enabledCount"].as_u64()), (json!(["p4"]), Some(0)));
+    assert!(dispatch(&with_paths(&p, json!({"action": "toggle", "group": "Missing"})), "human").is_err());
+    assert!(dispatch(&with_paths(&p, json!({"action": "toggle", "id": "", "group": ""})), "human").is_err());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn hosts_groups_via_mcp_and_ffi() {
+    let specs = tool_specs();
+    let list_spec = specs.iter().find(|s| s.name == "clipforge.hosts.list").unwrap();
+    assert_eq!(list_spec.input_schema["properties"]["group"]["type"], "string");
+    let upsert_spec = specs.iter().find(|s| s.name == "clipforge.hosts.upsert").unwrap();
+    assert!(upsert_spec.description.contains("profile.group"));
+    assert!(upsert_spec.input_schema["properties"].get("group").is_some());
+    let toggle_spec = specs.iter().find(|s| s.name == "clipforge.hosts.toggle").unwrap();
+    assert!(toggle_spec.description.contains("group"));
+    assert_eq!(toggle_spec.input_schema["properties"]["group"]["type"], "string");
+    assert_eq!(toggle_spec.input_schema["required"], json!([]), "toggle 允许仅传 group");
+
+    let dir = temp_dir("groups-mcp");
+    let p = paths(&dir, "127.0.0.1 localhost\n");
+    let cfg = dir.join("app-config.json");
+    let target = dir.join("etc-hosts");
+    let args = |extra: Value| with_paths(&p, extra);
+    mcp_call(&cfg, 1, "clipforge.hosts.upsert", args(json!({"id":"d1","title":"D1","enabled":true,"group":"Dev","content":"127.0.0.1 d1.local\n"})));
+    mcp_call(&cfg, 2, "clipforge.hosts.upsert", args(json!({"id":"d2","title":"D2","enabled":false,"group":"Dev","content":"127.0.0.1 d2.local\n"})));
+    mcp_call(&cfg, 3, "clipforge.hosts.upsert", args(json!({"id":"d3","title":"D3","enabled":false,"group":"Prod","content":"127.0.0.1 d3.local\n"})));
+    let kept = mcp_call(&cfg, 4, "clipforge.hosts.upsert", args(json!({"profile":{"id":"d1","title":"D1b","content":"127.0.0.1 d1b.local\n"}})));
+    assert_eq!(kept["profile"]["group"], "Dev", "MCP 局部更新保留原分组");
+    let filtered = mcp_call(&cfg, 5, "clipforge.hosts.list", args(json!({"group":"Dev"})));
+    assert_eq!(filtered["profiles"].as_array().unwrap().len(), 2);
+    assert_eq!(filtered["groups"].as_array().unwrap().len(), 2);
+    assert_eq!(filtered["groups"][0]["name"], "Dev");
+    let enabled = mcp_call(&cfg, 6, "clipforge.hosts.toggle", args(json!({"group":"Dev","apply":true})));
+    assert_eq!((enabled["enabled"].as_bool(), enabled["applied"].as_bool(), enabled["backupId"].is_string()), (Some(true), Some(true), true));
+    assert_eq!(enabled["affectedIds"], json!(["d1", "d2"]));
+    let written = fs::read_to_string(&target).unwrap();
+    assert!(written.contains("d1b.local") && written.contains("d2.local"));
+    let disabled = mcp_call(&cfg, 7, "clipforge.hosts.toggle", args(json!({"group":"Dev"})));
+    assert_eq!(disabled["enabled"], false, "整组全开时省略 enabled 应全关");
+    let ffi = ffi_hosts(&with_paths(&p, json!({"action":"toggle","id":"","group":"Dev","enabled":true,"apply":true})));
+    assert_eq!((ffi["ok"].as_bool(), ffi["enabled"].as_bool(), ffi["applied"].as_bool(), ffi["affectedIds"].as_array().unwrap().len()),
+        (Some(true), Some(true), Some(true), 2));
+    assert_eq!(ffi["groups"][0]["allEnabled"], true);
+    let ffi_list = ffi_hosts(&with_paths(&p, json!({"action":"list","group":"Dev"})));
+    assert_eq!((ffi_list["profiles"].as_array().unwrap().len(), ffi_list["groups"].as_array().unwrap().len()), (2, 2));
+    assert!(ffi_list["profiles"].as_array().unwrap().iter().all(|x| x["updatedBy"] == "human"));
     let _ = fs::remove_dir_all(&dir);
 }
 

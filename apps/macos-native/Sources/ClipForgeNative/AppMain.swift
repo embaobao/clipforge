@@ -20,6 +20,29 @@ struct ClipForgeNativeApp: App {
             Button("权限与入门引导…") { appDelegate.showOnboarding() }
             Button("快捷键速查…") { appDelegate.showShortcuts() }
             Divider()
+            Button("Hosts 管理…") { appDelegate.showHosts() }
+            Menu("Hosts 快捷切换") {
+                if appDelegate.hostsMenuGroups.isEmpty {
+                    Button("暂无方案 · 打开管理…") { appDelegate.showHosts() }
+                } else {
+                    ForEach(appDelegate.hostsMenuGroups) { group in
+                        Menu("\(group.name)（\(group.profiles.filter(\.enabled).count)/\(group.profiles.count)）") {
+                            Button(group.allEnabled ? "关闭整组" : "启用整组") {
+                                appDelegate.toggleHostsGroup(name: group.name, enabled: !group.allEnabled)
+                            }
+                            Divider()
+                            ForEach(group.profiles) { profile in
+                                Button(hostsMenuTitle(profile)) {
+                                    appDelegate.toggleHostsProfile(
+                                        id: profile.id, title: profile.title, enabled: !profile.enabled
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Divider()
             Button("随记与 Todo") { appDelegate.showNotes() }
             Button("偏好与网关") { appDelegate.showSettings() }
             Divider()
@@ -28,6 +51,12 @@ struct ClipForgeNativeApp: App {
             MenuBarStatusLabel(delegate: appDelegate)
         }
         .menuBarExtraStyle(.menu)
+    }
+
+    /// 菜单栏勾选态标题：启用带 `✓`，停用缩进对齐。
+    private func hostsMenuTitle(_ profile: HostsMenuProfile) -> String {
+        let title = profile.title.isEmpty ? "未命名方案" : profile.title
+        return profile.enabled ? "✓ \(title)" : "    \(title)"
     }
 }
 
@@ -46,6 +75,21 @@ private struct MenuBarStatusLabel: View {
     }
 }
 
+/// 菜单栏「Hosts 快捷切换」使用的精简方案条目（不含正文，避免菜单构建携带大载荷）。
+struct HostsMenuProfile: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let enabled: Bool
+}
+
+/// 菜单栏 Hosts 分组快照：按组列出方案与整组开关状态。
+struct HostsMenuGroup: Identifiable, Equatable, Sendable {
+    let name: String
+    let allEnabled: Bool
+    let profiles: [HostsMenuProfile]
+    var id: String { name }
+}
+
 /// AppKit 委托：创建 AppModel / PanelManager，设置新品牌图标、菜单栏暂停态与入门引导。
 final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     private(set) var model: AppModel?
@@ -57,6 +101,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var menuBarPaused = false
     /// 菜单栏动态展示的全局快捷键短名。
     @Published private(set) var hotKeyTitle = HotKeyPreset.defaultPreset.shortTitle
+    /// 菜单栏 Hosts 快捷切换轻量快照：仅在启动 / 变更 / 打开窗口 / App 激活时读取，不做高频轮询。
+    @Published private(set) var hostsMenuGroups: [HostsMenuGroup] = []
+    private var hostsMenuGeneration = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -78,6 +125,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }.store(in: &cancellables)
         syncMenuState(from: model)
         manager.start()
+
+        // 菜单栏 Hosts 快捷切换：仅订阅窗口打开 / 方案变更 / App 激活事件按需刷新轻量快照。
+        NotificationCenter.default.publisher(for: .cfOpenHostsWindow)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.showHosts() }
+            .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: .cfHostsDidChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshHostsMenu() }
+            .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshHostsMenu() }
+            .store(in: &cancellables)
+        refreshHostsMenu()
 
         // 首次启动未授权时温和弹出一次引导，并记录 cf.onboardingShown。
         let defaults = UserDefaults.standard
@@ -117,6 +179,78 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     func showShortcuts() {
         panelManager?.toggleShortcutHelpOverlay()
+    }
+
+    /// 打开独立 Hosts 管理工作台（菜单栏 / 通知 / 设置卡片统一入口）。
+    func showHosts() {
+        HostsWindowController.shared.show()
+        refreshHostsMenu()
+    }
+
+    /// 刷新菜单栏 Hosts 轻量快照：后台读取 hosts.json，按代际号丢弃过期结果。
+    func refreshHostsMenu() {
+        hostsMenuGeneration += 1
+        let generation = hostsMenuGeneration
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let groups = Self.buildHostsMenuGroups()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.hostsMenuGeneration == generation else { return }
+                self.hostsMenuGroups = groups
+            }
+        }
+    }
+
+    /// 菜单栏 1 击切换单个方案并热应用；失败弹窗暴露原因。
+    func toggleHostsProfile(id: String, title: String, enabled: Bool) {
+        do {
+            _ = try HostsService.toggle(id: id, enabled: enabled, apply: true)
+            refreshHostsMenu()
+        } catch {
+            presentHostsError("切换「\(title.isEmpty ? "未命名方案" : title)」失败", error)
+        }
+    }
+
+    /// 菜单栏 1 击整组开关并热应用。
+    func toggleHostsGroup(name: String, enabled: Bool) {
+        do {
+            _ = try HostsService.toggleGroup(name: name, enabled: enabled, apply: true)
+            refreshHostsMenu()
+        } catch {
+            presentHostsError("整组切换「\(name)」失败", error)
+        }
+    }
+
+    /// 由 `HostsService.list()` 构建分组快照：保留 Rust 分组顺序（默认组在前），旧结构缺失 groups 时本地兜底。
+    private static func buildHostsMenuGroups() -> [HostsMenuGroup] {
+        guard let response = try? HostsService.list() else { return [] }
+        let grouped = Dictionary(grouping: response.profiles) { $0.effectiveGroupName }
+        var names = (response.groups ?? []).map(\.name).filter { grouped[$0] != nil }
+        for name in grouped.keys where !names.contains(name) { names.append(name) }
+        if response.groups == nil {
+            names.sort { left, right in
+                if left == "默认" { return right != "默认" }
+                if right == "默认" { return false }
+                return left.localizedCompare(right) == .orderedAscending
+            }
+        }
+        return names.map { name in
+            let profiles = grouped[name] ?? []
+            return HostsMenuGroup(
+                name: name,
+                allEnabled: !profiles.isEmpty && profiles.allSatisfy(\.enabled),
+                profiles: profiles.map { HostsMenuProfile(id: $0.id, title: $0.title, enabled: $0.enabled) }
+            )
+        }
+    }
+
+    private func presentHostsError(_ title: String, _ error: Error) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: "好")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     /// 打开统一权限与入门引导窗（菜单栏随时可重开）。

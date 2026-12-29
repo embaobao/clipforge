@@ -47,13 +47,19 @@ echo "==> [4/5] Swift build 与 swift test"
 echo "==> [5/5] 500 行门禁（本次核心模块）"
 for f in \
   "$CORE_DIR/src/hosts.rs" \
+  "$CORE_DIR/src/hosts_groups.rs" \
   "$CORE_DIR/src/mcp_hosts_tools.rs" \
   "$CORE_DIR/src/ffi_hosts.rs" \
   "$CORE_DIR/src/mcp_registry.rs" \
   "$CORE_DIR/src/plugin_hub.rs" \
+  "$NATIVE_DIR/Sources/ClipForgeNative/AppMain.swift" \
   "$NATIVE_DIR/Sources/ClipForgeNative/Models/PrefsTab.swift" \
   "$NATIVE_DIR/Sources/ClipForgeNative/Models/DomainModels.swift" \
   "$NATIVE_DIR/Sources/ClipForgeNative/Services/HostsAuthService.swift" \
+  "$NATIVE_DIR/Sources/ClipForgeNative/Services/HostsService.swift" \
+  "$NATIVE_DIR/Sources/ClipForgeNative/Views/HostsCodeEditor.swift" \
+  "$NATIVE_DIR/Sources/ClipForgeNative/Views/HostsManagerView.swift" \
+  "$NATIVE_DIR/Sources/ClipForgeNative/Windows/HostsWindowController.swift" \
   "$NATIVE_DIR/Sources/ClipForgeNative/Views/SettingsHostsSection.swift" \
   "$NATIVE_DIR/Sources/ClipForgeNative/Views/SettingsCenterView.swift" \
   "$NATIVE_DIR/Sources/ClipForgeNative/Windows/PanelManager.swift" \

@@ -56,6 +56,61 @@ final class HostsServiceTests: XCTestCase {
         XCTAssertEqual(HostsAuthService.toggleCommentLines("\n  \n"), "\n  \n")
     }
 
+    func testHostProfileEffectiveGroupNameAndLegacyDecode() throws {
+        let plain = HostProfile(
+            id: "p1", title: "方案", enabled: true, kind: "local", content: "", remoteUrl: nil,
+            updatedAt: "2026-12-29T00:00:00Z", updatedBy: "human"
+        )
+        XCTAssertNil(plain.group)
+        XCTAssertEqual(plain.effectiveGroupName, "默认")
+        var blank = plain
+        blank.group = "   "
+        XCTAssertEqual(blank.effectiveGroupName, "默认")
+        var custom = plain
+        custom.group = " 开发 "
+        XCTAssertEqual(custom.effectiveGroupName, "开发")
+
+        let legacy = """
+        {"id":"p2","title":"旧方案","enabled":true,"kind":"local","content":"","updatedAt":"2026-12-29T00:00:00Z","updatedBy":"mcp"}
+        """
+        let decoded = try JSONDecoder().decode(HostProfile.self, from: Data(legacy.utf8))
+        XCTAssertNil(decoded.group)
+        XCTAssertEqual(decoded.effectiveGroupName, "默认")
+        let withGroup = HostProfile(
+            id: "p3", title: "新方案", enabled: false, kind: "local", content: "", remoteUrl: nil,
+            updatedAt: "2026-12-29T00:00:00Z", updatedBy: "human", group: "开发"
+        )
+        let data = try JSONEncoder().encode(withGroup)
+        XCTAssertEqual(try JSONDecoder().decode(HostProfile.self, from: data).effectiveGroupName, "开发")
+    }
+
+    func testToggleCommentInSelectionOnlyTouchesTargetLines() {
+        let text = "127.0.0.1 a.dev\n::1 b.dev\n10.0.0.2 c.dev\n"
+        let ns = text as NSString
+        let secondLine = ns.range(of: "::1 b.dev")
+        // 光标位于第二行：只切换第二行，首尾行保持原样
+        let single = HostsCodeEditor.toggleComment(in: text, selectedRange: NSRange(location: secondLine.location, length: 0))
+        XCTAssertEqual(single.text, "127.0.0.1 a.dev\n# ::1 b.dev\n10.0.0.2 c.dev\n")
+        let back = HostsCodeEditor.toggleComment(in: single.text, selectedRange: single.selectedRange)
+        XCTAssertEqual(back.text, text)
+        // 选区覆盖第一行（不含换行）：只注释第一行
+        let first = HostsCodeEditor.toggleComment(in: text, selectedRange: NSRange(location: 0, length: secondLine.location - 1))
+        XCTAssertEqual(first.text, "# 127.0.0.1 a.dev\n::1 b.dev\n10.0.0.2 c.dev\n")
+        // 多行选区：仅选区覆盖的前两行切换，第三行不动
+        let multiRange = NSRange(location: 0, length: secondLine.location + secondLine.length)
+        let multi = HostsCodeEditor.toggleComment(in: text, selectedRange: multiRange)
+        XCTAssertEqual(multi.text, "# 127.0.0.1 a.dev\n# ::1 b.dev\n10.0.0.2 c.dev\n")
+        XCTAssertEqual(HostsCodeEditor.toggleComment(in: multi.text, selectedRange: multi.selectedRange).text, text)
+        // 已注释且带缩进：只去掉 # 前缀并保留缩进
+        let indented = "   # 1.2.3.4 x.dev\n127.0.0.1 keep.dev\n"
+        XCTAssertEqual(
+            HostsCodeEditor.toggleComment(in: indented, selectedRange: NSRange(location: 0, length: 0)).text,
+            "   1.2.3.4 x.dev\n127.0.0.1 keep.dev\n"
+        )
+        // 空文本安全
+        XCTAssertEqual(HostsCodeEditor.toggleComment(in: "", selectedRange: NSRange(location: 0, length: 0)).text, "")
+    }
+
     func testHostProfileCodableCamelCase() throws {
         let profile = HostProfile(
             id: "p1", title: "开发环境", enabled: true, kind: "local",
@@ -208,5 +263,103 @@ final class HostsServiceTests: XCTestCase {
         let logText = try String(contentsOf: logDir.appendingPathComponent("events.jsonl"), encoding: .utf8)
         XCTAssertTrue(logText.contains("\"plugin\":\"hosts\""))
         XCTAssertTrue(logText.contains("\"engine\":\"human\""))
+    }
+
+    /// 分组与整组开关 FFI 隔离闭环：全部路径指向临时目录，验证 upsert(group:) / list(groups) / 过滤 / toggleGroup。
+    func testHostsGroupToggleFFIEndToEndInTempDir() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("clipforge-hosts-groups-\(UUID().uuidString)")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let store = root.appendingPathComponent("hosts.json")
+        let target = root.appendingPathComponent("etc-hosts")
+        let backup = root.appendingPathComponent("backups")
+        let logDir = root.appendingPathComponent("logs")
+        try fm.createDirectory(at: backup, withIntermediateDirectories: true)
+        try Data("{\"version\":1,\"profiles\":[]}".utf8).write(to: store)
+        let baseHosts = "127.0.0.1 localhost\n"
+        try Data(baseHosts.utf8).write(to: target)
+        let opts = HostsOptions(
+            storePath: store.path, targetPath: target.path, backupDir: backup.path, logDir: logDir.path, actor: "human"
+        )
+        let marker = "# --- ClipForge Hosts START ---"
+        let stamp = "2026-12-29T00:00:00Z"
+
+        func profile(_ id: String, title: String, group: String, content: String) -> HostProfile {
+            HostProfile(
+                id: id, title: title, enabled: false, kind: "local", content: content, remoteUrl: nil,
+                updatedAt: stamp, updatedBy: "human", group: group
+            )
+        }
+        // upsert(group:)：两个「开发」方案 + 一个「测试」方案，初始全部停用（不写目标 hosts）。
+        let first = try HostsService.upsert(
+            profile("dev1", title: "开发 A", group: "开发", content: "127.0.0.1 dev1.local"), apply: false, options: opts
+        )
+        XCTAssertEqual(first.profile?.group, "开发")
+        _ = try HostsService.upsert(
+            profile("dev2", title: "开发 B", group: "开发", content: "127.0.0.1 dev2.local"), apply: false, options: opts
+        )
+        _ = try HostsService.upsert(
+            profile("test1", title: "测试", group: "测试", content: "127.0.0.1 test.local"), apply: false, options: opts
+        )
+
+        // list：返回分组摘要（数量 / 启用数 / 全开标记）。
+        let all = try HostsService.list(options: opts)
+        let groups = try XCTUnwrap(all.groups)
+        let devSummary = try XCTUnwrap(groups.first { $0.name == "开发" })
+        XCTAssertEqual(devSummary.profileCount, 2)
+        XCTAssertEqual(devSummary.enabledCount, 0)
+        XCTAssertFalse(devSummary.allEnabled)
+        let testSummary = try XCTUnwrap(groups.first { $0.name == "测试" })
+        XCTAssertEqual(testSummary.profileCount, 1)
+        XCTAssertEqual(all.profiles.first { $0.id == "dev1" }?.effectiveGroupName, "开发")
+
+        // list(group:)：只返回指定分组方案，其他分组被过滤。
+        let devOnly = try HostsService.list(group: "开发", options: opts)
+        XCTAssertEqual(Set(devOnly.profiles.map(\.id)), ["dev1", "dev2"])
+        let testOnly = try HostsService.list(group: "测试", options: opts)
+        XCTAssertEqual(testOnly.profiles.map(\.id), ["test1"])
+        let defaultOnly = try HostsService.list(group: "默认", options: opts)
+        XCTAssertTrue(defaultOnly.profiles.isEmpty)
+
+        // toggleGroup(enabled: true, apply: true)：一键启用整组并写入 /etc/hosts 托管区块。
+        let enabledGroup = try HostsService.toggleGroup(name: "开发", enabled: true, apply: true, options: opts)
+        XCTAssertTrue(enabledGroup.ok)
+        XCTAssertEqual(enabledGroup.applied, true)
+        XCTAssertEqual(enabledGroup.group, "开发")
+        XCTAssertEqual(Set(enabledGroup.affectedIds ?? []), ["dev1", "dev2"])
+        let enabledDev = (enabledGroup.profiles ?? []).filter { $0.effectiveGroupName == "开发" }
+        XCTAssertEqual(enabledDev.count, 2)
+        XCTAssertTrue(enabledDev.allSatisfy(\.enabled))
+        XCTAssertEqual(enabledGroup.profiles?.first { $0.id == "test1" }?.enabled, false)
+        XCTAssertEqual(enabledGroup.groups?.first { $0.name == "开发" }?.allEnabled, true)
+        let appliedHosts = try String(contentsOf: target, encoding: .utf8)
+        XCTAssertTrue(appliedHosts.hasPrefix(baseHosts))
+        XCTAssertTrue(appliedHosts.contains(marker))
+        XCTAssertTrue(appliedHosts.contains("dev1.local"))
+        XCTAssertTrue(appliedHosts.contains("dev2.local"))
+        XCTAssertFalse(appliedHosts.contains("test.local"))
+
+        // toggleGroup(enabled: false, apply: true)：整组关闭后移除托管区块，系统行原样保留。
+        let disabledGroup = try HostsService.toggleGroup(name: "开发", enabled: false, apply: true, options: opts)
+        XCTAssertEqual(disabledGroup.applied, true)
+        XCTAssertEqual(disabledGroup.profiles?.first { $0.id == "dev1" }?.enabled, false)
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), baseHosts)
+
+        // enabled 缺省：全关则自动全开（Rust 侧翻转语义），并再次热应用。
+        let toggledGroup = try HostsService.toggleGroup(name: "开发", apply: true, options: opts)
+        XCTAssertEqual(toggledGroup.applied, true)
+        XCTAssertTrue((toggledGroup.profiles ?? []).filter { $0.effectiveGroupName == "开发" }.allSatisfy(\.enabled))
+        XCTAssertTrue(try String(contentsOf: target, encoding: .utf8).contains("dev1.local"))
+
+        // upsoert 显式 group: ""：清空分组回「默认」组。
+        var moved = try XCTUnwrap(all.profiles.first { $0.id == "test1" })
+        moved.group = ""
+        _ = try HostsService.upsert(moved, apply: false, options: opts)
+        let cleared = try HostsService.list(options: opts)
+        XCTAssertNil(cleared.profiles.first { $0.id == "test1" }?.group)
+        XCTAssertEqual(cleared.profiles.first { $0.id == "test1" }?.effectiveGroupName, "默认")
+        XCTAssertNotNil(cleared.groups?.first { $0.name == "默认" })
+        XCTAssertNil(cleared.groups?.first { $0.name == "测试" })
     }
 }

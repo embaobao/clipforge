@@ -24,6 +24,7 @@ pub mod gateway;
 pub mod groups;
 pub mod guard;
 pub mod hosts;
+pub mod hosts_groups;
 pub mod mcp_clip_tools;
 pub mod mcp_hosts_tools;
 pub mod mcp_registry;

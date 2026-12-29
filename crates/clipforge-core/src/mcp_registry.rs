@@ -193,12 +193,16 @@ fn build_tool_specs() -> Vec<McpToolSpec> {
         spec("clipforge.hosts.apply", "合并启用方案写入目标 hosts（支持 previewOnly）", hosts(json!({"previewOnly":{"type":"boolean"}}), &[])),
         spec("clipforge.hosts.backups", "按时间倒序列出 hosts 回滚快照", hosts(json!({}), &[])),
         spec("clipforge.hosts.delete", "删除指定 Hosts 方案", hosts(json!({"id":{"type":"string"}}), &["id"])),
-        spec("clipforge.hosts.list", "列出 Hosts 方案、托管区块预览与授权状态", hosts(json!({}), &[])),
+        spec("clipforge.hosts.list", "列出 Hosts 方案、分组汇总、托管区块预览与授权状态（支持 group 过滤）",
+            hosts(json!({"group":{"type":"string","description":"可选：按有效分组名过滤"}}), &[])),
         spec("clipforge.hosts.rollback", "从快照恢复 hosts（缺省取最新，回滚前自动安全备份）", hosts(json!({"id":{"type":"string"}}), &[])),
-        spec("clipforge.hosts.toggle", "启停 Hosts 方案并可选立即热应用", hosts(json!({"id":{"type":"string"},"enabled":{"type":"boolean"},"apply":{"type":"boolean"}}), &["id"])),
-        spec("clipforge.hosts.upsert", "新增/编辑本地或远程 Hosts 方案并可选立即热应用", hosts(json!({
+        spec("clipforge.hosts.toggle", "启停 Hosts 方案（按 id 单方案或按 group 一键开关整组）并可选立即热应用",
+            hosts(json!({"id":{"type":"string","description":"单方案模式：方案 id"},
+                "group":{"type":"string","description":"整组模式（不传 id 时）：有效分组名"},
+                "enabled":{"type":"boolean"},"apply":{"type":"boolean"}}), &[])),
+        spec("clipforge.hosts.upsert", "新增/编辑本地或远程 Hosts 方案（支持 profile.group 分组）并可选立即热应用", hosts(json!({
             "id":{"type":"string"},"title":{"type":"string"},"content":{"type":"string"},"kind":{"type":"string"},
-            "remoteUrl":{"type":"string"},"enabled":{"type":"boolean"},"apply":{"type":"boolean"},"profile":{"type":"object"}
+            "remoteUrl":{"type":"string"},"group":{"type":"string"},"enabled":{"type":"boolean"},"apply":{"type":"boolean"},"profile":{"type":"object"}
         }), &[])),
     ]
 }

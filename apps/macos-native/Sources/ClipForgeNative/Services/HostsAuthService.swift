@@ -13,6 +13,14 @@ struct HostProfile: Codable, Equatable, Sendable {
     var remoteUrl: String?
     var updatedAt: String
     var updatedBy: String
+    /// 所属分组名（可选：旧 hosts.json 缺失时解码为 nil，展示为「默认」组）。
+    var group: String? = nil
+
+    /// 展示与筛选使用的有效分组名：trim 后为空统一归入「默认」。
+    var effectiveGroupName: String {
+        let trimmed = group?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "默认" : trimmed
+    }
 }
 
 /// Hosts 运行时状态：目标文件属主/可写性、托管区块、方案与备份统计。
@@ -45,6 +53,8 @@ struct HostsListResponse: Codable, Equatable, Sendable {
     var managedBlock: String
     var status: HostsStatus
     var warnings: [String]
+    /// Rust 侧按方案汇总的分组摘要（旧结构缺失时为 nil，UI 可本地兜底汇总）。
+    var groups: [HostsGroupSummary]?
 }
 
 /// `apply` / `preview` 响应：本次合并的变更行数与备份标识。
