@@ -2,6 +2,7 @@
 name = "clipforge-core"
 version = "0.1.0"
 edition = "2021"
+autobins = false
 description = "ClipForge Native v2 纯 Rust 核心库（零 Tauri 依赖，C/JSON ABI）"
 license = "MIT"
 
@@ -12,6 +13,10 @@ crate-type = ["rlib", "staticlib"]
 [[bin]]
 name = "clipforge-mcp"
 path = "src/bin/clipforge_mcp.rs"
+
+[[bin]]
+name = "clipforge"
+path = "src/bin/clipforge.rs"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

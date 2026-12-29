@@ -1,0 +1,31 @@
+{
+  "name": "@clipforge/cli",
+  "version": "0.1.0",
+  "description": "ClipForge 标准轻量命令行包装器：零依赖启动器，代理到本机原生 clipforge 可执行文件（Hosts 管理、项目级同步、MCP 工具直调）并随包附带 Agent Skill。",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "bin": {
+    "clipforge": "./bin/clipforge.js",
+    "clipforge-hosts": "./bin/clipforge.js"
+  },
+  "files": [
+    "bin",
+    "skills",
+    "README.md"
+  ],
+  "scripts": {
+    "check": "node --check bin/clipforge.js",
+    "pack:tgz": "npm pack --pack-destination dist"
+  },
+  "keywords": [
+    "clipforge",
+    "cli",
+    "hosts",
+    "mcp",
+    "agent-skill"
+  ],
+  "dependencies": {}
+}

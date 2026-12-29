@@ -33,6 +33,7 @@
 | [panel-perf-and-topbar-cleanup](../openspec/changes/panel-perf-and-topbar-cleanup/tasks.md) | ✓ Complete | 隐藏顶栏右上角 4 颗扩展圆钮（砍掉 3 个实时 `NSVisualEffectView` + 3 层离屏 `.blur`）；去 `setFrame` 位移动画（show `0.05s` 纯 alpha / hide `0ms` 即时）；按需 `invalidateShadow()`；收紧 `DesignTokens`（`ease 0.12s` / `spring 0.14s`）；`ClipboardWatcher` `0.12s → 0.30s` + `tolerance`；列表热路径 O(1) 预筛与去 hover 动画事务；`swift test` **`206/206`** |
 | [hosts-plugin-and-mcp](../openspec/changes/hosts-plugin-and-mcp/tasks.md) | ✓ Complete | SwitchHosts 式 Hosts 管理插件与 Agent MCP 人机共管：托管区块安全隔离、写入前校验与自动备份回滚（50 份）、macOS 一次授权免密热切换 + 一键撤销 + `dscacheutil -flushcache`；`plugin_hub` 6 域、C ABI **48 符号**、MCP **38 工具**（E2E **86/86**）、`swift test` **`215/215`**；新增一键门禁 `verify-all-native.sh` |
 | [hosts-standalone-ux](../openspec/changes/hosts-standalone-ux/tasks.md) | ✓ Complete | 升级独立 SwitchHosts 级工作台：人机同源分组（`group` + `toggleGroup` + `groups` 摘要，保持 48 符号 / 38 工具）、独立 `860×560` 窗口、原生 120Hz `NSTextView` 编辑器（语法着色 + 选区 `⌘/` + `⌘F` + `⌘S`）、300ms 防抖改完即生效、窗口可见时同步 Agent MCP 变更、菜单栏「Hosts 管理… / 快捷切换」直达；`swift test` **`218/218`** |
+| [clipforge-cli-and-skills](../openspec/changes/clipforge-cli-and-skills/tasks.md) | ✓ Complete | 纯 Rust 轻量 CLI（`~/.local/bin/clipforge`，3.4M，零新依赖，`--json` + `hosts sync/init-project` + `tool <mcpName>` 直调 38 工具）+ 零依赖项目包 `@clipforge/cli`（5.2K `.tgz`）+ 同源 `SKILL.md` + `scripts/install-cli.sh` 一键安装更新；`cli_e2e` **`4/4`**、MCP E2E **`86/86`** |
 
 **2026-12-27 性能收口**（`75b2e34`）：`ClipFeedState` 无限滚动 + 锚定，修复 5 处列表卡顿瓶颈。常驻 Physical footprint 实测：刚启动 ~**54 MB** 为设计目标；长驻（11 小时、多面板历史）实测 89 MB（峰值 96 MB）。
 
