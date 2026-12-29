@@ -19,11 +19,11 @@ enum DesignTokens {
     static let rowHeight: CGFloat = 54
     static let footHeight: CGFloat = 34
 
-    // 动效：统一 ease 曲线（无过冲）与弹簧；调用方必须尊重 accessibilityReduceMotion
-    static let ease = Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.24)
-    static let easeFast = Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.14)
-    static let easeSnappy = Animation.timingCurve(0.25, 1.0, 0.5, 1.0, duration: 0.18)
-    static let spring = Animation.spring(duration: 0.28, bounce: 0)
+    // 动效：工具级瞬时曲线（无过冲、零拖沓）；调用方必须尊重 accessibilityReduceMotion
+    static let ease = Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.12)
+    static let easeFast = Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.07)
+    static let easeSnappy = Animation.timingCurve(0.25, 1.0, 0.5, 1.0, duration: 0.09)
+    static let spring = Animation.spring(duration: 0.14, bounce: 0)
 }
 
 /// 主面板唤起位置：跟随鼠标（默认）/ 屏幕居中 / 记忆位置。

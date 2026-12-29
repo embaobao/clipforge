@@ -124,7 +124,7 @@ private struct SpotlightSlotTag: View {
         .accessibilityLabel("\(label)，快捷键 \(slot.shortcut)" + (isRunning ? "，生成中，再点取消" : ""))
         .onChange(of: isRunning) { _, running in glowing = running }
         .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0), value: isRunning)
-        .animation(reduceMotion ? nil : DesignTokens.easeSnappy, value: hovering)
+        // hover 提亮直切（零 SwiftUI 动画事务）：鼠标扫过 4 枚 Tag 不会同时启动 4 个 CoreAnimation 事务。
     }
 
     private var textColor: Color {
@@ -159,7 +159,16 @@ private struct MoreTemplatesMenu: View {
 
     @State private var sections: [PromptMenuSection] = []
     @State private var hovering = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 上次重算分组的时间（`ProcessInfo.systemUptime`）：hover 节流用，避免鼠标掠过即重跑筛选排序。
+    @State private var sectionsComputedAt: TimeInterval = -.infinity
+
+    /// 刷新菜单分组：1.0s 内重复触发（鼠标掠过 / 反复进出）直接复用缓存，不重跑模板筛选排序。
+    private func refreshSections() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - sectionsComputedAt >= 1.0 else { return }
+        sectionsComputedAt = now
+        sections = loadSections()
+    }
 
     var body: some View {
         Menu {
@@ -187,10 +196,10 @@ private struct MoreTemplatesMenu: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .onAppear { sections = loadSections() }
-        // 鼠标靠近即刷新分组：菜单内容不随面板每次重绘重算。
-        .onHover { hovering = $0; if $0 { sections = loadSections() } }
-        .animation(reduceMotion ? nil : DesignTokens.easeSnappy, value: hovering)
+        .onAppear(perform: refreshSections)
+        // 鼠标靠近即刷新分组（1.0s 节流）：菜单内容不随面板每次重绘重算，选中条目变化后最多 1.0s 内跟上一份最新分组。
+        .onHover { hovering = $0; if $0 { refreshSections() } }
+        // hover 提亮直切（零动画事务）。
         .help("更多快捷提示词 · 也可在搜索框键入 /")
         .accessibilityLabel("更多快捷提示词")
     }

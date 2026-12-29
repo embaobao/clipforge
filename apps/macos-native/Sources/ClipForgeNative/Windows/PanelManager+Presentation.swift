@@ -61,74 +61,48 @@ extension PanelManager {
         }
     }
 
-    /// 超顺滑可打断入场：alpha 0→1 + 起始 y-8 → 目标 y，0.15s 贝塞尔（与动作条 y-6 → y 同向同步入场）；reduceMotion 直接直出。
+    /// 极速可打断入场：直接落最终 frame（零 `setFrame` 位移动画，避免毛玻璃每帧重合成）；
+    /// 首次从隐藏变为可见时仅做 0.05s 纯 GPU `alpha` 切入，已可见或 reduceMotion 直接直出。
     func presentMainPanel(_ main: FloatingPanel, target: NSRect) {
         mainHideGeneration += 1
-        if reduceMotionEnabled {
+        let wasVisible = main.isVisible
+        if main.frame != target {
+            main.setFrame(target, display: wasVisible)
+        }
+        if reduceMotionEnabled || wasVisible {
             main.alphaValue = 1
-            main.setFrame(target, display: true)
             main.makeKeyAndOrderFront(nil)
             return
         }
-        if main.isVisible {
-            main.makeKeyAndOrderFront(nil)
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.15
-                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-                main.animator().setFrame(target, display: true)
-                main.animator().alphaValue = 1
-            }
-            return
-        }
-        var start = target
-        start.origin.y -= 8
         main.alphaValue = 0
-        main.setFrame(start, display: false)
         main.makeKeyAndOrderFront(nil)
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.15
+            context.duration = 0.05
             context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-            main.animator().setFrame(target, display: true)
             main.animator().alphaValue = 1
         }
     }
 
-    /// 主面板收起：0.12s 轻淡出后 orderOut；新唤起通过代际号打断收起，避免闪烁。
+    /// 主面板 0ms 即时收起：直接 orderOut 并复位 alpha，无拖影、零等待。
     func hideMainPanel(animated: Bool) {
-        guard let main = mainPanel, main.isVisible else { return }
-        model.dismissPromptPalette()
+        _ = animated
         mainHideGeneration += 1
-        let generation = mainHideGeneration
-        guard animated && !reduceMotionEnabled else {
-            main.orderOut(nil)
-            main.alphaValue = 1
-            return
-        }
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.12
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-            main.animator().alphaValue = 0
-        }, completionHandler: { [weak self, weak main] in
-            guard let self, let main, self.mainHideGeneration == generation else { return }
-            main.orderOut(nil)
-            main.alphaValue = 1
-        })
+        model.dismissPromptPalette()
+        guard let main = mainPanel else { return }
+        if main.isVisible { main.orderOut(nil) }
+        main.alphaValue = 1
     }
 
-    /// Companion 展开：首次从主面板边缘滑出 10pt + alpha 0→1（0.20s）；已显示则平滑形变重排。
+    /// Companion 极速展开：直接落最终 `anchor.frame`（无 `setFrame` 动画），首次出现仅做 0.09s 纯 GPU `alpha` 淡入。
     func presentCompanion(_ companion: FloatingPanel, anchor: CompanionAnchor, animated: Bool) {
         companionHideGeneration += 1
         let shouldAnimate = animated && !reduceMotionEnabled
-        if !companion.isVisible {
-            if shouldAnimate {
-                var start = anchor.frame
-                start.origin.x += anchor.flipped ? 10 : -10
-                companion.alphaValue = 0
-                companion.setFrame(start, display: false)
-            } else {
-                companion.alphaValue = 1
-                companion.setFrame(anchor.frame, display: true)
-            }
+        let wasVisible = companion.isVisible
+        if companion.frame != anchor.frame {
+            companion.setFrame(anchor.frame, display: wasVisible)
+        }
+        if !wasVisible {
+            companion.alphaValue = shouldAnimate ? 0 : 1
             if mainPanel?.isVisible == true {
                 companion.orderFront(nil)
             } else {
@@ -136,53 +110,22 @@ extension PanelManager {
             }
             if shouldAnimate {
                 NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.20
+                    context.duration = 0.09
                     context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-                    companion.animator().setFrame(anchor.frame, display: true)
                     companion.animator().alphaValue = 1
                 }
             }
             return
         }
         companion.alphaValue = 1
-        guard companion.frame != anchor.frame else { return }
-        if shouldAnimate {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.20
-                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-                companion.animator().setFrame(anchor.frame, display: true)
-            }
-        } else {
-            companion.setFrame(anchor.frame, display: true)
-        }
     }
 
-    /// Companion 收起：干净淡出后 orderOut；中途重新展开时代际号自动取消收起。
+    /// Companion 0ms 即时收起：直接 orderOut 并复位 alpha，按需预置 frame。
     func dismissCompanion(_ companion: FloatingPanel, anchor: CompanionAnchor, animated: Bool) {
-        // 已在淡出中：保持当前动画，避免重复启动造成闪烁。
-        if companion.isVisible, companion.alphaValue > 0.01, companion.alphaValue < 0.99, animated { return }
+        _ = animated
         companionHideGeneration += 1
-        let generation = companionHideGeneration
-        guard companion.isVisible else {
-            companion.alphaValue = 1
-            if companion.frame != anchor.frame { companion.setFrame(anchor.frame, display: false) }
-            return
-        }
-        guard animated && !reduceMotionEnabled else {
-            companion.orderOut(nil)
-            companion.alphaValue = 1
-            if companion.frame != anchor.frame { companion.setFrame(anchor.frame, display: false) }
-            return
-        }
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.14
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-            companion.animator().alphaValue = 0
-        }, completionHandler: { [weak self, weak companion] in
-            guard let self, let companion, self.companionHideGeneration == generation else { return }
-            companion.orderOut(nil)
-            companion.alphaValue = 1
-            if companion.frame != anchor.frame { companion.setFrame(anchor.frame, display: false) }
-        })
+        if companion.isVisible { companion.orderOut(nil) }
+        companion.alphaValue = 1
+        if companion.frame != anchor.frame { companion.setFrame(anchor.frame, display: false) }
     }
 }

@@ -63,22 +63,28 @@ struct FloatingActionBarView: View {
     }
 
     var body: some View {
-        HStack(spacing: showsExtensions ? FloatingBarStyle.spacing : 0) {
-            searchCapsule
-            if showsExtensions {
-                HStack(spacing: FloatingBarStyle.spacing) {
-                    ForEach(extensions) { slot in
-                        ExtensionCircleButton(slot: slot) { onOpenExtension(slot) }
+        Group {
+            if extensions.isEmpty {
+                searchCapsule
+            } else {
+                HStack(spacing: showsExtensions ? FloatingBarStyle.spacing : 0) {
+                    searchCapsule
+                    if showsExtensions {
+                        HStack(spacing: FloatingBarStyle.spacing) {
+                            ForEach(extensions) { slot in
+                                ExtensionCircleButton(slot: slot) { onOpenExtension(slot) }
+                            }
+                        }
+                        .transition(
+                            reduceMotion
+                                ? .opacity
+                                : .opacity.combined(with: .scale(scale: 0.82, anchor: .trailing))
+                        )
                     }
                 }
-                .transition(
-                    reduceMotion
-                        ? .opacity
-                        : .opacity.combined(with: .scale(scale: 0.82, anchor: .trailing))
-                )
+                .animation(reduceMotion ? nil : DesignTokens.spring, value: showsExtensions)
             }
         }
-        .animation(reduceMotion ? nil : DesignTokens.spring, value: showsExtensions)
         .padding(FloatingBarStyle.outset)
         .onReceive(NotificationCenter.default.publisher(for: .cfFocusSearchRequest)) { _ in
             // 宿主请求聚焦（唤起 / ⌘F / 点击列表行）：沿用主面板搜索框的「先失焦再聚焦」两拍，保证键入即筛选。
@@ -116,13 +122,8 @@ struct FloatingActionBarView: View {
             }
         }
         .clipShape(Capsule(style: .continuous))
-        // 轻盈投影画在裁切之外、玻璃之后：窗口不带系统阴影，由胶囊自己投射（深色模式自适应）。
-        .background {
-            Capsule(style: .continuous)
-                .fill(CFColor.shadowFloating)
-                .blur(radius: 8)
-                .offset(y: 3)
-        }
+        // 使用轻量原生投影替代离屏 `.blur(radius: 8)` 高斯模糊，消除每帧 CoreImage 栅格化开销。
+        .shadow(color: CFColor.shadowFloating, radius: 6, x: 0, y: 2)
         .overlay {
             Capsule(style: .continuous)
                 .strokeBorder(
@@ -163,12 +164,7 @@ private struct ExtensionCircleButton: View {
                     }
                 }
                 .clipShape(Circle())
-                .background {
-                    Circle()
-                        .fill(CFColor.shadowFloating)
-                        .blur(radius: 8)
-                        .offset(y: 3)
-                }
+                .shadow(color: CFColor.shadowFloating, radius: 6, x: 0, y: 2)
                 .overlay {
                     Circle().strokeBorder(
                         LinearGradient(colors: [CFColor.topHighlight, Color.clear], startPoint: .top, endPoint: .bottom),

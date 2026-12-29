@@ -74,6 +74,11 @@ private func isTypeableSearchKey(_ text: String) -> Bool {
     text.count == 1 && text.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value != 0x7F && $0.value < 0xF700 }
 }
 
+/// 悬浮动作条显隐特性开关：按用户需求先隐藏顶栏右上角 4 颗扩展圆钮，保留完整定义与跳转逻辑以便随时恢复。
+enum FloatingBarFlags {
+    static let showsTopBarExtensions = false
+}
+
 /// 悬浮胶囊宿主：把 `AppModel` 的搜索词与动态顶层应用扩展入口接到 `FloatingActionBarView`。
 private struct ActionBarRootView: View {
     @EnvironmentObject private var model: AppModel
@@ -82,7 +87,7 @@ private struct ActionBarRootView: View {
     var body: some View {
         FloatingActionBarView(
             query: $model.query,
-            extensions: FloatingExtensionSlot.defaults,
+            extensions: FloatingBarFlags.showsTopBarExtensions ? FloatingExtensionSlot.defaults : [],
             onSubmit: onSubmit,
             onOpenExtension: openExtension
         )

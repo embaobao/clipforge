@@ -32,14 +32,17 @@ struct MainPanelView: View {
                 UndoToastBanner()
                     .padding(.horizontal, 16)
                     .padding(.bottom, DesignTokens.footHeight + 10)
+                    // 动画只挂在吐司这一棵小子树上：路由切换淡入淡出，不把整块 MainPanelView（含列表）拖进隐式动画重排。
+                    .animation(reduceMotion ? nil : DesignTokens.ease, value: model.toastOnCompanion)
             }
         }
-        .animation(reduceMotion ? nil : DesignTokens.ease, value: model.toastOnCompanion)
         .overlay {
             if model.showGroupPicker && !model.overlayHostOnCompanion {
                 GroupPickerOverlay()
                     .transition(.opacity.combined(with: .scale(scale: 0.97)))
                     .zIndex(30)
+                    // 覆盖层显隐动画就地挂载，不再扩散到整棵主面板。
+                    .animation(reduceMotion ? nil : DesignTokens.ease, value: model.showGroupPicker)
             }
         }
         .overlay {
@@ -47,10 +50,9 @@ struct MainPanelView: View {
                 ShortcutHelpOverlay()
                     .transition(.opacity.combined(with: .scale(scale: 0.97)))
                     .zIndex(31)
+                    .animation(reduceMotion ? nil : DesignTokens.ease, value: model.showShortcutHelp)
             }
         }
-        .animation(reduceMotion ? nil : DesignTokens.ease, value: model.showShortcutHelp)
-        .animation(reduceMotion ? nil : DesignTokens.ease, value: model.showGroupPicker)
         // 快捷提示词：胶囊 `/` 前缀的紧凑列表 + 「更多 ▾」菜单的填值 popover；可见性由覆盖层自己按 `/` 前缀 / 待填值判定，不占布局。
         .overlay { PromptPaletteOverlay(filling: $templateToFill).zIndex(32) }
         .onDisappear { wheelPageTask?.cancel() }
@@ -170,9 +172,10 @@ struct MainPanelView: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 4)
                     .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+                    // 显隐走 easeFast（无过度滞后）；动画就挂在感知条本身，不扩散到兄弟视图。
+                    .animation(reduceMotion ? nil : DesignTokens.easeFast, value: model.selectedClipID)
             }
         }
-        .animation(reduceMotion ? nil : DesignTokens.ease, value: model.selectedClipID)
     }
 
     // MARK: - 列表
@@ -326,12 +329,17 @@ struct MainPanelView: View {
     // MARK: - 极简底栏
 
     /// 当前选中条目的可打开对象（与 ⌘O 同一判定：链接 / 附件 / 正文本地路径），有则底栏亮显「⌘O 打开」。
-    private var openSubject: OpenSubject? {
-        model.currentClip.flatMap { OpenTargets.subject(for: $0) }
+    /// 仅在底栏求值一次：`OpenTargets.subject` 含首行拆解与 http 正则，不进 `body` 顶层，避免列表滚动 / 行选择 / 打字筛选时随整棵视图重算。
+    private var footerOpenSubject: OpenSubject? {
+        guard let clip = model.currentClip else { return nil }
+        // O(1) 快速特征预筛：既无附件 / 元数据链接，正文又不含 http、`/`、`~` 的纯文本行直接跳过路径与正则解析。
+        guard clip.filePaths.isEmpty == false || clip.imageFile != nil || clip.url != nil
+            || clip.content.contains("http") || clip.content.contains("/") || clip.content.contains("~") else { return nil }
+        return OpenTargets.subject(for: clip)
     }
 
     private var footer: some View {
-        let subject = openSubject
+        let subject = footerOpenSubject
         return HStack(spacing: 0) {
             if model.nativeClipsMode {
                 // 无限窗口：未全部加载时显示「已加载 N / 总数」，否则只显示总数；追加中轻显「加载中…」。

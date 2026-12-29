@@ -15,11 +15,12 @@ struct ClipboardCapture: Equatable, Sendable {
     var rtf: String? = nil
 }
 
-/// 系统剪贴板轻轮询监听：每 0.12s 比较 `changeCount`，支持隐私拦截、指纹防自采、
+/// 系统剪贴板轻轮询监听：每 0.30s（容忍 ±0.10s 合并唤醒）比较 `changeCount`，支持隐私拦截、指纹防自采、
 /// 按应用规则不采集、唤醒重同步与图片 / 文件 / 富文本采集。
 final class ClipboardWatcher {
-    /// 默认轮询间隔（0.12s，仅轻量比较 `changeCount`，几乎零 CPU 开销）。
-    static let defaultPollInterval: TimeInterval = 0.12
+    /// 默认轮询间隔：0.30s 仅比较 `changeCount`。主面板唤起前 `PanelManager.showMain()` 已同步调用 `pollNow()`，
+    /// 唤起时剪贴板新鲜度仍为 0ms；后台 0.30s 的采集延迟对用户不可感知，却把空闲定时唤醒从 8.3 次/秒降到 3.3 次/秒。
+    static let defaultPollInterval: TimeInterval = 0.30
 
     var onChange: ((ClipboardCapture) -> Void)?
     /// 设置提供者：默认读取 UserDefaults，AppModel 注入 appConfig 合并后的快照。
@@ -58,6 +59,9 @@ final class ClipboardWatcher {
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             self?.poll()
         }
+        // 允许系统把本定时器与其它唤醒合并到同一时间窗（最多少触发 1/3 间隔），空闲 CPU 与耗电显著下降；
+        // 轮询本身只比较 `changeCount`，晚 0.10s 发现变更对用户不可感知（唤起路径另有同步 `pollNow()` 兜底）。
+        timer.tolerance = interval / 3
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
         if wakeObserver == nil {

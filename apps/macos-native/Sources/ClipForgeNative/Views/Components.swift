@@ -157,6 +157,7 @@ struct CFButton: View {
     let action: () -> Void
 
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(_ title: String, kind: CFButtonKind = .standard, height: CGFloat = 29, action: @escaping () -> Void) {
         self.title = title
@@ -179,7 +180,8 @@ struct CFButton: View {
         }
         .buttonStyle(PressScaleStyle(scale: 0.96))
         .onHover { hovering = $0 }
-        .animation(DesignTokens.easeFast, value: hovering)
+        // hover 提亮 / 按压过渡尊重「减弱动态效果」：reduceMotion 直切，不隐式启动动画事务。
+        .animation(reduceMotion ? nil : DesignTokens.easeFast, value: hovering)
     }
 
     private var foreground: Color {

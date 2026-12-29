@@ -30,6 +30,7 @@
 | [tag-group-funnel-rules](../openspec/changes/tag-group-funnel-rules/tasks.md) | ✓ Complete | `75b2e34` 核心引擎（37 条通用规则）；`39813fa` 持久化闭环、0ms 采集自动多标签、设置页 4 分段与 AI 协议自然语言规范/JSON 预览（`SettingsFunnelRulesSection.swift` 450 行） |
 | [ux-polish-action-tags-and-menus](../openspec/changes/ux-polish-action-tags-and-menus/tasks.md) | ✓ Complete | `93ea5dc` 动态扩展圆钮、可读 Tag 条、原生 `Menu`「更多 ▾」、Apple HIG 速查卡片、干净 AI 输出卡、`Space → Tab` 下钻、行内快捷按钮、本机 `sub-glm-5.3-flash` 实测 |
 | [github-auto-update](../openspec/changes/github-auto-update/tasks.md) | ✓ Complete | 阶段 1 低成本 GitHub Releases 自动更新闭环：静态 `update-manifest.json` 优先 + API 兜底、CryptoKit SHA-256 fail-closed、`ditto` 解压、Bundle ID/版本/`codesign` 校验、废纸篓备份原子替换与回滚重启、`package-update-zip.sh` + `verify-auto-update-local.py`（6/6 PASS）+ `release-native.yml`；`swift test` **`201/201`** |
+| [panel-perf-and-topbar-cleanup](../openspec/changes/panel-perf-and-topbar-cleanup/tasks.md) | ✓ Complete | 隐藏顶栏右上角 4 颗扩展圆钮（砍掉 3 个实时 `NSVisualEffectView` + 3 层离屏 `.blur`）；去 `setFrame` 位移动画（show `0.05s` 纯 alpha / hide `0ms` 即时）；按需 `invalidateShadow()`；收紧 `DesignTokens`（`ease 0.12s` / `spring 0.14s`）；`ClipboardWatcher` `0.12s → 0.30s` + `tolerance`；列表热路径 O(1) 预筛与去 hover 动画事务；`swift test` **`206/206`** |
 
 **2026-12-27 性能收口**（`75b2e34`）：`ClipFeedState` 无限滚动 + 锚定，修复 5 处列表卡顿瓶颈。常驻 Physical footprint 实测：刚启动 ~**54 MB** 为设计目标；长驻（11 小时、多面板历史）实测 89 MB（峰值 96 MB）。
 

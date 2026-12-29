@@ -99,7 +99,7 @@ final class SmartActionsAndDraftTests: XCTestCase {
     // MARK: - 剪贴板即时轮询
 
     func testClipboardWatcherPollNowCapturesImmediately() {
-        XCTAssertEqual(ClipboardWatcher.defaultPollInterval, 0.12, accuracy: 0.0001)
+        XCTAssertEqual(ClipboardWatcher.defaultPollInterval, 0.30, accuracy: 0.0001)
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("cf.poll.tests.\(UUID().uuidString)"))
         var captured: [String] = []
         let watcher = ClipboardWatcher(pasteboard: pasteboard, interval: 3600)

@@ -57,8 +57,8 @@ final class FloatingActionBarController {
     }
 
     /// 同步到主面板旁：按 `computeSpotlightBarFrame` 贴边定位（顶部放不下自动翻到下方），可见内容与主面板 1:1 左右齐平。
-    /// `anchorFrame` 是主面板的最终 frame——主面板入场动画中必须显式传入，绝不读动画起始帧（瞬态 `frame` 会让动作条压在面板顶边）。
-    /// 首次出现为 0.18s ease 淡入 + 同向轻滑 6pt（与主面板 y-8 → y 同步入场），已显示则平滑跟随；`animated == false` 或 reduceMotion 直出。
+    /// 彻底移除 `setFrame` 窗口位移动画（避免半透明毛玻璃每帧重合成）：直接落最终 frame，
+    /// 首次出现仅做 0.05s 纯 GPU `alpha` 瞬态切入；已可见则零动画跟随。
     func sync(with mainPanel: NSWindow, anchorFrame: NSRect? = nil, visible: Bool, animated: Bool) {
         guard visible else { hide(); return }
         if anchorFrame == nil, isEntering { return }
@@ -72,54 +72,41 @@ final class FloatingActionBarController {
         // 贴边计算会把动作条 clamp 在屏幕 8pt 内；主面板被拖到屏幕边缘时为保持 1:1 齐平，以主面板为准。
         if placement.frame.width == anchor.width { placement.frame.origin.x = anchor.minX }
         generation += 1
-        // 窗口比可见内容四周外扩 outset，可见内容仍与主面板保持 gap 间距。
         let target = placement.frame.insetBy(dx: -FloatingBarStyle.outset, dy: -FloatingBarStyle.outset)
-        if panel.isVisible && panel.frame == target && panel.alphaValue == 1 { return }
-        guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+        let wasVisible = panel.isVisible
+        if panel.frame != target {
+            panel.setFrame(target, display: wasVisible)
+        }
+        if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || wasVisible {
             isEntering = false
             panel.alphaValue = 1
-            panel.setFrame(target, display: true)
-            panel.orderFront(nil)
+            if !wasVisible { panel.orderFront(nil) }
             return
         }
-        if !panel.isVisible {
-            var start = target
-            start.origin.y -= 6
-            panel.alphaValue = 0
-            panel.setFrame(start, display: false)
-        }
+        let current = generation
+        panel.alphaValue = 0
         panel.orderFront(nil)
         isEntering = true
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.18
+            context.duration = 0.05
             context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-            panel.animator().setFrame(target, display: true)
             panel.animator().alphaValue = 1
         }, completionHandler: { [weak self] in
-            self?.isEntering = false
+            guard let self, self.generation == current else { return }
+            self.isEntering = false
         })
     }
 
-    /// 收起动作条：0.14s 淡出后 orderOut（reduceMotion 直接直出）；期间再次 `sync` 会打断收起。
+    /// 0ms 即时收起动作条：直接 orderOut 并复位 alpha，无拖影、无幻影 blur 竞态。
     func hide() {
-        guard panel.isVisible else { return }
         generation += 1
         isEntering = false
-        let current = generation
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            panel.orderOut(nil)
+        guard panel.isVisible else {
             panel.alphaValue = 1
             return
         }
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.14
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-            panel.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            guard let self, self.generation == current else { return }
-            self.panel.orderOut(nil)
-            self.panel.alphaValue = 1
-        })
+        panel.orderOut(nil)
+        panel.alphaValue = 1
     }
 
     /// 透明内容图层：清背景、无边框、不裁切（投影由 SwiftUI 在胶囊上自行绘制，窗口无系统阴影）。

@@ -39,7 +39,6 @@ struct ClipRowView: View {
     @State private var isHovered = false
     /// 单击 / 双击节律状态（按行独立）。
     @State private var taps = RowTapTracker()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 与内置筛选重复的标签名：元数据行只展示真正额外的自定义标签。
     private static let builtinTagAliases: Set<String> = [
@@ -104,7 +103,9 @@ struct ClipRowView: View {
             Button("粘贴为纯文本") { onPastePlainText?() }
             Divider()
             Button("存为快捷提示词") { onSaveAsPrompt?() }
-            if OpenTargets.subject(for: clip) != nil {
+            // O(1) 快速特征预筛：`OpenTargets.subject` 的三条分支（附件路径 / 正文首行 `~`·`/` 路径 / http 链接）全部依赖下列特征之一，
+            // 纯文本行直接走 Agent 子段；SwiftUI 构建每行视图时都会求值本闭包，省掉逐行的首行拆解与 http 正则。
+            if mayHaveOpenSubject, OpenTargets.subject(for: clip) != nil {
                 Divider()
                 OpenWithMenuItems(clip: clip)
             } else {
@@ -117,8 +118,14 @@ struct ClipRowView: View {
         .onDrag {
             NSItemProvider(object: "clip:\(clip.id)" as NSString)
         }
-        .animation(reduceMotion ? nil : DesignTokens.easeFast, value: isHovered)
-        // 选中 / 多选高亮直切不挂动画：键盘连按 ↑/↓ 时每按一次只改两行背景，零并发动效事务、零滞后（如 Alfred/Spotlight）。
+        // hover 高亮 / 选中 / 多选全部直切不挂动画（如 Alfred / Raycast / Spotlight 零延迟）：键盘连按 ↑/↓ 每按一次只改两行背景，
+        // 鼠标快速扫过 10 行也不会同时启动 10 个 CoreAnimation 事务。
+    }
+
+    /// 是否可能存在可打开对象（与 `OpenTargets.subject` 的判定特征严格同源的超集）：供右键菜单 O(1) 预筛。
+    private var mayHaveOpenSubject: Bool {
+        !clip.filePaths.isEmpty || clip.imageFile != nil || clip.url != nil
+            || clip.content.contains("http") || clip.content.contains("/") || clip.content.contains("~")
     }
 
     /// 行背景优先级：多选浅蓝 > 当前行 > hover > 无（空闲行返回 nil，不建图层）。

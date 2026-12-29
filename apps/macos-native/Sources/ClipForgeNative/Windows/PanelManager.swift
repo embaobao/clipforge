@@ -240,20 +240,17 @@ final class PanelManager: NSObject, NSWindowDelegate {
         recordPreviousAppIfNeeded()
         // 唤起前立即同步检查系统剪贴板，避免最长一个轮询周期的新内容延迟。
         model.clipboardWatcher?.pollNow()
-        notesWindow?.orderOut(nil)
-        settingsWindow?.orderOut(nil)
+        if notesWindow?.isVisible == true { notesWindow?.orderOut(nil) }
+        if settingsWindow?.isVisible == true { settingsWindow?.orderOut(nil) }
         NSApp.activate(ignoringOtherApps: true)
-        // 每次唤起默认只开主列表；仅悬浮参考时保留详情。
         model.collapseCompanionForNextShow()
-        // 每次打开主面板都重置到第 1 页第 1 条并清空多选，悬浮参考窗不受影响。
         model.resetForMainShow()
+        let mainWasVisible = main.isVisible
+        let mainSizeChanged = main.frame.size != DesignTokens.mainSize
         let target = targetMainFrame()
-        if main.frame.size != DesignTokens.mainSize {
-            main.setFrame(target, display: false)
-        }
         presentMainPanel(main, target: target)
         syncActionBarAfterEntrance(anchorFrame: target)
-        main.invalidateShadow()
+        if !mainWasVisible || mainSizeChanged { main.invalidateShadow() }
         let previousVisible = companion.isVisible
         relayoutCompanion(animated: true)
         main.makeKey()
@@ -302,10 +299,10 @@ final class PanelManager: NSObject, NSWindowDelegate {
 
         if shouldShow {
             presentCompanion(companion, anchor: anchor, animated: animated)
+            if !wasVisible || previousWidth != width { companion.invalidateShadow() }
         } else {
             dismissCompanion(companion, anchor: anchor, animated: animated)
         }
-        companion.invalidateShadow()
         syncToastHost()
 
         let changed = (wasVisible != shouldShow) || (wasVisible && previousWidth != width)
