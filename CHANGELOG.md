@@ -3,6 +3,27 @@
 All notable changes to ClipForge are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow the bundle's `CFBundleShortVersionString`.
 
+## 2.0.1 — SwitchHosts-grade Hosts, CLI & Perf (2026-12-29, branch `feat/macos-native-v2`)
+
+### Added
+- **Low-cost GitHub Releases auto-update** (`53e0293`): manifest-first check (`update-manifest.json`, avoiding GitHub REST API rate limits) with API fallback, streaming download, mandatory CryptoKit SHA-256 verification (fail-closed), `ditto` extraction, `CFBundleIdentifier` / version / `codesign` validation, and `~/.Trash` backup rollback swap. Includes `package-update-zip.sh`, `verify-auto-update-local.py` (6/6 PASS), and `.github/workflows/release-native.yml`.
+- **SwitchHosts-grade Hosts plugin & MCP co-management** (`277c858`, `44f6b4f`):
+  - Rust single-source `hosts.rs` + `hosts_groups.rs`: managed-block isolation (`# --- ClipForge Hosts START/END ---`), fail-closed validation, atomic write, 50 rolling backups + rollback, audit log (`human` / `mcp`).
+  - `plugin_hub` **6 domains** (`hosts-plugin`), C ABI **48 symbols** (`clipforge_core_hosts_dispatch`), MCP **38 tools** (+7 `clipforge.hosts.*` with `group` summaries, filtering & group toggle).
+  - One-time macOS authorization (`chown <uid>:wheel /etc/hosts && chmod 644`) with 1-click revoke (`root:wheel 644`) and passwordless `dscacheutil -flushcache`.
+  - Standalone resizable `860×560` Hosts window (`HostsWindowController`), native 120Hz `NSTextView` syntax-tinted editor (`HostsCodeEditor`, selection `⌘/`, `⌘F`, `⌘S`), 300ms debounced live auto-apply, Agent mtime auto-sync, collapsible groups, and menu bar quick-switch submenu (`AppMain.swift`).
+  - Extracted `Models/PrefsTab.swift` (bringing `DomainModels.swift` from 499 → 369 lines).
+- **Pure-Rust CLI, `@clipforge/cli` package & Agent Skill** (`183d3fa`):
+  - `~/.local/bin/clipforge` (**3.4 MB**, zero new deps, `--json` + exit codes): `hosts` (incl. `sync --file .clipforge/hosts.json --apply` & `init-project`), `tool <mcpName>` (all 38 tools), `clips`, `plugins doctor`, `config`, `version`.
+  - Zero-dep `packages/clipforge-cli` (`clipforge` / `clipforge-hosts` bin aliases, 5.2 KB `.tgz`), canonical `.agents/skills/clipforge-hosts/SKILL.md`, and `scripts/install-cli.sh` (`--install-skill`, `--pack`, `--check`).
+- **Single-command acceptance gate**: `apps/macos-native/scripts/verify-all-native.sh`.
+
+### Performance
+- **Panel zero-lag & top-right cleanup** (`f07198f`): hid 4 top-right extension circles behind `FloatingBarFlags.showsTopBarExtensions = false` (cutting live WindowServer backdrop blurs 5 → 2 and removing offscreen `.blur(radius: 8)` shadows), dropped `setFrame` animations (show `0.05s` GPU alpha / hide `0ms` instant), on-demand `invalidateShadow()`, tighter `DesignTokens` (`ease 0.12s` / `spring 0.14s`), `ClipboardWatcher` `0.12s → 0.30s` with timer `tolerance`, and O(1) row `OpenTargets` pre-filters.
+
+### Verification snapshot
+- `verify-all-native.sh`: **EXIT 0** · C ABI **48** · MCP E2E **86 / 86** (38 tools / 6 plugins) · `swift test` **218 / 218** · `cli_e2e` **4 / 4** · `verify-auto-update-local.py` **6 / 6** · 0 Swift warnings · `/Applications/ClipForge.app` **21 MB** (~**54.8 MB** fresh footprint).
+
 ## 2.0 — Native macOS (2026-12-27, branch `feat/macos-native-v2`)
 
 Complete rewrite. The shipping app is now a pure Rust core wrapped by a native SwiftUI/AppKit shell. The Tauri v2 + React shell (`src/`, `src-tauri/`) is retired and kept only as read-only history.

@@ -1,6 +1,6 @@
 # ClipForge MCP 快速接入
 
-ClipForge v2 的 MCP 服务是独立的 stdio JSON-RPC 2.0 进程 `clipforge-mcp`，与原生壳、FFI 共用**同一份**按名排序的 `tool_specs()` 注册表（`crates/clipforge-core/src/mcp_registry.rs`），不存在第二份工具定义。当前 **31 个工具**，命名空间为 `clipf.*`（剪贴板）与 `clipforge.*`（配置 / 网关 / 插件 / 模板 / 分组 / 技能 / 翻译 / 日志 / 校验），不保留任何旧别名。
+ClipForge v2 的 MCP 服务是独立的 stdio JSON-RPC 2.0 进程 `clipforge-mcp`，与原生壳、FFI、轻量 CLI（`clipforge`）共用**同一份**按名排序的 `tool_specs()` 注册表（`crates/clipforge-core/src/mcp_registry.rs`），不存在第二份工具定义。当前 **38 个工具**，命名空间为 `clipf.*`（剪贴板）与 `clipforge.*`（配置 / 网关 / 插件 / 模板 / 分组 / **Hosts** / 技能 / 翻译 / 日志 / 校验），不保留任何旧别名。
 
 > 旧版 Tauri 壳的 `/Applications/ClipForge.app/Contents/MacOS/clipforge --mcp` 与 `clipf.analyze` / `clipf.export` / `clipf.import` **已退役**，请勿再使用。
 
@@ -58,7 +58,7 @@ You have access to the ClipForge MCP server named "clipforge".
 Use it for clipboard history and local configuration management.
 
 Rules:
-- Discover tools with tools/list before first use; there are exactly 31.
+- Discover tools with tools/list before first use; there are exactly 38.
 - Clipboard data lives under clipf.*; configuration under clipforge.*.
 - Prefer clipf.list limit=9 to inspect recent items.
 - Use clipf.get id=<clip_id> before operating on a specific item when content matters.
@@ -77,13 +77,13 @@ Rules:
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"clipf.get","arguments":{"id":"<上一步 id>"}}}
 ```
 
-一键端到端自检（隔离 HOME，31 工具全闭环，生产库 sha256 对账）：
+一键端到端自检（隔离 HOME，38 工具全闭环，生产库与 `/etc/hosts` 零改动）：
 
 ```bash
 python3 apps/macos-native/scripts/verify-mcp-e2e.py
 ```
 
-## 31 个工具速查
+## 38 个工具速查
 
 ### 剪贴板 `clipf.*`（8）
 
@@ -119,7 +119,7 @@ python3 apps/macos-native/scripts/verify-mcp-e2e.py
 | --- | --- | --- |
 | `clipforge.plugins.list` | — | 已安装 Skill 插件记录 |
 | `clipforge.plugins.toggle` | **`id`** `enabled?` | 省略 `enabled` 时取反 |
-| `clipforge.plugins.doctor` | — | 5 大能力域体检：启用态、权限提示、`configuredGateways`、`mcpToolTotal` |
+| `clipforge.plugins.doctor` | — | 6 大能力域体检：启用态、权限提示、`configuredGateways`、`mcpToolTotal` |
 | `clipforge.skills.scan` | `extraRoots?[]` | 扫描 `~/.agents/skills` `~/.claude/skills` `~/.codex/skills` `~/.gemini/config/skills`（深度 ≤2） |
 | `clipforge.skills.install_as_templates` | `skillIds?[]` `extraRoots?[]` | 安装为 `skill:<slug>` 预设 + 插件记录；`skillIds` 为空时安装全部 |
 
@@ -146,11 +146,23 @@ python3 apps/macos-native/scripts/verify-mcp-e2e.py
 | `clipforge.translate.prepare` | **`text`** `policy?` `targetLang?` `model?` `translateCodeComments?` `cacheTtlDays?` `dbPath?` `useCache?` | 策略判定 → 遮罩 → `<source_text>` 包裹 → 缓存键；跳过时 `skip:true` + `skipReason` |
 | `clipforge.translate.cache_lookup` | `key?` 或 `text`+`model`+`targetLang` `ttlDays?` `dbPath?` | `{ok,key,hit,result}` |
 
-完整契约与 C ABI（47 符号）见 [`docs/CONTRACT_SPEC.md`](CONTRACT_SPEC.md)。
+### Hosts 共管 `clipforge.hosts.*`（7）
+
+| 工具 | 入参 | 说明 |
+| --- | --- | --- |
+| `clipforge.hosts.list` | `group?` `storePath?` `targetPath?` `backupDir?` | 返回 `profiles`、`groups` 分组摘要、系统 hosts、托管区块与可写授权状态 |
+| `clipforge.hosts.upsert` | **`profile`**（`id` `title` `group?` `enabled?` `content` `remoteUrl?`）`apply?` | 新增/编辑方案（未传 `group` 保留原组），可选立即热应用 |
+| `clipforge.hosts.toggle` | `id` 或 `group` `enabled?` `apply?` | 开关单方案或整组方案（省略 `enabled` 自动反向），`apply:true` 单次合并备份热应用 |
+| `clipforge.hosts.delete` | **`id`** `apply?` | 删除方案 |
+| `clipforge.hosts.apply` | `previewOnly?` | 合并启用方案写入托管区块（`START/END`），自动备份与审计 |
+| `clipforge.hosts.backups` | — | 按时间倒序列出自动快照（最多 50 份） |
+| `clipforge.hosts.rollback` | **`backupId`** | 回滚前先做安全备份，再恢复指定快照 |
+
+完整契约与 C ABI（48 符号）见 [`docs/CONTRACT_SPEC.md`](CONTRACT_SPEC.md)。
 
 ## 端到端自检状态
 
-`verify-mcp-e2e.py` 实测 **75 / 75** 全部通过（`clipf.search` 缺 `query` 已在 `8578a6d` 改为必填校验 `str_arg`，与 schema 严格一致）。
+`verify-mcp-e2e.py` 实测 **86 / 86** 全部通过（38 工具 / 6 插件 / Hosts 隔离共管与审计日志校验）。
 
 ## 规划中：插件工具面（`powerpack.*` / `plugin.*`，未实施）
 
