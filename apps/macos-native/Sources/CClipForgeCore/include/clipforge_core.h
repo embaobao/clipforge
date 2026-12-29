@@ -87,6 +87,8 @@ char *clipforge_core_log_recent(const char *json);
 char *clipforge_core_plugins_doctor(const char *json);
 /// 默认能力插件清单（clipboard / translate / llm / capture / ocr） -> `{ok, plugins}`。
 char *clipforge_core_plugins_list(void);
+/// Hosts 管理单入口：`{action:"status|list|upsert|toggle|delete|preview|apply|backups|rollback|validate", ...}` -> `{ok,...}`。
+char *clipforge_core_hosts_dispatch(const char *json);
 void clipforge_core_string_free(char *ptr);
 
 #ifdef __cplusplus

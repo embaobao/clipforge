@@ -94,6 +94,8 @@ struct SettingsCenterView: View {
             SettingsAppearanceSection()
         case .gateway:
             SettingsGatewaySection { modal = $0 }
+        case .hosts:
+            SettingsHostsSection()
         case .agents:
             SettingsAgentsSection { modal = $0 }
         }

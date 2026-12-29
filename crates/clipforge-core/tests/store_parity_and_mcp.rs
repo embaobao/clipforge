@@ -219,7 +219,7 @@ fn mcp_clipf_tools_full_loop_and_tool_count() {
     let dir = TempDir::new("mcp");
     let config = dir.path().join("app-config.json");
     let specs = tool_specs();
-    assert_eq!(specs.len(), 31, "18 个原有工具 + 8 个 clipf 工具 + 5 个平台工具");
+    assert_eq!(specs.len(), 38, "18 个原有工具 + 8 个 clipf 工具 + 5 个平台工具 + 7 个 hosts 工具");
     let names: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();
     let mut unique = names.clone();
     unique.sort();

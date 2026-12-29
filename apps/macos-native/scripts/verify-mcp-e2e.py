@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ClipForge MCP 端到端自检：在完全隔离的临时 HOME 中实测 31 个单源工具的 Agent 管理闭环。
+"""ClipForge MCP 端到端自检：在完全隔离的临时 HOME 中实测 38 个单源工具的 Agent 管理闭环（含 Hosts 隔离共管）。
 
 隔离方式：子进程 `HOME` 指向临时目录，并显式设置 Rust 核心读取的全部 4 个路径环境变量
 （`CLIPFORGE_NATIVE_CONFIG` / `_DB` / `_LOG_DIR` / `_TRANSLATE_DB`），既不读也不写真实的
@@ -27,13 +27,16 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_BIN = REPO_ROOT / "crates" / "clipforge-core" / "target" / "release" / "clipforge-mcp"
 
-# 与 docs/CONTRACT_SPEC.md §3 及 tests/{platform_pipeline_and_logs,onboard_mcp_guard,store_parity_and_mcp}.rs 的 31 断言同源。
+# 与 docs/CONTRACT_SPEC.md §3 及 tests/{platform_pipeline_and_logs,onboard_mcp_guard,store_parity_and_mcp}.rs 的 38 断言同源。
 EXPECTED_TOOLS = sorted([
     "clipf.capture", "clipf.copy", "clipf.delete", "clipf.get", "clipf.list", "clipf.merge",
     "clipf.search", "clipf.update",
     "clipforge.config.get", "clipforge.config.patch",
     "clipforge.gateways.list", "clipforge.gateways.set_default", "clipforge.gateways.upsert",
     "clipforge.groups.delete", "clipforge.groups.list", "clipforge.groups.upsert",
+    "clipforge.hosts.apply", "clipforge.hosts.backups", "clipforge.hosts.delete",
+    "clipforge.hosts.list", "clipforge.hosts.rollback", "clipforge.hosts.toggle",
+    "clipforge.hosts.upsert",
     "clipforge.llm.local_gateways", "clipforge.logs.recent", "clipforge.onboard.apply",
     "clipforge.optimize.preview", "clipforge.output.validate",
     "clipforge.plugins.doctor", "clipforge.plugins.list", "clipforge.plugins.toggle",
@@ -266,7 +269,7 @@ def _checks(r, env):
     listed = client.request("tools/list")
     tools = listed.get("result", {}).get("tools", [])
     names = [tool.get("name") for tool in tools]
-    expect("tools/list 恰好 31 个工具", len(names) == 31, f"实际 {len(names)} 个", response=listed)
+    expect("tools/list 恰好 38 个工具", len(names) == 38, f"实际 {len(names)} 个", response=listed)
     expect("tools/list 无重复且字典序", names == sorted(set(names)), response=listed)
     expect("tools/list 与契约清单完全一致", names == EXPECTED_TOOLS, f"差异：{sorted(set(names) ^ set(EXPECTED_TOOLS))}", response=listed)
     expect("每个工具带 object inputSchema", all(isinstance(t.get("inputSchema"), dict) and t["inputSchema"].get("type") == "object" for t in tools))
@@ -302,8 +305,8 @@ def _checks(r, env):
 
     # ── 4. 插件管理 ──────────────────────────────────────────────────────
     ok("plugins.list 初始为空", "clipforge.plugins.list", {}, lambda d: d["plugins"] == [])
-    ok("plugins.doctor 5 大能力域 + 权限提示", "clipforge.plugins.doctor", {},
-       lambda d: d["total"] == 5 and all(p["permissionHint"] for p in d["plugins"]))
+    ok("plugins.doctor 6 大能力域 + 权限提示", "clipforge.plugins.doctor", {},
+       lambda d: d["total"] == 6 and all(p["permissionHint"] for p in d["plugins"]))
     ok("skills.install_as_templates 生成 skill:demo-skill 预设", "clipforge.skills.install_as_templates", {"skillIds": ["demo-skill"]},
        lambda d: [p["id"] for p in d["installed"]] == ["skill:demo-skill"])
     ok("plugins.list 读到 demo-skill(enabled)", "clipforge.plugins.list", {},
@@ -391,10 +394,54 @@ def _checks(r, env):
     malformed = client.request("tools/call", {"arguments": {}})
     expect("缺 tool name 返回 -32602", (malformed.get("error") or {}).get("code") == -32602, _dumps(malformed, 200), response=malformed)
 
+    # ── 7.5 Hosts 管理共管闭环（严格使用临时文件，绝不碰 /etc/hosts） ───
+    hosts_dir = Path(env["HOME"]) / "hosts-e2e"
+    hosts_dir.mkdir(parents=True, exist_ok=True)
+    h_store = str(hosts_dir / "hosts.json")
+    h_target = str(hosts_dir / "etc-hosts")
+    h_backup = str(hosts_dir / "backups")
+    Path(h_target).write_text("127.0.0.1 localhost\n", encoding="utf-8")
+    h_common = {"storePath": h_store, "targetPath": h_target, "backupDir": h_backup}
+    ok("hosts.list 初始为空且保留系统内容", "clipforge.hosts.list", h_common,
+       lambda d: d["profiles"] == [] and "127.0.0.1 localhost" in d["systemHosts"])
+    ok("hosts.upsert 新增方案并自动应用", "clipforge.hosts.upsert",
+       {**h_common, "profile": {"id": "dev", "title": "本地开发", "enabled": True, "content": "127.0.0.1 api.dev.local"}, "apply": True},
+       lambda d: d["profile"]["id"] == "dev" and d["profile"]["updatedBy"] == "mcp" and d["applied"] is True)
+    expect("托管区块写入且系统行完整保留", "127.0.0.1 localhost" in Path(h_target).read_text(encoding="utf-8")
+           and "api.dev.local" in Path(h_target).read_text(encoding="utf-8"))
+    ok("hosts.apply previewOnly 不改文件", "clipforge.hosts.apply", {**h_common, "previewOnly": True},
+       lambda d: d["previewOnly"] is True and d["applied"] is False)
+    ok("hosts.toggle 关闭并热应用", "clipforge.hosts.toggle", {**h_common, "id": "dev", "enabled": False, "apply": True},
+       lambda d: d["profile"]["enabled"] is False and "api.dev.local" not in Path(h_target).read_text(encoding="utf-8"))
+    _, bk = ok("hosts.backups 至少 2 份快照", "clipforge.hosts.backups", h_common, lambda d: len(d["backups"]) >= 2)
+    restore_id = (bk or {}).get("backups", [{}])[0].get("id")
+    ok("hosts.rollback 恢复快照", "clipforge.hosts.rollback", {**h_common, "backupId": restore_id},
+       lambda d: d["restoredBackupId"] == restore_id)
+    ok("hosts.delete 删除方案", "clipforge.hosts.delete", {**h_common, "id": "dev", "apply": True},
+       lambda d: d["deleted"] is True and d["profiles"] == [])
+    fail("hosts.upsert 非法 IP 被拒", "clipforge.hosts.upsert",
+         {**h_common, "profile": {"id": "bad", "title": "坏", "enabled": True, "content": "not-an-ip foo.local"}})
+
     # ── 8. 隔离对账：数据全部落在临时 HOME ─────────────────────────────
     expect("临时 clips.db 已创建", Path(env["CLIPFORGE_NATIVE_DB"]).is_file())
     expect("临时 app-config.json 已创建", Path(env["CLIPFORGE_NATIVE_CONFIG"]).is_file())
-    expect("临时日志目录未被 MCP 写入", not Path(env["CLIPFORGE_NATIVE_LOG_DIR"]).exists())
+    log_dir = Path(env["CLIPFORGE_NATIVE_LOG_DIR"])
+    log_file = log_dir / "events.jsonl"
+    expect("临时日志目录记录了 hosts 审计事件", log_file.is_file(), f"log_dir={log_dir}")
+    log_text = log_file.read_text(encoding="utf-8") if log_file.is_file() else ""
+    audit_entries = []
+    for line in log_text.splitlines():
+        try:
+            audit_entries.append(json.loads(line))
+        except ValueError:
+            continue
+    hosts_events = [e for e in audit_entries if e.get("plugin") == "hosts" and e.get("engine") == "mcp"]
+    expect("hosts 审计事件含 apply 与 rollback 且由 mcp 触发",
+           any(e.get("action") == "apply" for e in hosts_events)
+           and any(e.get("action") == "rollback" for e in hosts_events),
+           f"hosts_events={_dumps(hosts_events, 300)}")
+    expect("审计日志未泄漏方案正文与密钥",
+           "api.dev.local" not in log_text and "sk-" not in log_text)
 
 
 def main():

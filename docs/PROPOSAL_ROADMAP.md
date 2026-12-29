@@ -31,6 +31,7 @@
 | [ux-polish-action-tags-and-menus](../openspec/changes/ux-polish-action-tags-and-menus/tasks.md) | ✓ Complete | `93ea5dc` 动态扩展圆钮、可读 Tag 条、原生 `Menu`「更多 ▾」、Apple HIG 速查卡片、干净 AI 输出卡、`Space → Tab` 下钻、行内快捷按钮、本机 `sub-glm-5.3-flash` 实测 |
 | [github-auto-update](../openspec/changes/github-auto-update/tasks.md) | ✓ Complete | 阶段 1 低成本 GitHub Releases 自动更新闭环：静态 `update-manifest.json` 优先 + API 兜底、CryptoKit SHA-256 fail-closed、`ditto` 解压、Bundle ID/版本/`codesign` 校验、废纸篓备份原子替换与回滚重启、`package-update-zip.sh` + `verify-auto-update-local.py`（6/6 PASS）+ `release-native.yml`；`swift test` **`201/201`** |
 | [panel-perf-and-topbar-cleanup](../openspec/changes/panel-perf-and-topbar-cleanup/tasks.md) | ✓ Complete | 隐藏顶栏右上角 4 颗扩展圆钮（砍掉 3 个实时 `NSVisualEffectView` + 3 层离屏 `.blur`）；去 `setFrame` 位移动画（show `0.05s` 纯 alpha / hide `0ms` 即时）；按需 `invalidateShadow()`；收紧 `DesignTokens`（`ease 0.12s` / `spring 0.14s`）；`ClipboardWatcher` `0.12s → 0.30s` + `tolerance`；列表热路径 O(1) 预筛与去 hover 动画事务；`swift test` **`206/206`** |
+| [hosts-plugin-and-mcp](../openspec/changes/hosts-plugin-and-mcp/tasks.md) | ✓ Complete | SwitchHosts 式 Hosts 管理插件与 Agent MCP 人机共管：托管区块安全隔离、写入前校验与自动备份回滚（50 份）、macOS 一次授权免密热切换 + 一键撤销 + `dscacheutil -flushcache`；`plugin_hub` 6 域、C ABI **48 符号**、MCP **38 工具**（E2E **86/86**）、`swift test` **`215/215`**；新增一键门禁 `verify-all-native.sh` |
 
 **2026-12-27 性能收口**（`75b2e34`）：`ClipFeedState` 无限滚动 + 锚定，修复 5 处列表卡顿瓶颈。常驻 Physical footprint 实测：刚启动 ~**54 MB** 为设计目标；长驻（11 小时、多面板历史）实测 89 MB（峰值 96 MB）。
 

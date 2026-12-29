@@ -52,6 +52,10 @@ fn spec(name: &str, description: &str, input_schema: Value) -> McpToolSpec {
 fn build_tool_specs() -> Vec<McpToolSpec> {
     let empty = || object_schema(json!({}), &[]);
     let strings = || json!({ "type": "array", "items": { "type": "string" } });
+    let hosts = |mut props: Value, required: &[&str]| {
+        if let Some(obj) = props.as_object_mut() { obj.insert("actor".into(), json!({"type": "string"})); }
+        object_schema(props, required)
+    };
     vec![
         spec("clipf.list", "列出最近剪贴板条目（支持 limit/offset/favoriteOnly/tag）",
             object_schema(json!({
@@ -186,6 +190,16 @@ fn build_tool_specs() -> Vec<McpToolSpec> {
                 "dbPath": { "type": "string" },
                 "useCache": { "type": "boolean" }
             }), &["text"])),
+        spec("clipforge.hosts.apply", "合并启用方案写入目标 hosts（支持 previewOnly）", hosts(json!({"previewOnly":{"type":"boolean"}}), &[])),
+        spec("clipforge.hosts.backups", "按时间倒序列出 hosts 回滚快照", hosts(json!({}), &[])),
+        spec("clipforge.hosts.delete", "删除指定 Hosts 方案", hosts(json!({"id":{"type":"string"}}), &["id"])),
+        spec("clipforge.hosts.list", "列出 Hosts 方案、托管区块预览与授权状态", hosts(json!({}), &[])),
+        spec("clipforge.hosts.rollback", "从快照恢复 hosts（缺省取最新，回滚前自动安全备份）", hosts(json!({"id":{"type":"string"}}), &[])),
+        spec("clipforge.hosts.toggle", "启停 Hosts 方案并可选立即热应用", hosts(json!({"id":{"type":"string"},"enabled":{"type":"boolean"},"apply":{"type":"boolean"}}), &["id"])),
+        spec("clipforge.hosts.upsert", "新增/编辑本地或远程 Hosts 方案并可选立即热应用", hosts(json!({
+            "id":{"type":"string"},"title":{"type":"string"},"content":{"type":"string"},"kind":{"type":"string"},
+            "remoteUrl":{"type":"string"},"enabled":{"type":"boolean"},"apply":{"type":"boolean"},"profile":{"type":"object"}
+        }), &[])),
     ]
 }
 
@@ -330,6 +344,9 @@ pub fn dispatch_tool(config_path: &Path, name: &str, args: &Value) -> Result<Val
         }
         name if name.starts_with("clipf.") => {
             crate::mcp_clip_tools::dispatch_clip_tool(config_path, name, args)
+        }
+        name if name.starts_with("clipforge.hosts.") => {
+            crate::mcp_hosts_tools::dispatch_hosts_tool(config_path, name, args)
         }
         other => Err(format!("unknown tool: {other}")),
     }

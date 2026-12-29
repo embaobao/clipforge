@@ -1,4 +1,4 @@
-//! 可插拔能力注册表与插件体检：覆盖 clipboard / translate / llm / capture / ocr 五大核心能力域，
+//! 可插拔能力注册表与插件体检：覆盖 clipboard / translate / llm / capture / ocr / hosts 六大核心能力域，
 //! 统一声明标题、版本、权限提示与关联 MCP 工具，供设置页与 `plugins.doctor` 查询。
 
 use std::collections::HashSet;
@@ -44,7 +44,7 @@ fn spec(
     }
 }
 
-/// 默认能力插件清单：剪贴板网关、翻译网关、模型网关、截图插件、OCR 插件。
+/// 默认能力插件清单：剪贴板网关、翻译网关、模型网关、截图插件、OCR 插件、Hosts 插件。
 pub fn default_capability_plugins() -> Vec<CapabilityPluginSpec> {
     vec![
         spec(
@@ -69,6 +69,11 @@ pub fn default_capability_plugins() -> Vec<CapabilityPluginSpec> {
         spec(
             "ocr-plugin", "ocr", "OCR 插件",
             "macOS Vision 离线识别 / 多模态网关", true, false, &[],
+        ),
+        spec(
+            "hosts-plugin", "hosts", "Hosts 管理",
+            "SwitchHosts 式方案管理、托管区块安全合并、自动备份回滚与 MCP 共管", true, true,
+            &["clipforge.hosts.apply", "clipforge.hosts.backups", "clipforge.hosts.delete", "clipforge.hosts.list", "clipforge.hosts.rollback", "clipforge.hosts.toggle", "clipforge.hosts.upsert"],
         ),
     ]
 }
@@ -108,6 +113,7 @@ fn permission_hint(kind: &str) -> &'static str {
         "translate" | "llm" => "本地网关免权限；远程 API Key 仅存系统钥匙串",
         "capture" => "需要「屏幕录制」权限（系统设置 → 隐私与安全性 → 屏幕录制）",
         "ocr" => "macOS Vision 离线识别无需额外权限；截图识别需屏幕录制权限",
+        "hosts" => "需要一次管理员授权以修改 /etc/hosts（设置 → Hosts 管理）",
         _ => "无需额外权限",
     }
 }
@@ -119,6 +125,7 @@ fn capability_enabled(kind: &str, cfg: &AppConfig) -> bool {
         "llm" => !cfg.gateways.is_empty() || !default_local_gateways().is_empty(),
         "capture" => !cfg.capture.shortcut.trim().is_empty(),
         "ocr" => !cfg.ocr.provider.trim().is_empty(),
+        "hosts" => true,
         _ => false,
     }
 }

@@ -162,9 +162,9 @@ final class Batch2ParityTests: XCTestCase {
 
             let configPath = dir.appendingPathComponent("app-config.json").path
             let doctor = try client.pluginsDoctor(path: configPath)
-            XCTAssertEqual(doctor.total, 5)
-            XCTAssertEqual(doctor.plugins.count, 5)
-            XCTAssertEqual(try client.pluginsList().count, 5)
+            XCTAssertEqual(doctor.total, 6)
+            XCTAssertEqual(doctor.plugins.count, 6)
+            XCTAssertEqual(try client.pluginsList().count, 6)
             XCTAssertGreaterThanOrEqual(try client.localGateways().count, 3)
             XCTAssertTrue(try client.isLoopbackURL("http://127.0.0.1:11434/v1"))
             XCTAssertFalse(try client.isLoopbackURL("https://api.example.com/v1"))

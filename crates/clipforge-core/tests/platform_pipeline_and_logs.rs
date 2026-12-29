@@ -183,13 +183,15 @@ fn audit_log_redacts_rotates_and_summarizes() {
 
 #[test]
 fn plugin_doctor_reports_capabilities_gateways_and_permissions() {
-    assert_eq!(default_capability_plugins().len(), 5);
+    assert_eq!(default_capability_plugins().len(), 6);
     let mut cfg = AppConfig::default();
     let report = plugin_doctor(&cfg);
-    assert_eq!((report.total, report.enabled_count, report.needs_permission, report.configured_gateways, report.local_gateways), (5, 5, 1, 0, 3));
-    assert_eq!(report.plugins.iter().map(|p| p.kind.as_str()).collect::<Vec<_>>(), vec!["clipboard", "translate", "llm", "capture", "ocr"]);
+    assert_eq!((report.total, report.enabled_count, report.needs_permission, report.configured_gateways, report.local_gateways), (6, 6, 2, 0, 3));
+    assert_eq!(report.plugins.iter().map(|p| p.kind.as_str()).collect::<Vec<_>>(), vec!["clipboard", "translate", "llm", "capture", "ocr", "hosts"]);
     let capture = report.plugins.iter().find(|p| p.kind == "capture").unwrap();
     assert!(capture.requires_permission && capture.status == "needs_permission" && capture.permission_hint.contains("屏幕录制"));
+    let hosts = report.plugins.iter().find(|p| p.kind == "hosts").unwrap();
+    assert!(hosts.requires_permission && hosts.status == "needs_permission" && hosts.mcp_tool_count == 7);
     assert_eq!(report.plugins.iter().find(|p| p.kind == "clipboard").unwrap().mcp_tool_count, 8);
     assert_eq!(report.plugins.iter().find(|p| p.kind == "translate").unwrap().mcp_tool_count, 2);
     assert_eq!(report.plugins.iter().find(|p| p.kind == "llm").unwrap().mcp_tool_count, 3);
@@ -215,11 +217,11 @@ fn ffi_platform_null_and_bad_json_are_safe() {
         assert!(invalid["error"].as_str().unwrap().contains("invalid json"));
     }
     assert_eq!(ffi_call(clipforge_core_local_gateways())["gateways"].as_array().unwrap().len(), 3);
-    assert_eq!(ffi_call(clipforge_core_plugins_list())["plugins"].as_array().unwrap().len(), 5);
+    assert_eq!(ffi_call(clipforge_core_plugins_list())["plugins"].as_array().unwrap().len(), 6);
     let cfg_dir = temp_dir("doctor-cfg");
     let doctor = ffi_json(clipforge_core_plugins_doctor, &json!({"path": cfg_dir.join("missing.json")}));
     assert_eq!(doctor["ok"], true);
-    assert_eq!(doctor["plugins"].as_array().unwrap().len(), 5);
+    assert_eq!(doctor["plugins"].as_array().unwrap().len(), 6);
     assert_eq!(ffi_json(clipforge_core_is_loopback_url, &json!("http://127.0.0.1:11434/v1"))["loopback"], true);
     assert_eq!(ffi_json(clipforge_core_is_loopback_url, &json!({"url": "http://127.0.0.1@evil.com"}))["loopback"], false);
 }
@@ -265,9 +267,9 @@ fn ffi_translate_pipeline_cache_and_audit_log_roundtrip() {
 }
 
 #[test]
-fn mcp_has_31_sorted_tools_and_new_platform_tools_dispatch() {
+fn mcp_has_38_sorted_tools_and_new_platform_tools_dispatch() {
     let specs = tool_specs();
-    assert_eq!(specs.len(), 31);
+    assert_eq!(specs.len(), 38);
     let names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
     let mut sorted = names.clone();
     sorted.sort();
@@ -282,7 +284,7 @@ fn mcp_has_31_sorted_tools_and_new_platform_tools_dispatch() {
     let db = dir.join("translate_cache.db");
     assert_eq!(mcp_call(&cfg_path, 1, "clipforge.llm.local_gateways", json!({}))["gateways"].as_array().unwrap().len(), 3);
     let doctor = mcp_call(&cfg_path, 2, "clipforge.plugins.doctor", json!({}));
-    assert_eq!((doctor["ok"].as_bool(), doctor["plugins"].as_array().unwrap().len()), (Some(true), 5));
+    assert_eq!((doctor["ok"].as_bool(), doctor["plugins"].as_array().unwrap().len()), (Some(true), 6));
     assert_eq!(mcp_call(&cfg_path, 3, "clipforge.logs.recent", json!({"logDir": log_dir}))["ok"], true);
     let prep = mcp_call(&cfg_path, 4, "clipforge.translate.prepare", json!({"text": "Hello world from ClipForge", "dbPath": db}));
     assert_eq!((prep["ok"].as_bool(), prep["skip"].as_bool()), (Some(true), Some(false)));
